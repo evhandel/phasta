@@ -1,0 +1,67 @@
+"""App template and standalone export privacy regressions."""
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.request import Request, urlopen
+
+import comparison
+
+
+class AppViewerTests(unittest.TestCase):
+    def test_community_compare_navigation_is_html_without_analysis_runtime(self):
+        with patch.dict(sys.modules, {name: None for name in ('comparison', 'numpy', 'telemetry')}):
+            from app_backend.api import API
+            server = API(None, None, None, 'viewer-test').server
+            self.addCleanup(server.server_close)
+            server.timeout = 3
+            thread = threading.Thread(target=server.handle_request)
+            thread.start()
+            self.addCleanup(thread.join)
+            url = f'http://127.0.0.1:{server.server_port}/viewer?view=compare&externalLap=1'
+            headers = {'Cookie': 'lapscope_session=viewer-test'}
+            with urlopen(Request(url, headers=headers), timeout=3) as response:
+                self.assertEqual(response.headers.get_content_type(), 'text/html')
+                self.assertIn(b'/assets/viewer-loader.js', response.read())
+
+    def test_dynamic_viewer_bootstraps_same_origin_without_embedded_samples(self):
+        document = comparison.render_app_viewer()
+        self.assertIn('/assets/viewer-loader.js', document)
+        self.assertIn("connect-src 'self'", document)
+        self.assertIn('href="/"', document)
+        self.assertIn('<script id="comparison-data" type="application/json">{}</script>', document)
+        self.assertNotIn('@@', document)
+
+    def test_bundled_map_key_is_injected_only_into_app_and_escaped(self):
+        from app_core.viewer_page import render_app_viewer
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'arcgis.json').write_text(json.dumps({'arcgis_api_key': 'test</script>key', 'unrelated_secret': 'not-shipped'}))
+            with patch('app_core.imagery.resources', return_value=root), patch.dict('os.environ', {}, clear=True):
+                document = render_app_viewer()
+                self.assertIn('test\\u003c/script>key', document)
+                self.assertNotIn('not-shipped', document)
+                self.assertNotIn('test</script>key', document)
+                exported = comparison.render_payload({'track': 'Test', 'laps': []})
+                self.assertNotIn('test\\u003c/script>key', exported)
+                self.assertNotIn('test</script>key', exported)
+
+    def test_export_never_reads_local_map_key_or_app_bootstrap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(comparison.WEB, root / 'web')
+            (root / 'arcgis.json').write_text(json.dumps({'arcgis_api_key': 'must-not-be-exported'}))
+            with patch.object(comparison, 'WEB', root / 'web'), patch('app_core.imagery.resources', return_value=root):
+                document = comparison.render_payload({'track': '<test>', 'laps': []})
+        self.assertNotIn('must-not-be-exported', document)
+        self.assertNotIn('/api/v1/', document)
+        self.assertNotIn('/assets/viewer-loader.js', document)
+        self.assertIn('&lt;test&gt;', document)
+
+
+if __name__ == '__main__':
+    unittest.main()

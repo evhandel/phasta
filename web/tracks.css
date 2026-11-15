@@ -1,0 +1,26 @@
+/* Track geometry and sector results share the local library's visual language. */
+.tracks-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}
+.track-config-group{margin:0 0 18px}.track-config-group h3{font-size:13px;margin:0 0 8px;overflow-wrap:anywhere}
+.track-config-link{display:flex;flex-direction:column;gap:3px;padding:10px;border:1px solid transparent;border-radius:6px;color:var(--ink,#eee);margin:4px 0}
+.track-config-link:hover,.track-config-link[aria-current]{background:var(--raised,#232225);border-color:var(--line)}
+.track-config-link strong{font-size:12px;overflow-wrap:anywhere}.track-config-link small{font-size:10px}.track-new-configuration{width:100%;font-size:12px}
+.track-config-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;margin:12px 0}.track-config-fields input,.track-config-fields select{width:100%}
+.track-editor-layout{display:grid;grid-template-columns:minmax(0,1fr) 195px;gap:16px;align-items:start;margin:16px 0}
+.sector-map{border:1px solid var(--line);border-radius:6px;background:#101511;min-width:0;overflow:hidden}
+.sector-map svg{display:block;width:100%;max-height:560px;touch-action:none}.sector-map svg [data-gate]{cursor:grab}.sector-map svg [data-gate]:active{cursor:grabbing}.sector-map text{font:12px -apple-system,BlinkMacSystemFont,sans-serif;paint-order:stroke;stroke:#101511;stroke-width:3px;stroke-linejoin:round}.sector-map [data-gate] text{pointer-events:none;stroke:none}
+.sector-gate-tools .field{margin:0 0 12px}.sector-gate-tools input{width:100%}.sector-map-legend{display:flex;gap:13px;font-weight:650}
+.track-sector-entry{display:block;font-size:10px;margin:0 7px 10px;color:var(--muted)}.track-sector-entry:hover{color:var(--a)}
+.session-sectors{padding:15px 0;margin:5px 0 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.session-sectors h3{font-size:14px;margin:0}.session-sectors .panel-head{margin-bottom:7px}.session-sectors p{margin:5px 0}.session-sectors .button-row .button,.session-sectors .button-row button{font-size:11px;padding:7px 10px}
+.sector-best-time{display:block;font-family:var(--mono,monospace);font-size:26px;font-weight:600;letter-spacing:-.04em;margin-top:2px}
+.sector-details{margin:9px 0;font-size:12px}.sector-details summary{cursor:pointer;color:var(--muted)}.sector-details button{font-size:11px;padding:5px 8px;margin:6px 0}.sector-explanation{max-width:680px}.sector-caution{color:#efb778}
+#sessionLapTable{width:max-content;min-width:100%}#sessionLapTable th,#sessionLapTable td{white-space:nowrap}#sessionLapTable .sector-time{min-width:84px}#sessionLapTable .sector-best{color:#baa7ff;font-weight:650}#sessionLapTable td:last-child{max-width:320px;overflow:hidden;text-overflow:ellipsis}#sessionLapTable td:last-child .small{overflow:hidden;text-overflow:ellipsis}
+#sectorSelectionList{max-height:50vh;overflow:auto;margin:14px 0}.sector-lap-choice{display:flex;align-items:center;gap:12px;padding:10px 3px;border-bottom:1px solid var(--line);font-size:13px}.sector-lap-choice small{display:block;margin-top:2px}.sector-lap-choice input:disabled+span{opacity:.6}
+@media(max-width:1100px){.tracks-layout{grid-template-columns:190px minmax(0,1fr)}.track-editor-layout{grid-template-columns:minmax(0,1fr)}.sector-gate-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}.sector-gate-tools p,.sector-map-legend{grid-column:1/-1}}
+@media(max-width:750px){.tracks-layout{grid-template-columns:minmax(0,1fr)}#trackConfigurationList{display:flex;gap:15px;overflow:auto;align-items:flex-start}.track-config-group{min-width:180px;margin:0}.track-new-configuration{min-width:160px;width:auto}.track-config-fields{grid-template-columns:1fr}.sector-best-time{font-size:23px}.session-sectors .button-row{width:100%}}
+
+.sector-calculation progress{width:min(100%,420px);height:10px;accent-color:var(--a)}
+
+.sector-best-pair{display:flex;flex-wrap:wrap;gap:14px 32px}.sector-actual{color:#baa7ff}.sector-theoretical{color:#eeeef0}
+.sector-startup-prompt{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 32px));z-index:30;padding:18px 20px;border:1px solid #49474e;border-radius:10px;background:#1a191b;box-shadow:0 8px 40px #0009;display:flex;align-items:center;gap:18px}
+.sector-startup-copy{flex:1;min-width:0}.sector-startup-copy strong{font-size:14px}.sector-startup-copy p{margin:6px 0 0;overflow-wrap:anywhere}.sector-startup-prompt .button-row{flex-shrink:0}.sector-startup-prompt .button-row>*{font-size:12px}
+@media(max-width:700px){.sector-startup-prompt{bottom:16px;align-items:flex-start;flex-direction:column;gap:12px}}

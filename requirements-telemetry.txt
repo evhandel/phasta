@@ -1,0 +1,4 @@
+# Python 3.14 on this Mac. Exact tested environment: requirements-telemetry.lock.txt
+libxrk==0.13.0
+matplotlib==3.11.2
+truststore==0.10.5

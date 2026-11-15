@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+# Preserve upstream snapshots and license bytes verbatim.
+vendor/** -text whitespace=cr-at-eol
+LICENSE -text
+web/fonts/OFL.txt -text whitespace=-blank-at-eol

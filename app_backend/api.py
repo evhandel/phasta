@@ -1,0 +1,282 @@
+"""Authenticated loopback API. Native-approved filesystem paths never enter HTTP."""
+import hmac
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import sys
+import threading
+from .community import Community, CommunityError
+from socketserver import TCPServer
+from urllib.parse import quote, unquote, urlsplit
+
+from app_core.paths import resources
+from app_core.library import SCHEMA_VERSION
+from app_core.viewer_page import render_app_viewer
+
+
+def executable_stamp(path):
+    try:
+        current = path.stat()
+        return (current.st_dev, current.st_ino, current.st_mtime_ns)
+    except OSError:
+        return None
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer resolves its name with getfqdn(), which can block in
+        # macOS mDNS permission handling. A numeric loopback has no DNS need.
+        TCPServer.server_bind(self)
+        self.server_name = '127.0.0.1'
+        self.server_port = self.server_address[1]
+
+
+class API:
+    def __init__(self, library, jobs, service, token):
+        self.library, self.jobs, self.service, self.token = library, jobs, service, token
+        self.community = None
+        executable = Path(sys.executable).resolve() if getattr(sys, 'frozen', False) else None
+        launched = executable_stamp(executable) if executable else None
+        community_lock = threading.Lock()
+        api = self
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+            server_version = 'Phasta'
+
+            def log_message(self, *args):
+                pass  # URL query and auth material must never reach logs.
+
+            def send(self, code, body, content_type='application/json; charset=utf-8'):
+                if not isinstance(body, bytes):
+                    body = json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8')
+                self.send_response(code)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Referrer-Policy', 'no-referrer')
+                self.send_header('X-Frame-Options', 'DENY')
+                if content_type.startswith('text/html'):
+                    self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https://ibasemaps-api.arcgis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def error(self, code, message, status=400):
+                self.send(status, {'error': {'code': code, 'message': message}})
+
+            def original(self, session_id):
+                stream, name = api.library.original_file(session_id)
+                with stream:
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/octet-stream')
+                    self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
+                    self.send_header('Content-Disposition', "attachment; filename=\"recording" + Path(name).suffix.lower() + "\"; filename*=UTF-8''" + quote(name, safe=''))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('X-Content-Type-Options', 'nosniff')
+                    self.end_headers()
+                    while block := stream.read(1024 * 1024):
+                        self.wfile.write(block)
+
+            def authorized(self):
+                port = self.server.server_address[1]
+                expected_host = '127.0.0.1:' + str(port)
+                if self.headers.get('Host') != expected_host:
+                    self.error('invalid_host', 'Недопустимый Host', 403)
+                    return False
+                origin = self.headers.get('Origin')
+                if origin is not None and origin != 'http://' + expected_host:
+                    self.error('invalid_origin', 'Недопустимый Origin', 403)
+                    return False
+                cookie = SimpleCookie()
+                try:
+                    cookie.load(self.headers.get('Cookie', ''))
+                    value = cookie['lapscope_session'].value if 'lapscope_session' in cookie else ''
+                except Exception:
+                    value = ''
+                if not hmac.compare_digest(value.encode('utf-8'), api.token.encode('utf-8')):
+                    self.error('unauthorized', 'Требуется сессия приложения', 401)
+                    return False
+                return True
+
+            def body(self):
+                if self.headers.get('Transfer-Encoding'):
+                    raise ValueError('Transfer-Encoding не поддерживается')
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 <= length <= 1024 * 1024:
+                    raise ValueError('Запрос слишком велик')
+                data = json.loads(self.rfile.read(length) or b'{}')
+                if not isinstance(data, dict):
+                    raise ValueError('Ожидался JSON object')
+                return data
+
+            def route(self, method):
+                if not self.authorized():
+                    self.close_connection = True
+                    return
+                path = unquote(urlsplit(self.path).path)
+                try:
+                    # The freezer reads code from disk on later imports. After a
+                    # manual bundle replacement, only finish outstanding jobs and quit.
+                    if executable and path != '/api/v1/jobs' and executable_stamp(executable) != launched:
+                        english = api.library.settings().get('language') == 'en'
+                        message = ('Phasta was updated. Quit with ⌘Q and reopen the app to continue.'
+                                   if english else 'Phasta обновилась. Выйди через ⌘Q и открой приложение снова.')
+                        if path in ('/', '/viewer'):
+                            page = '<!doctype html><meta charset="utf-8"><title>Phasta</title><main><h1>Phasta</h1><p>' + message + '</p></main>'
+                            return self.send(409, page.encode('utf-8'), 'text/html; charset=utf-8')
+                        return self.error('restart_required', message, 409)
+                    if path.startswith('/api/v1/community/'):
+                        with community_lock:
+                            if api.community is None:
+                                api.community = Community(api.library)
+                        result = api.community.route(method, path.removeprefix('/api/v1/community/'),
+                                     urlsplit(self.path).query, self.body() if method != 'GET' else {})
+                        return self.send(200, result)
+                    if path == '/api/v1/tracks' and method == 'GET':
+                        return self.send(200, api.library.tracks())
+                    if path == '/api/v1/track-configurations' and method == 'POST':
+                        return self.send(200, api.library.create_track_configuration(self.body()))
+                    if match := re.fullmatch(r'/api/v1/track-configurations/([a-f0-9]{32})(/versions)?', path):
+                        if method == 'GET' and not match[2]:
+                            return self.send(200, api.library.track_configuration(match[1]))
+                        if method == 'PUT' and not match[2]:
+                            return self.send(200, api.library.rename_track_configuration(match[1], self.body()))
+                        if method == 'POST' and match[2]:
+                            return self.send(200, api.library.save_sector_version(match[1], self.body()))
+                    if method == 'POST' and (match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/sectors/recalculate', path)):
+                        if self.body():
+                            raise ValueError('Пересчёт секторов не принимает параметры')
+                        session_id = match[1]
+                        if not api.library.session_sectors(session_id)['version']:
+                            raise ValueError('Выберите разметку секторов перед пересчётом')
+                        job = api.jobs.submit('sectors', lambda cancel, update:
+                            api.library.recalculate_sectors(session_id, cancel, update), session_id=session_id)
+                        return self.send(202, {'job': job})
+                    if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/(sectors|sector-reference)', path):
+                        if method == 'GET':
+                            return self.send(200, api.library.session_sectors(match[1]) if match[2] == 'sectors'
+                                             else api.library.sector_reference(match[1]))
+                        if method == 'PUT' and match[2] == 'sectors':
+                            return self.send(200, api.library.update_session_sectors(match[1], self.body()))
+                    if method == 'GET':
+                        if path == '/api/v1/health':
+                            return self.send(200, {'ok': True, 'protocol': 1, 'schema': SCHEMA_VERSION, 'version': '0.3.3'})
+                        if path == '/api/v1/sessions':
+                            return self.send(200, {'sessions': api.library.sessions()})
+                        if path == '/api/v1/catalogs':
+                            return self.send(200, api.library.catalogs())
+                        if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/original', path):
+                            return self.original(match[1])
+                        if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})', path):
+                            return self.send(200, {'session': api.library.describe(api.library.row(match[1]))})
+                        if path == '/api/v1/jobs':
+                            return self.send(200, {'jobs': api.library.jobs()})
+                        if path == '/api/v1/settings':
+                            return self.send(200, api.library.settings())
+                        if path == '/api/v1/network':
+                            from app_core.device_service import network_info
+                            return self.send(200, network_info())
+                        if match := re.fullmatch(r'/api/v1/jobs/([a-f0-9]+)', path):
+                            job = next((job for job in api.library.jobs() if job['id'] == match[1]), None)
+                            if job is None:
+                                raise KeyError('Задание не найдено')
+                            return self.send(200, job)
+                        if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/(laps|payload)', path):
+                            return self.send(200, api.library.metadata(match[1]) if match[2] == 'laps' else api.library.payload(match[1]))
+                        if match := re.fullmatch(r'/api/v1/laps/([a-f0-9]{64}:\d+)/samples', path):
+                            return self.send(200, api.library.sample(match[1]))
+                        if path == '/viewer':
+                            return self.send(200, render_app_viewer().encode('utf-8'), 'text/html; charset=utf-8')
+                        if path == '/':
+                            target = resources() / 'web' / 'app.html'
+                        elif path.startswith('/assets/'):
+                            root = (resources() / 'web').resolve()
+                            target = (root / path[len('/assets/'):]).resolve()
+                            shared_asset = target.parent == root and target.suffix in ('.css', '.js', '.svg', '.png', '.ico')
+                            bundled_font = target.parent == root / 'fonts' and target.suffix == '.ttf'
+                            if not (shared_asset or bundled_font):
+                                raise KeyError('Ресурс не найден')
+                        else:
+                            raise KeyError('Маршрут не найден')
+                        if not target.is_file():
+                            raise KeyError('Ресурс не найден')
+                        return self.send(200, target.read_bytes(), mimetypes.guess_type(target)[0] or 'application/octet-stream')
+                    body = self.body()
+                    if method == 'DELETE' and (match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})', path)):
+                        api.library.delete_session(match[1])
+                        return self.send(200, {'deleted': match[1]})
+                    if method == 'PUT' and path == '/api/v1/settings':
+                        return self.send(200, api.library.settings(body))
+                    if method == 'PUT' and path == '/api/v1/sessions/attributes':
+                        if set(body) != {'session_ids', 'attributes'}:
+                            raise ValueError('Ожидались session_ids и attributes')
+                        return self.send(200, {'sessions': api.library.bulk_attributes(body['session_ids'], body['attributes'])})
+                    if method == 'PUT' and (match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/attributes', path)):
+                        api.library.attributes(match[1], body)
+                        return self.send(200, {'session': api.library.describe(api.library.row(match[1]))})
+                    if method != 'POST':
+                        raise KeyError('Маршрут не найден')
+                    if match := re.fullmatch(r'/api/v1/catalogs/(karts|tires)', path):
+                        return self.send(200, {'entry': api.library.add_catalog_entry(match[1], body)})
+                    if path == '/api/v1/imports':
+                        return self.error('native_import_required', 'Выберите файлы через меню приложения', 403)
+                    if match := re.fullmatch(r'/api/v1/jobs/([a-f0-9]+)/cancel', path):
+                        return self.send(200, {'job': api.jobs.cancel(match[1])})
+                    if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/reanalyze', path):
+                        session_id = match[1]
+                        api.library.row(session_id)
+                        rpm = body.get('rpm')
+                        if rpm is not None and not isinstance(rpm, bool):
+                            raise ValueError('Настройка RPM должна быть true или false')
+                        job = api.jobs.submit('reanalyze', lambda cancel, update: api.service.reanalyze(session_id, rpm, cancel, update))
+                        return self.send(202, {'job': job})
+                    if path in ('/api/v1/discovery', '/api/v1/devices/list', '/api/v1/downloads'):
+                        kind = {'/api/v1/discovery': 'discovery', '/api/v1/devices/list': 'list', '/api/v1/downloads': 'download'}[path]
+                        # User input never overrides worker kind, paths, or stage.
+                        request = {'full': bool(body.get('full'))} if kind == 'discovery' else {'host': body.get('host'), 'names': body.get('names')}
+                        if kind != 'discovery':
+                            from app_core.device_service import validate_host
+                            request['host'] = validate_host(request['host'])
+                            api.jobs.cancel_kind('discovery')
+                        job = api.jobs.submit(kind, lambda cancel, update: api.service.device(kind, request, cancel, update))
+                        return self.send(202, {'job': job})
+                    if path == '/api/v1/export':
+                        ids = body.get('session_ids', [])
+                        if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(item, str) for item in ids):
+                            raise ValueError('Выберите от 1 до 50 заездов')
+                        from comparison import location_payload, render_payload
+                        payloads = [api.library.payload(session_id) for session_id in dict.fromkeys(ids)]
+                        payload = location_payload(payloads, payloads[0]['session_id'])
+                        settings = api.library.settings()
+                        display = {key: settings[key] for key in ('language', 'smoothing', 'driving_zones', 'follow_cursor', 'chart_layout', 'map_split', 'trajectory_colors', 'trajectory_width')}
+                        return self.send(200, render_payload(payload, display_settings=display, back_to_index=False).encode('utf-8'), 'text/html; charset=utf-8')
+                    raise KeyError('Маршрут не найден')
+                except CommunityError as exc:
+                    self.error('community_error', str(exc), exc.status)
+                except (KeyError, FileNotFoundError) as exc:
+                    self.error('not_found', str(exc), 404)
+                except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                    self.error('invalid_request', str(exc))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as exc:
+                    self.error('operation_failed', str(exc), 500)
+
+            def do_GET(self):
+                self.route('GET')
+
+            def do_POST(self):
+                self.route('POST')
+
+            def do_PUT(self):
+                self.route('PUT')
+
+            def do_DELETE(self):
+                self.route('DELETE')
+
+        self.server = LoopbackServer(('127.0.0.1', 0), Handler)
+        self.server.daemon_threads = True

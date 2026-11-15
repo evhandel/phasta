@@ -1,0 +1,16 @@
+contourpy==1.4.0
+cycler==0.12.1
+Cython==3.3.0
+fonttools==4.68.0
+kiwisolver==1.5.1
+libxrk==0.13.0
+matplotlib==3.11.2
+numpy==2.5.4
+packaging==26.3
+pillow==13.0.0
+pyarrow==26.0.0
+pyparsing==3.3.3
+python-dateutil==3.0.0
+six==1.17.0
+truststore==0.10.5
+tzdata==2026.5

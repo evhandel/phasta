@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://ibasemaps-api.arcgis.com data:; connect-src https://ibasemaps-api.arcgis.com; font-src data:; base-uri 'none'; form-action 'none'">
+<title>@@TITLE@@ · Сравнение кругов</title><style>@@CSS@@</style></head>
+<body class="analysis-page">@@MASTHEAD@@<main>
+<header><a id="backLink" href="../index.html"><span data-i18n="viewer.static.0">← Все заезды</span></a><p class="eyebrow"><span data-i18n="viewer.static.1">MYCHRON / АНАЛИЗ КРУГОВ</span></p><div class="analysis-title"><svg id="headerTrack" viewBox="-0.08 -0.08 1.16 1.16" role="img" aria-label="Схема выбранной конфигурации" data-i18n-aria-label="viewer.static.2" hidden></svg><h1 id="title"><span data-i18n="viewer.static.3">Сравнение кругов</span></h1></div><p id="session" class="muted"></p></header>
+<div class="analysis-controls"><div class="viewer-heading"><label><span data-i18n="viewer.static.4">Просмотр</span> <select id="viewMode"><option value="single" data-i18n="viewer.static.5">Один круг</option><option value="compare" selected data-i18n="viewer.static.6">Сравнение кругов</option></select></label><span class="small muted"><span data-i18n="viewer.static.7">Локальная телеметрия · оригиналы без изменений</span></span></div>
+<section class="controls" aria-label="Выбор кругов" data-i18n-aria-label="viewer.static.8">
+<div class="lap-choice a"><label><span data-i18n="viewer.static.9">A · Эталонная сессия</span><select id="sessionA"></select></label><label><span data-i18n="viewer.static.10">Выбранный круг</span><select id="reference"></select></label></div>
+<button class="comparison-only" id="swap" title="Поменять опорный и сравниваемый круги" data-i18n-title="viewer.static.11"><span data-i18n="viewer.static.12">⇄ Поменять</span></button>
+<div class="lap-choice b comparison-only"><label><span data-i18n="viewer.static.13">B · Сессия для сравнения</span><select id="sessionB"></select></label><label><span data-i18n="viewer.static.14">Круг для сравнения</span><select id="comparison"></select></label></div>
+<button id="removeB" class="comparison-only" type="button" data-i18n="viewer.removeB" hidden>Убрать B</button>
+<div id="choiceC" class="lap-choice extra-choice" hidden><label class="c">C · <span data-i18n="viewer.session">Сессия</span><select id="sessionC"></select></label><label class="c"><span data-i18n="viewer.lap">Круг</span><select id="comparisonC"></select></label><div class="lane-actions"><button id="swapC" type="button">C ⇄ A</button><button id="removeC" type="button" data-i18n="viewer.removeLap">Убрать</button></div></div>
+<div id="choiceD" class="lap-choice extra-choice" hidden><label class="d">D · <span data-i18n="viewer.session">Сессия</span><select id="sessionD"></select></label><label class="d"><span data-i18n="viewer.lap">Круг</span><select id="comparisonD"></select></label><div class="lane-actions"><button id="swapD" type="button">D ⇄ A</button><button id="removeD" type="button" data-i18n="viewer.removeLap">Убрать</button></div></div>
+<button id="compareCTA" class="accent-action" type="button" data-i18n="viewer.compareCTA">Сравнить с…</button><button id="addLap" class="accent-action" type="button" hidden data-i18n="viewer.addLap">Ещё добавить</button>
+</section>
+<details id="trajectorySettings" class="trajectory-settings"><summary data-i18n="viewer.lineAppearance">Цвета и толщина траекторий</summary><div class="trajectory-fields"><label>A <input id="colorA" type="color" value="#71d083"></label><label>B <input id="colorB" type="color" value="#f07474"></label><label>C <input id="colorC" type="color" value="#6ca8ff"></label><label>D <input id="colorD" type="color" value="#f2d35e"></label><label><span data-i18n="viewer.lineWidth">Толщина</span> <input id="trajectoryWidth" type="range" min="0.5" max="6" step="0.5" value="2"><output id="trajectoryWidthValue">2 px</output></label></div><p id="trajectorySaveStatus" class="small warning" role="status"></p></details>
+<div class="comparison-modes"><label><span data-i18n="viewer.static.16">Режим</span> <select id="comparisonMode"><option value="analysis" selected data-i18n="viewer.static.17">По дистанции · метры</option><option value="ghost" data-i18n="viewer.static.18">По времени · секунды</option></select></label>
+<a id="analysisSettings" href="#standaloneSettings"><span data-i18n="viewer.static.19">Настройки анализа</span></a>
+<div id="playback" hidden><button id="play" type="button"><span data-i18n="viewer.static.26">▶ Воспроизвести</span></button><label><span data-i18n="viewer.static.27">Скорость</span> <select id="playbackRate"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label></div></div></div>
+<details id="standaloneSettings" class="standalone-settings" hidden><summary><span data-i18n="viewer.static.19">Настройки анализа</span></summary><label><span data-i18n="viewer.static.20">Сглаживание графиков</span> <select id="smoothing"><option value="1" selected data-i18n="viewer.static.21">Выкл.</option><option value="2" data-i18n="viewer.static.22">2 точки</option><option value="3" data-i18n="viewer.static.23">3 точки</option><option value="4" data-i18n="viewer.static.24">4 точки</option><option value="5" data-i18n="viewer.smoothing5">5 точек</option><option value="6" data-i18n="viewer.smoothing6">6 точек</option><option value="7" data-i18n="viewer.smoothing7">7 точек</option><option value="8" data-i18n="viewer.smoothing8">8 точек</option></select></label><label><input id="standaloneZones" type="checkbox"> <span data-i18n="viewer.static.25">Маркеры замедления и перехода к разгону</span></label></details>
+<details class="method-details"><summary><span data-i18n="viewer.static.28">Как читать графики и сглаживание</span></summary><p id="smoothingStatus" class="small muted" role="status"></p><p class="notice" id="method"></p></details><p id="warning" class="warning" role="status"></p>
+<div id="empty" class="notice" hidden><span data-i18n="viewer.static.29">Нет пригодных полных кругов для сравнения. Причины указаны в списке кругов ниже; исходные данные доступны в отчёте.</span></div>
+<div id="workspace">
+<section class="readings" aria-label="Показания общего курсора" data-i18n-aria-label="viewer.static.30">
+<div><small id="positionLabel"><span data-i18n="viewer.static.31">Дистанция A</span></small><strong id="distance">—</strong></div>
+<div class="a"><small><span data-i18n="viewer.static.32">A · скорость / время</span></small><strong id="readingA">—</strong><span id="rpmReadingA" class="rpm-readout" hidden></span></div>
+<div class="b comparison-only"><small><span data-i18n="viewer.static.33">B · скорость / время</span></small><strong id="readingB">—</strong><span id="rpmReadingB" class="rpm-readout" hidden></span></div>
+<div id="readoutC" class="c" hidden><small>C · <span data-i18n="viewer.speedTime">скорость / время</span></small><strong id="readingC">—</strong><span id="rpmReadingC" class="rpm-readout" hidden></span></div>
+<div id="readoutD" class="d" hidden><small>D · <span data-i18n="viewer.speedTime">скорость / время</span></small><strong id="readingD">—</strong><span id="rpmReadingD" class="rpm-readout" hidden></span></div>
+<div class="comparison-only"><small id="deltaLabel"><span data-i18n="viewer.static.34">Δt = A − B в общем сечении</span></small><strong id="delta">—</strong></div>
+</section>
+<p id="accelerationReading" class="small muted" aria-live="off"></p>
+<div class="layout" id="analysisLayout">
+<section id="mapPanel" class="panel map-panel" aria-label="Траектории кругов" data-i18n-aria-label="viewer.static.35">
+<div class="panel-head"><h2><span data-i18n="viewer.static.36">Траектория</span></h2><label><span data-i18n="viewer.static.37">Подложка</span> <select id="mapMode"><option value="tracks" data-i18n="viewer.static.36">Траектория</option><option value="satellite" data-i18n="viewer.static.38">Траектория + ArcGIS Satellite</option></select></label></div>
+<p id="mapStatus" class="small" role="status"><span data-i18n="viewer.static.61">Без подложки. Все данные доступны офлайн.</span></p><div class="map-layer-actions"><button id="mapRetry" type="button" hidden data-i18n="viewer.mapRetry">Повторить загрузку</button></div>
+<div class="map-options">
+<label><input id="followCursor" type="checkbox" checked> <span data-i18n="viewer.follow">Следить за курсором</span></label>
+<span id="mapSpeedLegend" hidden><span id="mapSpeedMin"></span><i aria-hidden="true"></i><span id="mapSpeedMax"></span></span></div>
+<div class="map" id="map"><div id="mapTiles" hidden></div><div id="mapAttribution" hidden><a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Powered by Esri</a> · <span id="mapCredits"></span></div><canvas id="mapCanvas" tabindex="0" aria-label="Карта: перетаскивание — сдвиг; колесо — масштаб; нажатие на линию A — курсор" data-i18n-aria-label="viewer.static.39"></canvas>
+<div class="map-tools"><button id="mapPlus" aria-label="Приблизить карту" data-i18n-aria-label="viewer.static.40">+</button><button id="mapMinus" aria-label="Отдалить карту" data-i18n-aria-label="viewer.static.41">−</button><button id="fit"><span data-i18n="viewer.static.42">Вписать трассу</span></button></div>
+<canvas id="zoneCanvas" aria-hidden="true" hidden></canvas><div class="north">↑ N</div></div>
+<div id="zonesLegend" class="zones-legend" hidden>
+<table><caption data-i18n="viewer.static.43">Маркеры на траектории</caption>
+<thead><tr><th scope="col" data-i18n="viewer.markerLap">Круг</th><th scope="col" data-i18n="viewer.static.44">Начало торможения</th><th scope="col" data-i18n="viewer.static.45">Выход на разгон</th></tr></thead>
+<tbody id="zonesCount">
+<tr><th scope="row"><label class="a"><input type="checkbox" id="markersA" checked> <span class="lap-line"></span>A</label></th>
+<td><span class="braking" aria-hidden="true">▲</span> <span id="brakingA"></span></td><td><span class="pickup" aria-hidden="true">▲</span> <span id="pickupA"></span></td></tr>
+<tr id="markerRowB"><th scope="row"><label class="b"><input type="checkbox" id="markersB" checked> <span class="lap-line"></span>B</label></th>
+<td><span class="braking" aria-hidden="true">△</span> <span id="brakingB"></span></td><td><span class="pickup" aria-hidden="true">△</span> <span id="pickupB"></span></td></tr>
+<tr id="markerRowC" hidden><th scope="row"><label class="c"><input type="checkbox" id="markersC" checked> <span class="lap-line"></span>C</label></th><td><span class="braking" aria-hidden="true">▲</span> <span id="brakingC"></span></td><td><span class="pickup" aria-hidden="true">▲</span> <span id="pickupC"></span></td></tr><tr id="markerRowD" hidden><th scope="row"><label class="d"><input type="checkbox" id="markersD" checked> <span class="lap-line"></span>D</label></th><td><span class="braking" aria-hidden="true">▲</span> <span id="brakingD"></span></td><td><span class="pickup" aria-hidden="true">▲</span> <span id="pickupD"></span></td></tr></tbody></table>
+<small data-i18n="viewer.static.46">По ходу движения A слева, B справа. События оценены по GPS.</small></div>
+<details id="alignment" class="alignment" hidden>
+<summary><span data-i18n="viewer.static.47">Совместить спутник с траекторией</span></summary>
+<p class="small muted"><span data-i18n="viewer.static.48">Сдвиг снимка в метрах. GPS, скорости и дельта не меняются. Поправка сохраняется в этом браузере для опорного заезда A и применяется ко всей подложке.</span></p>
+<div class="alignment-fields">
+<label><span data-i18n="viewer.static.49">Восток (+) / запад (−), м</span><input id="offsetEast" type="number" min="-200" max="200" step="0.1" value="0"></label>
+<label><span data-i18n="viewer.static.50">Север (+) / юг (−), м</span><input id="offsetNorth" type="number" min="-200" max="200" step="0.1" value="0"></label>
+</div>
+<div class="alignment-actions"><label><span data-i18n="viewer.static.51">Шаг</span> <select id="offsetStep"><option value="0.1" data-i18n="viewer.static.52">0,1 м</option><option value="0.5" data-i18n="viewer.static.53">0,5 м</option><option value="1" selected data-i18n="viewer.static.54">1 м</option><option value="5" data-i18n="viewer.static.55">5 м</option></select></label>
+<button type="button" id="offsetWest" aria-label="Сдвинуть снимок на запад" data-i18n-aria-label="viewer.static.56">←</button><button type="button" id="offsetNorthward" aria-label="Сдвинуть снимок на север" data-i18n-aria-label="viewer.static.57">↑</button><button type="button" id="offsetSouth" aria-label="Сдвинуть снимок на юг" data-i18n-aria-label="viewer.static.58">↓</button><button type="button" id="offsetEastward" aria-label="Сдвинуть снимок на восток" data-i18n-aria-label="viewer.static.59">→</button><button type="button" id="offsetReset"><span data-i18n="viewer.static.60">Сбросить сдвиг</span></button></div>
+<p id="offsetStatus" class="small" role="status"></p></details>
+<button id="tracks" hidden><span data-i18n="viewer.static.62">Вернуться к траекториям</span></button>
+<p class="small muted"><span data-i18n="viewer.static.63">Перетаскивай карту, меняй масштаб колесом. Клик по линии A перемещает общий курсор. GPS и снимок могут быть смещены; близкие ветки траектории неоднозначны.</span></p>
+</section>
+<div id="mapDivider" class="resize-divider" role="separator" tabindex="0" aria-controls="map" aria-label="Изменить размер карты" data-i18n-aria-label="viewer.resizeMap"></div>
+<section class="panel plots" aria-label="Графики телеметрии" data-i18n-aria-label="viewer.static.64">
+<div class="plot-toolbar"><label class="chart-axis"><span data-i18n="viewer.chartAxis">Ось X</span> <select id="chartAxis"><option value="analysis" data-i18n="viewer.metres">Метры</option><option value="ghost" data-i18n="viewer.seconds">Секунды</option></select></label><button type="button" id="toggleMap" aria-controls="mapPanel" aria-expanded="true">Скрыть карту</button>
+<button type="button" id="chartLayoutToggle" aria-expanded="false" aria-controls="chartOptions"><span data-i18n="viewer.chartLayout">Настроить графики</span></button>
+<button id="resetChartLayout" type="button" data-i18n="viewer.resetLayout">Сбросить раскладку</button>
+<button id="reset" type="button" hidden><span data-i18n="viewer.resetZoom">Сбросить зум</span> <kbd>Esc</kbd></button>
+<div id="chartOptions" hidden>
+<label class="plot-size"><span data-i18n="viewer.plotHeight">Высота графиков</span> <input id="plotHeight" type="range" min="110" max="590" step="20" value="110"></label>
+<span hidden id="moveChartUp" data-i18n="viewer.moveChartUp">Переместить выше</span>
+<span hidden id="moveChartDown" data-i18n="viewer.moveChartDown">Переместить ниже</span>
+<div id="chartOrder">
+<div id="deltaOption" class="chart-option">
+  <label><input type="checkbox" id="deltaVisible" checked> <span id="deltaName" data-i18n="viewer.static.65">Накопленная дельта</span></label>
+  <button type="button" id="deltaUp" aria-labelledby="moveChartUp deltaName">↑</button>
+  <button type="button" id="deltaDown" aria-labelledby="moveChartDown deltaName">↓</button>
+</div>
+<div id="speedOption" class="chart-option">
+  <label><input type="checkbox" id="speedVisible" checked> <span id="speedName" data-i18n="viewer.static.68">Скорость GPS</span></label>
+  <button type="button" id="speedUp" aria-labelledby="moveChartUp speedName">↑</button>
+  <button type="button" id="speedDown" aria-labelledby="moveChartDown speedName">↓</button>
+</div>
+<div id="longitudinalOption" class="chart-option">
+  <label><input type="checkbox" id="longitudinalVisible" checked> <span id="longitudinalName" data-i18n="viewer.static.71">Продольное ускорение</span></label>
+  <button type="button" id="longitudinalUp" aria-labelledby="moveChartUp longitudinalName">↑</button>
+  <button type="button" id="longitudinalDown" aria-labelledby="moveChartDown longitudinalName">↓</button>
+</div>
+<div id="lateralOption" class="chart-option">
+  <label><input type="checkbox" id="lateralVisible" checked> <span id="lateralName" data-i18n="viewer.static.74">Поперечное ускорение</span></label>
+  <button type="button" id="lateralUp" aria-labelledby="moveChartUp lateralName">↑</button>
+  <button type="button" id="lateralDown" aria-labelledby="moveChartDown lateralName">↓</button>
+</div>
+<div id="rpmOption" class="chart-option">
+  <label><input type="checkbox" id="rpmVisible" checked> <span id="rpmName" data-i18n="viewer.static.76">Обороты двигателя</span></label>
+  <button type="button" id="rpmUp" aria-labelledby="moveChartUp rpmName">↑</button>
+  <button type="button" id="rpmDown" aria-labelledby="moveChartDown rpmName">↓</button>
+</div>
+</div></div></div>
+<p id="chartLayoutStatus" class="small muted" role="status" hidden></p>
+<p id="noVisibleCharts" class="small muted" hidden data-i18n="viewer.noVisibleCharts">Все графики скрыты. Откройте «Настроить графики», чтобы выбрать график.</p>
+<div id="chartStack"><div id="deltaPanel"><div class="panel-head"><h2><span data-i18n="viewer.static.65">Накопленная дельта</span></h2><span class="muted"><span data-i18n="viewer.static.66">+ A отстаёт · − A впереди</span></span><p id="deltaAxisHint" class="small muted"></p></div>
+<canvas id="deltaPlot" class="plot delta" tabindex="0" aria-label="Накопленная дельта A минус B в секундах. Выдели участок для увеличения; стрелки перемещают курсор." data-i18n-aria-label="viewer.static.67"></canvas>
+</div>
+
+<div id="speedPanel"><div class="panel-head"><h2><span data-i18n="viewer.static.68">Скорость GPS</span></h2><span class="muted"><span data-i18n="viewer.static.69">км/ч ·</span> <span id="speedSeriesLegend"></span></span></div>
+<canvas id="speedPlot" class="plot speed" tabindex="0" aria-label="Скорость по общей оси выбранного режима. Выдели участок мышью для увеличения. Стрелки перемещают курсор." data-i18n-aria-label="viewer.static.70"></canvas>
+</div>
+<div id="longitudinalPanel"><div class="panel-head"><h2><span data-i18n="viewer.static.71">Продольное ускорение</span></h2><span class="muted"><span data-i18n="viewer.static.72">g · оценка по GPS</span></span></div>
+<canvas id="longitudinalPlot" class="plot acceleration" tabindex="0" aria-label="Продольное ускорение: оценка по изменению GPS-скорости, g" data-i18n-aria-label="viewer.static.73"></canvas></div>
+<div id="lateralPanel"><div class="panel-head"><h2><span data-i18n="viewer.static.74">Поперечное ускорение</span></h2><span class="muted"><span data-i18n="viewer.static.72">g · оценка по GPS</span></span></div>
+<canvas id="lateralPlot" class="plot acceleration" tabindex="0" aria-label="Поперечное ускорение: оценка по направлению GPS-траектории, g. Плюс влево, минус вправо." data-i18n-aria-label="viewer.static.75"></canvas></div>
+<div id="rpmPanel" hidden>
+<div class="panel-head"><h2><span data-i18n="viewer.static.76">Обороты двигателя</span></h2><span class="muted"><span data-i18n="viewer.static.77">об/мин ·</span> <span id="rpmSeriesLegend"></span></span></div>
+<canvas id="rpmPlot" class="plot rpm" tabindex="0" aria-label="Обороты двигателя по общей оси выбранного режима. Общий курсор и выделение участка; пропуски показаны разрывами." data-i18n-aria-label="viewer.static.78"></canvas>
+<p id="rpmStatus" class="small muted"></p></div></div>
+<p id="accelerationHint" class="small muted"><span data-i18n="viewer.static.79">Ускорения рассчитаны из скорости и направления GPS в окне около 0,4 с, а не измерены датчиком. В поворотах погрешность выше. Пропуски и неправдоподобные значения не соединяются.</span></p>
+<p class="axis" id="axisLabel"><span data-i18n="viewer.static.80">Расстояние вдоль опорного круга A, м</span></p>
+<label class="slider"><span data-i18n="viewer.static.81">Общий курсор</span><input type="range" id="cursor" min="0" max="1000" value="0" step="1"></label>
+<p id="plotHint" class="small muted"><span data-i18n="viewer.static.82">Наведи курсор на график. Выдели участок перетаскиванием, чтобы приблизить все графики. Клавиши ← → перемещают курсор, Shift ускоряет; Esc возвращает весь круг.</span></p>
+<p id="section" class="section-result"></p>
+</section></div>
+<details class="panel diagnostics"><summary><span data-i18n="viewer.static.83">Качество сравнения и все круги</span></summary><p id="pairDetails"></p><p class="small"><span data-i18n="viewer.static.89">В анализе круг B сопоставляется с поперечными сечениями траектории A по направлению движения. Поиск ограничен ±4% прогресса круга и 20 м поперечного расстояния; нужны ≥95% покрытия, однозначность и последовательный порядок. GPS остаётся источником погрешности: это оценка времени прохождения общего сечения, а не измерение зазора между картами. На краях без пересечения нет экстраполяции. Разница официальных времён кругов приводится отдельно. Накопленная дельта A − B: плюс означает отставание A, рост — потерю времени, снижение — отыгрыш. В режиме секунд дельта вычисляется в позиции A; графики скорости показывают одинаковое время после старта. В режиме призраков старт обоих кругов совмещён по времени; после финиша маркер остаётся на финише, а графики заканчиваются. RPM привязан к времени каждого круга. Без фильтра используется предыдущий записанный отсчёт; дополнительное сглаживание усредняет от 2 до 8 соседних точек графика скорости, RPM и оценок ускорения после приведения к общей оси, а не исходные отсчёты датчика. Для чётных окон берётся на одну точку больше слева, на краях окно сокращается. Пропуски сохраняются; за границами канала, при плохих отсчётах и больших разрывах показаны пропуски. Отсутствие RPM не мешает сравнению GPS. Температуры не включены.</span></p><table><thead><tr><th><span data-i18n="viewer.static.84">Заезд / круг</span></th><th><span data-i18n="viewer.static.85">Тип</span></th><th><span data-i18n="viewer.static.86">Время</span></th><th><span data-i18n="viewer.static.87">Пригодность</span></th></tr></thead><tbody id="lapTable"></tbody></table></details>
+</div><noscript><span data-i18n="viewer.static.88">Для интерактивного сравнения включи JavaScript. Статические графики доступны в общем отчёте.</span></noscript>
+</main><div id="plotTooltip" role="tooltip" hidden></div><script id="comparison-data" type="application/json">@@PAYLOAD@@</script><script id="map-config" type="application/json">@@MAP_CONFIG@@</script><script>@@I18N_JS@@</script><script>@@VIEWER_I18N_JS@@</script><script>@@TILES_JS@@</script><script>@@JS@@</script></body></html>

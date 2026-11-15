@@ -1,0 +1,29 @@
+#communityDialog {
+  width: min(650px, 92vw);
+  max-height: 88vh;
+  padding: clamp(16px, 3vw, 28px);
+  overflow-y: auto;
+}
+#communityDialog .panel-head { padding: 0; margin: 0; align-items: center }
+#communityDialog .form-grid { margin-block: 18px; }
+#communityDialog .field { flex: 1; min-width: 0 }
+#communityDialog fieldset { margin: 16px 0 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 12px }
+#communityDialog legend { font-weight: 600; padding-inline: 4px }
+#communityLaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px 10px; max-height: 200px; overflow-y: auto }
+#communityLaps label { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; cursor: pointer }
+#communityList { display: grid; gap: 12px; margin-top: 15px }
+.community-card { border-top: 1px solid var(--line); padding-top: 12px }
+.community-card h3 { overflow-wrap: anywhere; margin: 0; font-size: 16px }
+#communityDialog .button-row { align-items: flex-end; flex-wrap: wrap }
+.community-card .button-row { margin-top: 8px }
+.community-account { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px }
+#communityStatus { overflow-wrap: anywhere }
+#communityCircuitStatus { overflow-wrap: anywhere }
+#communityCircuitStatus:empty { display: none }
+#communityRetryTracks { margin-bottom: 8px }
+
+#communityPreview { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px }
+#communityPreview h3 { margin: 0 0 5px; font-size: 14px }
+#communityPreviewLaps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px }
+#communityPreviewLaps li { font-variant-numeric: tabular-nums; white-space: nowrap }
+#communityPreviewCircuit { margin: 0 0 5px }

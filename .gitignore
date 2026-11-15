@@ -1,0 +1,32 @@
+# Python environments and caches
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+*.egg-info/
+
+# Local builds, recordings and generated acceptance evidence
+/build/
+/dist/
+/.cache/
+/runs/
+/analysis/
+/analysis.zip
+/reports/
+/races.json
+/wifi-before.txt
+
+# Machine-local configuration and credentials
+*.local.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.p8
+*.mobileprovision
+
+# macOS metadata
+.DS_Store
+._*
