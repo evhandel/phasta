@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Phasta — Support</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<header class="top"><a class="brand" href="../">Phasta</a><nav><a href="../privacy/">Privacy</a><a href="../map-terms/">Map terms</a></nav></header>
+
+<h1>Support</h1>
+<p class="meta">Phasta is a Mac app for MyChron telemetry. It imports recordings and analyses them, compares up to four laps,
+and computes sectors and a theoretical best lap.</p>
+
+<h2>Contact</h2>
+<p>Email <a href="mailto:[SUPPORT EMAIL]">[SUPPORT EMAIL]</a>. We usually reply within [N] working days.
+If something went wrong, attach a problem report (see below). It tells us your app version and what failed.</p>
+
+<h2>Requirements</h2>
+<ul>
+<li>A Mac with Apple silicon and macOS 14 or later.</li>
+<li>Downloading over Wi-Fi works with a MyChron 6 [TO CONFIRM: and MyChron 5S]. Without a device, you can import
+<code>XRZ</code>, <code>HRZ</code> and <code>XRK</code> files.</li>
+<li>Analysis works offline and without an account. You only need the internet for the satellite map and the community.</li>
+</ul>
+
+<h2>Getting started</h2>
+<ul>
+<li><strong>Without a device:</strong> click “Open Demo” in the empty library to explore a sample session. You can also
+use “Import Recordings…” or drag files and folders into the window.</li>
+<li><strong>From a MyChron:</strong> open “Device”. Use “Set Up Wi-Fi” to join the device’s network, then “Find device”.
+In “Sessions on device”, pick recordings and click “Download selected”. Phasta only reads from the device. It never
+changes its settings, clock or firmware.</li>
+</ul>
+
+<h2>Common questions</h2>
+<h3>macOS asks for Location access when I set up Wi-Fi</h3>
+<p>macOS shows the names of Wi-Fi networks only to apps that have Location access. Phasta uses it only to list the
+device’s network. It does not request your coordinates. If you decline, join the device’s Wi-Fi from the menu bar
+instead and continue.</p>
+<h3>“Device not found”</h3>
+<ul>
+<li>Check that your Mac is on the MyChron’s Wi-Fi network and that the device is switched on.</li>
+<li>Check that Phasta has Local Network access: System Settings → Privacy &amp; Security → Local Network.</li>
+<li>Then try “Find device” again.</li>
+</ul>
+<h3>A download was interrupted</h3>
+<p>Recordings that already downloaded stay in your library. Reconnect and download the rest. Recordings that are already
+in your library are marked and skipped.</p>
+<h3>The satellite map does not load</h3>
+<p>The satellite layer needs an internet connection. Without it, laps are drawn on a plain background, and all charts
+and comparisons keep working. Click “Retry loading” once you are back online.</p>
+<h3>A session shows “Analysis error”</h3>
+<p>The original file stays unchanged in your library. Send us a problem report. If you can, also send the recording.</p>
+<h3>How do I delete my community account?</h3>
+<p>Go to Account → “Delete account…”. This deletes your publications and your account on our server. Your local
+library stays. To also remove Phasta from your Apple ID, open Apple ID settings → Sign in with Apple.
+Details are in the <a href="../privacy/">Privacy Policy</a>.</p>
+<h3>How do I report a publication?</h3>
+<p>When you are signed in, click “Report” next to the author’s nickname on a community lap. You can also block the
+author there.</p>
+
+<h2>Report a problem</h2>
+<p>Choose Help → “Report a Problem…” or Settings → Support. Phasta shows you the report and saves it as a text file.
+The report contains the app version, macOS version and recent errors. Tokens, passwords, email addresses and your user
+and Mac names are removed. It never includes recordings or GPS data. Phasta does not send the report. Email it to us
+yourself.</p>
+
+<h2>Known limitations</h2>
+<ul>
+<li>Phasta runs only on Macs with Apple silicon.</li>
+<li>Gaps in GPS data stay gaps. Phasta does not invent points. A missing channel is shown as missing, not as zero.</li>
+</ul>
+
+<h2>Source code</h2>
+<p>Phasta is free software licensed under the GNU GPL. The source code and build instructions are available at
+<a href="https://github.com/evhandel/phasta">github.com/evhandel/phasta</a>.</p>
+
+<footer>Phasta is an independent app and is not affiliated with, endorsed by or sponsored by AiM Tech.
+MyChron is a trademark of its owner.</footer>
+</main>
+</body>
+</html>
