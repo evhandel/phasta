@@ -85,8 +85,8 @@ class API:
                 self.end_headers()
                 self.wfile.write(body)
 
-            def error(self, code, message, status=400):
-                self.send(status, {'error': {'code': code, 'message': message}})
+            def error(self, code, message, status=400, details=None):
+                self.send(status, {'error': {'code': code, 'message': message, **(details or {})}})
 
             def original(self, session_id):
                 stream, name = api.library.original_file(session_id)
@@ -320,7 +320,7 @@ class API:
                 except CommunityError as exc:
                     if exc.status >= 500:
                         ERRORS.record('community', '%s %s: %s' % (method, path, exc))
-                    self.error('community_error', str(exc), exc.status)
+                    self.error(exc.code or 'community_error', str(exc), exc.status, exc.details)
                 except (KeyError, FileNotFoundError) as exc:
                     self.error('not_found', str(exc), 404)
                 except (ValueError, TypeError, json.JSONDecodeError) as exc:

@@ -235,3 +235,6 @@ a.session-stat:focus-visible{outline:2px solid #baa7ff;outline-offset:2px}
   .session-stat-label{flex-basis:100%}
   .session-stat-best .session-stat-value{font-size:22px}
 }
+/* «Нужно обновиться»: сервис сообщества ответил 426 (MIN_CLIENT_VERSION в phasta-cloud). */
+.update-required { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px; border-left-color:#f0d267 }
+.update-required > span { flex:1; min-width:240px }

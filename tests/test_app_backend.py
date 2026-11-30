@@ -7,7 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app_backend.api import API
 from app_core.analysis_service import AnalysisService
@@ -297,6 +297,20 @@ class APITests(unittest.TestCase):
         result = reply.status, reply.read()
         conn.close()
         return result
+
+    def test_community_upgrade_required_reaches_the_web_with_code_and_details(self):
+        from app_core.community_auth import CommunityError
+        cookie = {'Cookie': 'lapscope_session=' + 'x' * 64}
+        self.api.community = Mock()
+        self.api.community.route.side_effect = CommunityError('Нужно обновить Phasta.', 426, code='upgrade_required',
+                                                              details={'min_version': '0.4.0', 'update_url': 'https://apps.apple.com/app/id1'})
+        status, body = self.request('/api/v1/community/tracks', headers=cookie)
+        self.assertEqual(status, 426)
+        self.assertEqual(json.loads(body), {'error': {'code': 'upgrade_required', 'message': 'Нужно обновить Phasta.',
+                                                      'min_version': '0.4.0', 'update_url': 'https://apps.apple.com/app/id1'}})
+        self.api.community.route.side_effect = CommunityError('Сервис обмена недоступен.')
+        status, body = self.request('/api/v1/community/tracks', headers=cookie)
+        self.assertEqual((status, json.loads(body)['error']['code']), (503, 'community_error'))
 
     def test_common_start_source_is_authenticated_and_read_only(self):
         cookie = {'Cookie': 'lapscope_session=' + 'x' * 64}

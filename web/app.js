@@ -193,6 +193,19 @@
     if (order.length < 2) return null;
     return {view:'compare', ...Object.fromEntries(order.map((lap, index) => ['lap' + 'ABCD'[index], lap.id]))};
   }
+  // Ответ сервиса сообщества «нужно обновиться» (код upgrade_required, HTTP 426): текст баннера и
+  // ссылка обновления. Ссылку присылает сервер (UPDATE_URL); принимается только HTTPS. Локальные
+  // функции от этого не зависят — баннер говорит об этом прямо.
+  function updateRequiredModel(error) {
+    if (error?.code !== 'upgrade_required') return null;
+    const minimum = /^\d{1,4}(\.\d{1,4}){0,2}$/.test(error.min_version || '') ? error.min_version : '';
+    let url = '';
+    try { url = new URL(error.update_url).protocol === 'https:' ? error.update_url : ''; } catch (_) { /* Без ссылки. */ }
+    const text = [t('Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества.'),
+      minimum ? t('Нужна версия {version} или новее.', {version:minimum}) : '',
+      t('Локальная библиотека и анализ работают как прежде.')].filter(Boolean).join(' ');
+    return {text, url};
+  }
   // Секторное время без минут: «22.938»; от минуты — как время круга, «1:02.345».
   function sectorTime(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -424,7 +437,7 @@
   function libraryChromeState(loaded, sessionCount, jobCount) {
     return {'library-pending': !loaded, 'library-empty': !!loaded && !sessionCount, 'jobs-none': !jobCount};
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = {autoConnectHost, deviceProgressModel, DEVICE_FLOW_STEPS, sessionHeading, rideDateLabel, lapCountLabel, sessionMinutes, sessionRideLabel, sessionMetaParts, averagePace, paceTime, signedSeconds, unanalysableFullLaps, importFailureMessage, libraryChromeState, downloadToastModel, analysisStageLabel, withAnalysisStage, changedSettings,temperatureRange, temperatureColumns, deviceConnectionStep, localNetworkModel, LOCAL_NETWORK_GRACE_MS, wifiAutoDiscoveryStep, WIFI_AUTO_DISCOVERY_WAIT_MS, WIFI_SAME_ADDRESS_MS, deviceFileInfo, matches, viewerURL, trackKey, sortSessions, groupSessions, duration, lapProgress, dateLabel, sessionTitle, sessionDateLabel, defaultComparisonLap, recordingDateKey, visibleSessionLaps, lapTimeColor, metadataLabel, metadataPatch, progressionBounds, progressionScaleForSession, progressionRange, progressionOutsideCount, progressionCaption, progressionTicks, MAX_COMPARE_LAPS, defaultCompareSelection, compareOrder, compareLabel, compareViewerOptions, sectorTime, gapToBest, partialLapLabel};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {autoConnectHost, deviceProgressModel, DEVICE_FLOW_STEPS, sessionHeading, rideDateLabel, lapCountLabel, sessionMinutes, sessionRideLabel, sessionMetaParts, averagePace, paceTime, signedSeconds, unanalysableFullLaps, importFailureMessage, libraryChromeState, downloadToastModel, analysisStageLabel, withAnalysisStage, changedSettings,temperatureRange, temperatureColumns, deviceConnectionStep, localNetworkModel, LOCAL_NETWORK_GRACE_MS, wifiAutoDiscoveryStep, WIFI_AUTO_DISCOVERY_WAIT_MS, WIFI_SAME_ADDRESS_MS, deviceFileInfo, matches, viewerURL, trackKey, sortSessions, groupSessions, duration, lapProgress, dateLabel, sessionTitle, sessionDateLabel, defaultComparisonLap, recordingDateKey, visibleSessionLaps, lapTimeColor, metadataLabel, metadataPatch, progressionBounds, progressionScaleForSession, progressionRange, progressionOutsideCount, progressionCaption, progressionTicks, MAX_COMPARE_LAPS, defaultCompareSelection, compareOrder, compareLabel, compareViewerOptions, updateRequiredModel, sectorTime, gapToBest, partialLapLabel};
   if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id), selected = new Set();
   const stateKey = 'lapscope-library-ui-v1';
@@ -522,11 +535,23 @@
   }
   function remember() { try { sessionStorage.setItem(stateKey,JSON.stringify({filter,search:$('search').value,libraryScroll,currentId,currentLap,compare:compareState})); } catch (_) { /* The app remains usable without web storage. */ } }
   function importedLabel(session) { const value=session.imported_at ?? session.created; return Number.isFinite(value) ? new Date(value*1000).toLocaleString(I.locale,{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—'; }
+  function showUpdateRequired(model) {
+    if (!model) return;
+    $('updateRequiredText').textContent = model.text;
+    $('updateRequiredLink').hidden = !model.url;
+    if (model.url) $('updateRequiredLink').href = model.url;
+    $('updateRequired').hidden = false;
+  }
   async function api(path, body, method) {
     try {
       const response = await fetch('/api/v1/' + path, {credentials:'same-origin', method:method || (body ? 'POST' : 'GET'), ...(body ? {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
       const result = await response.json();
-      if (!response.ok) throw new Error(diagnostic(result.error?.message || result.message || t('Ошибка ') + response.status));
+      if (!response.ok) {
+        const error = new Error(diagnostic(result.error?.message || result.message || t('Ошибка ') + response.status));
+        error.code = result.error?.code;
+        showUpdateRequired(updateRequiredModel(result.error));
+        throw error;
+      }
       return result;
     } catch (error) {
       // Буфер «Сообщить о проблеме»: метод и путь без query; тела запросов не записываются.

@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request
 from uuid import UUID, uuid4
 
+from app_core.app_version import app_version
 from app_core.paths import resources
 from app_core.community_config import validate_public_config
 from app_core.community_auth import CommunityError, DriverAuth, open_request
@@ -64,6 +65,38 @@ SERVER_ERRORS = {
     "Request too large": "Запрос превышает допустимый размер."
 }
 
+# Сервер отвечает 426 «Client update required», если версия клиента ниже MIN_CLIENT_VERSION
+# (phasta-cloud, cloud/client_version.py). Клиенты без X-Phasta-Version считаются устаревшими.
+UPDATE_REQUIRED = "Client update required"
+UPDATE_MESSAGE = "Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества."
+
+
+def client_headers():
+    """Версия запущенного приложения для облака; неизвестные значения не отправляются."""
+    info = app_version()
+    headers = {}
+    if info["version"]:
+        headers["X-Phasta-Version"] = info["version"]
+        headers["User-Agent"] = "Phasta/" + info["version"]
+    if info["build"]:
+        headers["X-Phasta-Build"] = info["build"]
+    return headers
+
+
+def update_details(payload):
+    """Минимальная версия и HTTPS-адрес обновления из ответа 426; остальное отбрасывается."""
+    details = {}
+    minimum = payload.get("min_version")
+    if isinstance(minimum, str) and re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){0,2}", minimum):
+        details["min_version"] = minimum
+    url = payload.get("update_url")
+    if isinstance(url, str) and len(url) <= 2048:
+        parts = urlsplit(url)
+        if parts.scheme == "https" and parts.hostname and not parts.username and not parts.password:
+            details["update_url"] = url
+    return details
+
+
 def valid_catalog(data):
     def named(item):
         return isinstance(item, dict) and all(isinstance(item.get(key), str) and item[key] for key in ("id", "name"))
@@ -86,13 +119,17 @@ def request(method, url, *, body=None, token=None, binary=False, limit=4*1024*10
         with open_request(Request(url, method=method, headers=headers, data=body), timeout) as response:
             raw = response.read(limit + 1)
     except HTTPError as exc:
-        detail = None
+        payload = {}
         if not binary:
             try:
-                detail = json.loads(exc.read(4096)).get("detail")
+                payload = json.loads(exc.read(4096))
             except ValueError:
                 pass
         exc.close()
+        payload = payload if isinstance(payload, dict) else {}
+        detail = payload.get("detail")
+        if exc.code == 426 and detail == UPDATE_REQUIRED:
+            raise CommunityError(UPDATE_MESSAGE, 426, code="upgrade_required", details=update_details(payload)) from None
         raise CommunityError(SERVER_ERRORS.get(detail, detail) if isinstance(detail, str) else
                              f"Сервис обмена вернул ошибку {exc.code}.", exc.code) from None
     except (OSError, URLError):
@@ -132,7 +169,8 @@ class Community:
 
     def remote(self, method, path, **kwargs):
         try:
-            return request(method, self.base + "/v1/" + path, **kwargs)
+            headers = {**client_headers(), **kwargs.pop("headers", {})}
+            return request(method, self.base + "/v1/" + path, headers=headers, **kwargs)
         except CommunityError as exc:
             if exc.status == 401 and kwargs.get("token"):
                 self.auth.invalidate_access()
@@ -146,6 +184,8 @@ class Community:
             if not valid_catalog(data):
                 raise ValueError("invalid catalog")
         except (CommunityError, ValueError) as exc:
+            if getattr(exc, "code", None) == "upgrade_required":
+                raise  # Не прятать «нужно обновиться» за кэшем каталога.
             warning = str(exc) if isinstance(exc, CommunityError) else "Сервис вернул некорректный каталог трасс."
             if cache.is_file():
                 try:

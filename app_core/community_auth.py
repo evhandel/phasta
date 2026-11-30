@@ -22,9 +22,12 @@ REVOKE_TIMEOUT = 5  # «Выйти» не должен надолго завис
 
 
 class CommunityError(Exception):
-    def __init__(self, message, status=503):
+    # code/details — машинно-читаемая причина для интерфейса (например, upgrade_required).
+    def __init__(self, message, status=503, *, code=None, details=None):
         super().__init__(message)
         self.status = status
+        self.code = code
+        self.details = details or {}
 
 
 class NoRedirect(HTTPRedirectHandler):
