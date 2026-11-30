@@ -205,9 +205,11 @@ subject, служебные даты — ради идемпотентности
 кнопка `communityLogin` осталась только как «Выйти». В Auth0 connection
 `google-oauth2` выключена для приложения «Phasta» (проверено: `/authorize` с ней
 отвечает `error=invalid_request`, «the connection is not enabled»). Сама connection
-и прежние Google-профили в Auth0 не удалены: два аккаунта `google-oauth2|…` (владелец и один
-тестировщик) больше не могут войти, а значит, снять свои публикации или удалить
-аккаунт из приложения; их профили и публикации удаляет оператор вручную.
+не удалена. Два прежних аккаунта `google-oauth2|…` (владелец и один тестировщик)
+по решению пользователя удалены оператором 30.11.2026 штатным путём удаления
+аккаунта: заявки в `account_deletions` (как `DELETE /v1/account`), публикации скрыты
+сразу, через ~5 мин worker удалил 5 публикаций с пакетами, 4 записи проверки ника и
+оба профиля в Auth0 (с первой попытки). В Auth0 → Users остались только `apple|…`.
 
 Также подготовлен `native_auth: true`: оболочка запускает
 [ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession)

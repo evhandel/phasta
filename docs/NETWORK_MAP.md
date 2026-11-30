@@ -130,7 +130,7 @@ PostgreSQL (Railway, том проекта):
 
 | Таблица | Поля с персональными данными | Срок хранения в коде |
 | --- | --- | --- |
-| `publications` | `owner_subject` (Auth0 `sub` вида `apple|<Apple ID>`; у публикаций до 30.11.2026 возможен `google-oauth2|<Google ID>`), `nickname`, `configuration_id`, `request_id`, даты | Пока аккаунт существует. Снятые (`withdrawn`) строки с ником и subject остаются ради идемпотентности до удаления аккаунта — решение 24.11.2026 (вопрос №5); объекты удаляются через ~310 с |
+| `publications` | `owner_subject` (Auth0 `sub` вида `apple|<Apple ID>`), `nickname`, `configuration_id`, `request_id`, даты | Пока аккаунт существует. Снятые (`withdrawn`) строки с ником и subject остаются ради идемпотентности до удаления аккаунта — решение 24.11.2026 (вопрос №5); объекты удаляются через ~310 с |
 | `laps` | хэш, размер, официальное время, `has_rpm` | вместе с публикацией |
 | `nickname_reviews` | subject, ник, решение | до удаления аккаунта (в том числе отклонённые) |
 | `reports` | subject автора жалобы, UUID публикации, причина, даты | открытые — до решения оператора или удаления аккаунта (автора жалобы или публикации); закрытые — 30 дней после решения |
@@ -217,7 +217,7 @@ presigned-ссылку (гость тоже может, `required=False`).
 | --- | --- | --- | --- | --- |
 | Railway Corp. (Сан-Франциско, США) | Хостинг API, PostgreSQL, HTTP-ingress, логи; тариф Hobby | Основная обработка в США; инфраструктура GCP ([DPA](https://railway.com/legal/dpa)). Регионы: Калифорния, Вирджиния, Амстердам, Сингапур; по умолчанию сервис создаётся в «preferred region» из Account Settings аккаунта ([регионы](https://docs.railway.com/reference/deployment-regions)), фиксированного региона по умолчанию нет. **Проект phasta-cloud — EU West (Амстердам, Нидерланды)**: Postgres (`europe-west4`) и `phasta-api`, проверено в кабинете 24.11.2026 | всё из таблиц выше; IP/UA/путь в HTTP-логах | Логи 7 дней (Hobby); ежедневные бэкапы платформы, срок не указан |
 | Tigris (через Railway Buckets) | Хранилище пакетов кругов и журнала удалений | Бакет `phasta-laps` — EU West (Амстердам, Нидерланды), проверено в кабинете 24.11.2026; регион бакета не меняется после создания | пакеты с GPS, журнал; IP/UA при presigned-запросах | Логи доступа Tigris не описаны |
-| Auth0 (Okta) | Вход, профили, refresh tokens; тариф Free (на 24.11.2026 — пробный период с функциями сверх Free, осталось 10 дней, затем Free) | Tenant в регионе US (US-5, Development), проверено в кабинете 24.11.2026 | профиль Apple без имени и e-mail (`user_id`, `last_ip`, `last_login`, `logins_count`, identities), журналы входа; у двух прежних Google-аккаунтов — профиль Google до их удаления | Журналы: Free 1 день ([pricing](https://auth0.com/pricing), «Log Retention»); Starter 1, Essentials 5, Professional 10, Enterprise 30 ([Auth0](https://auth0.com/docs/deploy-monitor/logs/log-data-retention)); бэкапы — не найдены |
+| Auth0 (Okta) | Вход, профили, refresh tokens; тариф Free (на 24.11.2026 — пробный период с функциями сверх Free, осталось 10 дней, затем Free) | Tenant в регионе US (US-5, Development), проверено в кабинете 24.11.2026 | профиль Apple без имени и e-mail (`user_id`, `last_ip`, `last_login`, `logins_count`, identities), журналы входа (прежние Google-профили удалены 30.11.2026) | Журналы: Free 1 день ([pricing](https://auth0.com/pricing), «Log Retention»); Starter 1, Essentials 5, Professional 10, Enterprise 30 ([Auth0](https://auth0.com/docs/deploy-monitor/logs/log-data-retention)); бэкапы — не найдены |
 | Apple | Единственный IdP: Sign in with Apple (нативный лист или веб-окно, затем Auth0) | Apple | только идентификатор Apple (`sub`); имя и e-mail не запрашиваются | по политике Apple |
 | Esri | Спутниковая подложка (клиент, не облако) | ArcGIS Online — Azure и AWS ([Trust Center](https://trust.arcgis.com/en/privacy/privacy-tab-intro.htm)); данные могут обрабатываться в США и других странах | IP, UA, ключ приложения, координаты тайлов | Лог-файлы с IP Esri описывает общо, срока нет ([Privacy Statement](https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement)); Customer Data не используется для рекламы ([Supplement](https://www.esri.com/en-us/privacy/privacy-statements/privacy-supplement)) |
 
@@ -242,8 +242,8 @@ presigned-ссылку (гость тоже может, `required=False`).
   `scope=openid offline_access`, у Apple не запрашиваются ни имя, ни e-mail, поэтому
   в Auth0 профиль без них (`user_id`, `last_ip`, `last_login`, счётчик входов,
   identities) ([структура профиля](https://auth0.com/docs/manage-users/user-accounts/user-profiles/user-profile-structure)).
-  Два прежних Google-профиля (с e-mail, именем и фото) остаются в Auth0, пока
-  оператор их не удалит.
+  Два прежних Google-профиля (с e-mail, именем и фото) и их публикации удалены
+  оператором 30.11.2026 штатным путём удаления аккаунта.
 - Подписанная сборка входит нативным листом Apple без браузера; без права
   applesignin — ASWebAuthenticationSession с эфемерной сессией (`native_auth`).
 - «Выйти» (с 24.11.2026): backend читает refresh token через Keychain-мост
@@ -305,7 +305,7 @@ Apple — передача с устройства с доступом для н
 
 | Категория Apple → тип | Собирается? | Связано с пользователем | Tracking | Что именно / комментарий |
 | --- | --- | --- | --- | --- |
-| Contact Info → Email Address | Нет (с 30.11.2026: вход только с Apple без запроса e-mail) | — | Нет | Прежде собирался Auth0 при входе через Google. Перед заполнением App Privacy удалить два прежних Google-профиля из Auth0 |
+| Contact Info → Email Address | Нет (с 30.11.2026: вход только с Apple без запроса e-mail) | — | Нет | Прежде собирался Auth0 при входе через Google; оба прежних Google-профиля удалены 30.11.2026 |
 | Contact Info → Name | Нет (у Apple имя не запрашивается) | — | Нет | То же |
 | Identifiers → User ID | Да: Auth0 `sub` и публичный ник | Да | Нет | Ник Apple относит к User ID (screen name/handle) |
 | Location → Precise Location | Да, при публикации кругов: GPS 1001 точка/круг | Да (через subject и ник) | Нет | Траектория — место пользователя во время заезда с точностью лучше 3 знаков; пакеты доступны любому, кто знает UUID публикации. **Решено 24.11.2026:** раскрывать как Precise Location, цель App Functionality, связано с пользователем, без трекинга |
