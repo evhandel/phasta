@@ -134,6 +134,20 @@
     if (covered < last.time-1e-5) fail('neighbour');
     return {...prepare(source, lap, first, last, count), common_start_gate:line};
   }
+  // Линия каждого круга — по его первым GPS-точкам, поэтому даже у кругов одной
+  // сессии она сдвинута на метры. Линия считается общей, если старт круга лежит в
+  // нескольких метрах от линии A (вдоль и поперёк движения) и направление то же.
+  const SAME_START = {along_m:10, across_m:20, cos:Math.cos(30 * rad)};
+  function sameStart(laps) {
+    const line = gate(laps[0]);
+    return laps.slice(1).every(lap => {
+      const other = gate(lap);
+      const x = (other.lon - line.lon) * rad * R * Math.cos(line.lat * rad), y = (other.lat - line.lat) * rad * R;
+      return Math.abs(x * line.dx + y * line.dy) <= SAME_START.along_m &&
+        Math.abs(x * line.dy - y * line.dx) <= SAME_START.across_m &&
+        other.dx * line.dx + other.dy * line.dy >= SAME_START.cos;
+    });
+  }
   function build(laps, sessions) {
     const line = gate(laps[0]);
     return laps.map((lap, index) => {
@@ -143,7 +157,7 @@
       } catch (error) { error.lane = ['A','B','C','D'][index]; throw error; }
     });
   }
-  const api = {gate, crossings, virtualLap, prepare, sampleChannel, build, message};
+  const api = {gate, crossings, virtualLap, prepare, sampleChannel, sameStart, build, message};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PhastaCommonStart = api;
 })(typeof window !== 'undefined' ? window : globalThis);

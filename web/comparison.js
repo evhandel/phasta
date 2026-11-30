@@ -564,6 +564,34 @@
     const p = mercator(lat, lon), scale = 256 * 2 ** camera.zoom;
     return [(p[0] - camera.x) * scale + width / 2, (p[1] - camera.y) * scale + height / 2];
   }
+  // Направление начала круга на экране: первая точка траектории, отстоящая от старта
+  // хотя бы на несколько пикселей (в начале круга бывают совпадающие точки).
+  function startDirection(points, minPx = 3) {
+    const start = points?.[0];
+    if (!start || !start.every(Number.isFinite)) return null;
+    for (const p of points.slice(1, 200)) {
+      if (!p.every(Number.isFinite)) continue;
+      const dx = p[0] - start[0], dy = p[1] - start[1], length = Math.hypot(dx, dy);
+      if (length >= minPx) return [dx / length, dy / length];
+    }
+    return [1, 0];
+  }
+  // Старт-финишная линия A: чёрно-белая «шахматка» поперёк траектории, без подписи.
+  function drawStartLine(ctx, points) {
+    const direction = startDirection(points);
+    if (!direction) return;
+    const cell = 3, rows = 6, cols = 2;
+    ctx.save();
+    ctx.translate(points[0][0], points[0][1]);
+    ctx.rotate(Math.atan2(direction[1], direction[0]));
+    for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) {
+      ctx.fillStyle = (row + col) % 2 ? "#111" : "#fff";
+      ctx.fillRect((col - cols / 2) * cell, (row - rows / 2) * cell, cell, cell);
+    }
+    ctx.strokeStyle = "#111"; ctx.lineWidth = 1;
+    ctx.strokeRect(-cols / 2 * cell, -rows / 2 * cell, cols * cell, rows * cell);
+    ctx.restore();
+  }
   // Цвета кругов A–D по умолчанию: зелёный, синий, жёлтый, красноватый (как TRAJECTORY_COLORS в
   // app_core/viewer_settings.py). Прежний цвет по умолчанию в своём слоте (сохранён вместе с
   // остальными настройками, а не выбран) заменяется новым; другие сохранённые цвета остаются.
@@ -687,7 +715,7 @@
     const ms = Math.round(seconds * 1000), minutes = Math.floor(ms / 60000);
     return `${minutes}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
   }
-  const api = {sectorSpans, temperatureTitle, fullCoverage, wheelZoomStep, recordingDateKey, sortViewerSessions, chartPreferences, chartLineWidth, defaultChartOrder, insertChartRow, trajectorySettings, selectedIds, swapReference, comparisonLanes, axisTicks, niceTicks, speedColor, localizeDiagnostic, drivingZones, drivingEvents, mapEvents, markerPlacement, markerSwatch, markerSidesCaption, displaySettings, estimateAcceleration, comparisonDelta, resampleSignal, smoothValues, smoothSeries, resampleRpm, spatialAlignment, nullableSample, timeU, modeReading, modeSeries, sampleRpm, normalizeData, sessionLaps, bestInSession, freshLap, defaultComparisonLap, nextLap, assignLap, withSelection, shortSessionDate, shortSessionLabel, lapChipModel, signedSeconds, viewerSearch, clamp, sample, metrics, reading, section, viewport, createState, selectPair, swapPair, resetView,
+  const api = {sectorSpans, startDirection, temperatureTitle, fullCoverage, wheelZoomStep, recordingDateKey, sortViewerSessions, chartPreferences, chartLineWidth, defaultChartOrder, insertChartRow, trajectorySettings, selectedIds, swapReference, comparisonLanes, axisTicks, niceTicks, speedColor, localizeDiagnostic, drivingZones, drivingEvents, mapEvents, markerPlacement, markerSwatch, markerSidesCaption, displaySettings, estimateAcceleration, comparisonDelta, resampleSignal, smoothValues, smoothSeries, resampleRpm, spatialAlignment, nullableSample, timeU, modeReading, modeSeries, sampleRpm, normalizeData, sessionLaps, bestInSession, freshLap, defaultComparisonLap, nextLap, assignLap, withSelection, shortSessionDate, shortSessionLabel, lapChipModel, signedSeconds, viewerSearch, clamp, sample, metrics, reading, section, viewport, createState, selectPair, swapPair, resetView,
     mercator, screenPoint, mapSpeedScale, followCamera, nearestU, formatTime};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -1523,7 +1551,7 @@
         }
         await app.loadPair(data, selectedIds(state));
         if (generation !== pairGeneration) return;
-        await app.loadCommonStart?.(data, selectedIds(state), commonStartEnabled);
+        await app.loadCommonStart?.(data, selectedIds(state), commonStartEnabled && commonStartApplies(selectedIds(state).map(id => data.laps.find(l => l.id === id))));
       }
       loadSelectedPair().then(() => {
         if (generation !== pairGeneration) return;
@@ -1538,15 +1566,24 @@
     }
     renderPair(fit);
   }
+  // Переключатель общей линии нужен, только когда старты кругов сравнения различаются.
+  // При одном круге, совпадающих линиях или без надёжного GPS у начала круга блок
+  // скрыт, а сохранённый флажок не применяется.
+  function commonStartApplies(selected) {
+    if (!commonStart || selected.length < 2 || selected.some(lap => !lap)) return false;
+    try { return !commonStart.sameStart(selected); } catch { return false; }
+  }
   function renderPair(fit = true) {
     let selected = selectedIds(state).map(id => data.laps.find(l => l.id === id));
+    const commonStartShown = commonStartApplies(selected), commonStartActive = commonStartEnabled && commonStartShown;
+    $("commonStartControls").hidden = !commonStartShown;
     $("workspace").hidden = false;
     $("commonStartTimes").hidden = true;
     $("commonStartTimes").replaceChildren();
-    $("commonStartStatus").textContent = commonStartEnabled
+    $("commonStartStatus").textContent = commonStartActive
       ? tr("Круги пересчитаны от общей линии A. Официальные времена показаны в карточках кругов. Секторные метки скрыты.", "Laps recalculated from A’s common line. Lap cards show official times. Sector markers are hidden.")
       : tr("Пересчитать круги от линии A, используя соседние круги. Официальные времена сохраняются.", "Recalculate laps from A’s line using neighbouring laps. Official times are preserved.");
-    if (commonStartEnabled) {
+    if (commonStartActive) {
       try {
         if (!commonStart) throw Object.assign(new Error('source'), {code:'source'});
         selected = commonStart.build(selected, data.sessions);
@@ -1848,9 +1885,7 @@
       for (let i = start + 1; i <= end; i++) ctx.lineTo(...points[i]);
       ctx.stroke();
     });
-    const start = paths[0][0]; ctx.fillStyle = "white"; ctx.fillRect(start[0] - 4, start[1] - 4, 8, 8);
-    ctx.strokeStyle = "#111"; ctx.lineWidth = 2; ctx.strokeRect(start[0] - 4, start[1] - 4, 8, 8);
-    ctx.font = '600 12px "Red Hat Mono", monospace'; ctx.fillText(tr("Старт A", "Start A"), start[0] + 8, start[1] - 8);
+    drawStartLine(ctx, paths[0]);
     if (pair.eligible) {
       const r = currentReading();
       lanes.map(lane => lane.label).forEach((key, i) => {

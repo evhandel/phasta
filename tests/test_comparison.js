@@ -251,3 +251,41 @@ test('sector chart positions use reference crossing times on distance and shared
     {sector_boundaries_ms:[0,1000,6000,9999]},{sector_names:['S1']}])
     assert.deepEqual(c.sectorSpans({...lap,...patch},'analysis',12000),[]);
 });
+test('start line marker follows the first visible movement of lap A', () => {
+  assert.deepEqual(c.startDirection([[10,10],[10,10],[11,10],[10,14]]), [0,1]);
+  assert.deepEqual(c.startDirection([[0,0],[0,0]]), [1,0]);
+  assert.equal(c.startDirection([]), null);
+  assert.equal(c.startDirection([[NaN,0],[1,1]]), null);
+});
+test('common start toggle is shown only for laps whose start lines differ, and is not applied hidden', () => {
+  const vm = require('node:vm'), fs = require('node:fs');
+  class Element extends LayoutElement {
+    constructor() { super(); this.value=''; this.children=[]; this.events={}; this.clientWidth=600; this.clientHeight=450; }
+    addEventListener(name, fn) { this.events[name]=fn; }
+    append(child) { this.children.push(child); }
+    replaceChildren() { this.children=[]; }
+    change(value) { this.value=value; this.events.change({target:this}); }
+  }
+  const nodes = new Map(), get = id => { if (!nodes.has(id)) nodes.set(id,new Element()); return nodes.get(id); };
+  const shifted = (value, north) => ({...value, latitude_deg:value.latitude_deg.map(lat => lat + north)});
+  const makeLap = (session_id, n, duration_ms, north=0) => ({...shifted(lap(duration_ms), north), session_id, id:`${session_id}:${n}`, lap:n, duration_ms, eligible:true, time:String(duration_ms), type:'full'});
+  const data = {track:'Test', sessions:['one','two'].map(session_id=>({session_id,date:'today',source_name:session_id,eligible_count:2,gap_threshold_ms:200})),
+    laps:[makeLap('one',1,10000), makeLap('one',2,12000), makeLap('two',1,11000,.001), makeLap('two',2,13000,.001)],
+    defaults:['one:1','two:1'], eligible_count:4, full_lap_count:4, limits:{relative_length:.03,p95_m:20,max_m:50}, initial_common_start:true};
+  get('comparison-data').textContent=JSON.stringify(data); get('map-config').textContent='{}';
+  class Satellite { setOffset() {} setPair() {} }
+  const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},
+    getComputedStyle:()=>({getPropertyValue:()=>''}),MyChronTiles:{Layer:Satellite,normalizeOffset:value=>value||{east:0,north:0}},
+    localStorage:{getItem:()=>null}, addEventListener:()=>{}, requestAnimationFrame:()=>{},
+    PhastaCommonStart:require('../web/common-start.js')};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
+  // Старт B на ~110 м дальше по ходу: линии разные, переключатель виден и включён.
+  assert.equal(get('commonStartControls').hidden,false);
+  assert.equal(get('commonStart').checked,true);
+  pickSession(get,'B','one');
+  assert.deepEqual(shownLaps(get),['one:1','one:2']);
+  // Та же линия старта: блок скрыт, сохранённый флажок не применяется (официальные круги, без ошибки).
+  assert.equal(get('commonStartControls').hidden,true);
+  assert.equal(get('commonStartTimes').hidden,true);
+  assert.doesNotMatch(get('warning').textContent || '', /Общая линия старта недоступна/);
+});

@@ -110,3 +110,16 @@ test('old exports and external laps cannot fake missing neighbouring recording d
   assert.throws(()=>cs.build([ready],[{session_id:'s'}]),e=>e.code==='source'&&e.lane==='A');
   assert.throws(()=>cs.build([{...ready,external:true}],[{session_id:'s',common_start_source:source}]),e=>e.code==='source');
 });
+test('start lines match within a few metres and the same direction; otherwise they differ', () => {
+  // Прямая на север от (44, 12): шаг 1 м, 1001 точка; offset — сдвиг начала в метрах.
+  const straight = (north = 0, east = 0, heading = 1) => ({
+    latitude_deg:Array.from({length:1001}, (_, i) => 44 + (north + heading*i)/R/rad),
+    longitude_deg:Array.from({length:1001}, () => 12 + east/R/rad/Math.cos(44*rad))});
+  assert.equal(cs.sameStart([straight(), straight(3, 2)]), true, 'GPS jitter of a few metres');
+  assert.equal(cs.sameStart([straight(), straight(-9, 15), straight(0, -19)]), true);
+  assert.equal(cs.sameStart([straight(), straight(30)]), false, 'start 30 m further along');
+  assert.equal(cs.sameStart([straight(), straight(0, 40)]), false, 'parallel line 40 m aside');
+  assert.equal(cs.sameStart([straight(), straight(0, 0, -1)]), false, 'opposite direction');
+  assert.equal(cs.sameStart([straight(), straight(), straight(50)]), false, 'any of B–D differs');
+  assert.throws(() => cs.sameStart([{latitude_deg:[44, 44], longitude_deg:[12, 12]}, straight()]), e => e.code === 'gps');
+});
