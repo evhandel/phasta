@@ -362,10 +362,10 @@ class APITests(unittest.TestCase):
             again = json.loads(self.request('/api/v1/demo', 'POST', cookie, '{}')[1])['session']
         self.assertEqual(again['id'], session['id'])
         self.assertEqual(session['status'], 'ready')
-        self.assertEqual(session['driver_display'], 'Demo Driver')
+        self.assertEqual(session['driver_display'], 'Demo')
         self.assertEqual(session['event_display'], 'Demo session')
         kart = next(entry for entry in self.library.catalogs()['karts'] if entry['id'] == session['attributes']['kart_id'])
-        self.assertEqual((kart['name'], session['attributes']['kart_type']), ('RotaxMax Senior', 'sport'))
+        self.assertEqual((kart['name'], session['attributes']['kart_type']), ('RM Senior', 'sport'))
         tire = next(entry for entry in self.library.catalogs()['tires'] if entry['id'] == session['attributes']['tire_id'])
         self.assertEqual(tire['name'], 'LeCont')
         self.assertEqual(len(self.library.catalogs()['karts']), 1)
@@ -391,7 +391,7 @@ class APITests(unittest.TestCase):
         info = json.loads(body)
         self.assertEqual(set(info), {'available', 'track_name', 'lap_count', 'best_lap', 'outline'})
         self.assertEqual((info['available'], info['track_name'], info['lap_count'], info['best_lap']),
-                         (True, 'RIM Kart', 15, '0:56.187'))
+                         (True, 'RIM Kart', 13, '0:54.878'))
         self.assertGreaterEqual(len(info['outline']), 2)
         self.assertTrue(all(len(point) == 2 and all(0 <= value <= 1 for value in point) for point in info['outline']))
         # Превью ничего не добавляет в библиотеку.
@@ -438,19 +438,19 @@ class APITests(unittest.TestCase):
         self.assertEqual((configuration['track_name'], configuration['name'], configuration['direction']),
                          ('RIM Kart', 'Demo', 'as_recorded'))
         self.assertEqual(session['sector_binding']['configuration_id'], configuration['id'])
-        self.assertEqual([gate['position_m'] for gate in version['gates']], [347., 747.])
+        self.assertEqual([gate['position_m'] for gate in version['gates']], [465., 890.])
         self.assertEqual(version['sector_names'], ['S1', 'S2', 'S3'])
         self.assertEqual(version['reference']['length_m'], manifest['sectors']['length_m'])
         eligible = [lap for lap in result['laps'] if lap['eligible']]
-        # Не каждый полный круг совпадает с разметкой (в новой демозаписи круг 6 — start_mismatch).
+        # Не каждый полный круг пригоден для секторов (в демозаписи круг 2 — скачок GPS).
         self.assertEqual(len(eligible), sum(1 for item in manifest['sectors']['results'] if item['eligible']))
-        self.assertEqual(len(eligible), 12)
+        self.assertEqual(len(eligible), 10)
         for lap in eligible:
             self.assertEqual(sum(lap['sector_ms']), lap['duration_ms'])
-        best = next(lap for lap in eligible if lap['lap'] == 11)
-        self.assertEqual(best['duration_ms'], 56187)
+        best = next(lap for lap in eligible if lap['lap'] == 9)
+        self.assertEqual(best['duration_ms'], 54878)
         self.assertEqual(result['summary']['theoretical_best_ms'], sum(item['sector_ms'] for item in result['summary']['sources']))
-        self.assertEqual(result['summary']['theoretical_best_ms'], 56123)
+        self.assertEqual(result['summary']['theoretical_best_ms'], 54738)
         # Повтор, а также удаление и новая установка не плодят трассы и конфигурации.
         with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('Демо не пересчитывает секторы')):
             self.assertEqual(json.loads(self.request('/api/v1/demo', 'POST', cookie, '{}')[1])['session']['id'], session['id'])
@@ -505,7 +505,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         result = json.loads(raw)
         # Лучший полный круг демо и его торможения — по ходу круга, на опорной линии.
-        self.assertEqual((result['lap']['lap'], result['lap']['time']), (11, '0:56.187'))
+        self.assertEqual((result['lap']['lap'], result['lap']['time']), (9, '0:54.878'))
         positions = [marker['position_m'] for marker in result['markers']]
         self.assertGreaterEqual(len(positions), 5)
         self.assertEqual(positions, sorted(positions))
@@ -561,7 +561,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(result['configuration']['track_id'], own['configuration']['track_id'])
         self.assertNotEqual(result['configuration']['id'], own['configuration']['id'])
         self.assertEqual(result['configuration']['name'], 'Демо')
-        self.assertEqual([gate['position_m'] for gate in result['version']['gates']], [347., 747.])
+        self.assertEqual([gate['position_m'] for gate in result['version']['gates']], [465., 890.])
 
     def test_demo_sectors_recalculate_when_package_is_stale_or_layout_changed(self):
         from app_core import demo_session

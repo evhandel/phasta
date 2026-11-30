@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Встроенная демо-сессия для пустой библиотеки.
 
-В сборку входит каталог demo/: исходная запись demo_RIM_kart.xrk (RIM Kart) и её готовый анализ
+В сборку входит каталог demo/: исходная запись demo_session.xrk (RIM Kart, 14.11.2026) и её готовый анализ
 (demo/prepared/ + demo/demo.json). «Открыть демо» копирует их в библиотеку как обычную
 готовую сессию — без воркера и без ожидания анализа. Пакет собирается из записи
 скриптом scripts/build-demo-session.py тем же конвейером, что и обычный импорт;
@@ -28,16 +28,17 @@ import shutil
 from .paths import resources
 
 DEMO_DIR = Path('demo')
-DEMO_RECORDING = 'demo_RIM_kart.xrk'
+DEMO_RECORDING = 'demo_session.xrk'
 DEMO_MANIFEST = 'demo.json'
 DEMO_ANALYSIS = 'prepared'
-DEMO_DRIVER = 'Demo Driver'
-DEMO_KART = {'name': 'RotaxMax Senior', 'kart_type': 'sport'}
+DEMO_DRIVER = 'Demo'
+DEMO_KART = {'name': 'RM Senior', 'kart_type': 'sport'}
 DEMO_TIRE = {'name': 'LeCont'}
 DEMO_EVENT_NAME = {'ru': 'Демо-сессия', 'en': 'Demo session'}
 DEMO_CONFIGURATION_NAME = {'ru': 'Демо', 'en': 'Demo'}
-# Конец S1 и S2 в метрах по опорному кругу от старта/финиша; S3 идёт до финиша.
-DEMO_GATES_M = (347., 747.)
+# Конец S1 и S2 в метрах по опорному кругу от старта/финиша; S3 идёт до финиша. Обе границы —
+# в конце прямых перед торможением; секторы примерно равной длины (465 / 425 / 389 м из 1279 м).
+DEMO_GATES_M = (465., 890.)
 DEMO_SECTOR_NAMES = ['S1', 'S2', 'S3']
 # Производные файлы, которые приложение не читает (отчёт CLI, CSV, превью), в пакет не кладутся.
 EXCLUDED_FILES = {'compare.html', 'gps.csv', 'laps.csv', 'rpm.csv', 'preview.png', 'parser.log'}

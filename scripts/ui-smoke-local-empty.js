@@ -42,7 +42,7 @@ await wait(()=>!$('emptyDemoTrack').hidden,'Demo track outline did not render');
 const thumb=$('emptyDemoTrack').querySelector('.track-thumb svg polyline');
 if(!thumb||thumb.getAttribute('points').split(' ').length<2)fail('Demo thumbnail has no outline');
 if($('emptyDemoTrack').getBoundingClientRect().left>$('startDemoTitle').getBoundingClientRect().left)fail('Demo thumbnail must be left of the text');
-if(!/RIM Kart/.test($('emptyDemoCaption').textContent)||!/0:56\.187/.test($('emptyDemoCaption').textContent))fail('Demo caption: '+$('emptyDemoCaption').textContent);
+if(!/RIM Kart/.test($('emptyDemoCaption').textContent)||!/0:54\.878/.test($('emptyDemoCaption').textContent))fail('Demo caption: '+$('emptyDemoCaption').textContent);
 // Один акцент: зелёная только «Подключить прибор».
 const primaries=[...$('libraryEmpty').querySelectorAll('.primary')].filter(visible);
 if(primaries.length!==1||primaries[0].id!=='emptyDevice')fail('Only Connect device may be primary: '+primaries.map(node=>node.id).join());

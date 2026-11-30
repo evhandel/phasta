@@ -14,7 +14,10 @@ const sessionId=decodeURIComponent(location.hash.replace(/^#session=/,''));
 await wait(()=>statValue('theoretical')&&!$('sectorMenuAnchor').hidden&&$('sessionLaps').querySelector('.sector-time'),'Sector results did not render');
 const state=await (await fetch('/api/v1/sessions/'+sessionId+'/sectors')).json();
 if(state.status!=='ready')fail('Sectors are not ready: '+state.status);
-if(state.version.gates.map(gate=>gate.position_m).join()!=='347,747')fail('Unexpected gates: '+state.version.gates.map(gate=>gate.position_m));
+if(state.version.gates.map(gate=>gate.position_m).join()!=='465,890')fail('Unexpected gates: '+state.version.gates.map(gate=>gate.position_m));
+// Шапка: пилот «Demo», карт и шина демо из справочников — «RM Senior · LeCont».
+const meta=$('sessionMeta').textContent;
+if($('sessionMeta').hidden||!meta.split(' · ').includes('Demo')||!meta.includes('RM Senior · LeCont'))fail('Session meta: '+meta);
 const jobs=await (await fetch('/api/v1/jobs')).json();
 if((jobs.jobs||[]).length)fail('Demo started a background job instead of installing prepared data');
 const sectorJobs=(jobs.jobs||[]).filter(job=>/sector/.test(job.kind||''));
@@ -25,8 +28,8 @@ if($('recalculateSectors')||/Нужен пересчёт|needs recalculation|Rec
 if($('sessionSectors').querySelector('h3,details,button,a'))fail('Separate sector panel is back: '+$('sessionSectors').innerHTML);
 // Лучший и теоретический — в строке показателей шапки; блок секторов их не дублирует.
 const theoretical=statValue('theoretical').textContent.trim(),bestLap=statValue('best')?.textContent.trim()||'';
-if(theoretical!=='0:56.123')fail('Theoretical best: '+theoretical);
-if(bestLap!=='0:56.187')fail('Best lap: '+bestLap);
+if(theoretical!=='0:54.738')fail('Theoretical best: '+theoretical);
+if(bestLap!=='0:54.878')fail('Best lap: '+bestLap);
 const disclaimer=I.t('Сумма лучших секторов — не реально проеханный круг и не обещание достижимого времени.');
 if(statValue('theoretical').closest('.session-stat').title!==disclaimer)fail('Theoretical tooltip lacks the disclaimer');
 if($('sessionSectors').querySelector('.sector-best-pair')||$('sessionSectors').textContent.includes(theoretical)||$('sessionSectors').textContent.includes(bestLap))fail('Sector panel duplicates header best/theoretical');
@@ -34,8 +37,8 @@ if($('sectorTheoreticalMissing'))fail('Demo shows missing theoretical best');
 const table=$('sessionLapTable'),head=[...table.tHead.rows[0].cells].map(cell=>cell.textContent.trim());
 for(const name of ['S1','S2','S3'])if(!head.some(text=>text.startsWith(name)))fail('Column '+name+' missing: '+head.join('|'));
 const sectorCells=[...table.querySelectorAll('.sector-time')].filter(cell=>/\d/.test(cell.textContent));
-if(sectorCells.length!==36)fail('Expected 12 full laps × 3 sectors, got '+sectorCells.length);
-// Форматы: сектор «22.938» без «0:», отставание «+0.638» без « s», у лучшего «—»; легенда — подсказка заголовка.
+if(sectorCells.length!==30)fail('Expected 10 full laps × 3 sectors, got '+sectorCells.length);
+// Форматы: сектор «17.453» без «0:», отставание «+0.638» без « s», у лучшего «—»; легенда — подсказка заголовка.
 const badSector=sectorCells.find(cell=>!/^\d{1,2}\.\d{3}$/.test(cell.textContent));
 if(badSector)fail('Sector format: '+badSector.textContent);
 const gapHead=table.tHead.querySelector('th.lap-gap');
@@ -113,6 +116,6 @@ if(!$('sectorMenu').hidden||document.activeElement!==$('sectorMenuButton'))fail(
 $('sectorMenuButton').blur();
 document.querySelector('.lap-panel').scrollIntoView({block:'start'});
 await new Promise(r=>setTimeout(r,600));
-return {ok:true,kind:'demo-sectors',session:sessionId,status:state.status,gates:[347,747],theoretical,
+return {ok:true,kind:'demo-sectors',session:sessionId,status:state.status,gates:[465,890],meta,theoretical,
   bestLap,columns:head,sectorCells:sectorCells.length,defaultCompare:label2,threeLaps:label3,rowClick:opened.pathname+opened.search,menu:items,menuInfo:info,
   configuration:state.configuration.track_name+' · '+state.configuration.name,noSectorJob:true,viewport:[innerWidth,innerHeight]};
