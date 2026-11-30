@@ -41,14 +41,20 @@ def sample_rpm(rpm, targets, gap_threshold_ms=200):
     Every target has its own absolute recording timestamp, derived from the GPS
     distance-to-time curve. RPM and GPS need not have matching sample clocks.
     """
-    times, values = np.asarray(rpm["time_ms"]), np.asarray(rpm["rpm"])
+    values = np.asarray(rpm["rpm"])
+    valid = np.asarray(rpm["valid_for_analysis"]) & (np.asarray(rpm["quality_flags"]) == 0) & np.isfinite(values) & (values >= 0)
+    return sample_previous(rpm["time_ms"], values, valid, targets, gap_threshold_ms)
+
+
+def sample_previous(times, values, valid, targets, gap_threshold_ms):
+    """Align a native sensor clock without extrapolation or bridging bad intervals."""
+    times, values, valid = np.asarray(times), np.asarray(values), np.asarray(valid)
     targets = np.asarray(targets)
     result = np.full(targets.shape, np.nan)
     if len(times) < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
         return result
     index = np.searchsorted(times, targets, side="right") - 1
     left = np.clip(index, 0, len(times) - 1); right = np.minimum(left + 1, len(times) - 1)
-    valid = np.asarray(rpm["valid_for_analysis"]) & (np.asarray(rpm["quality_flags"]) == 0) & np.isfinite(values) & (values >= 0)
     exact = targets == times[left]
     supported = np.isfinite(targets) & (targets >= times[0]) & (targets <= times[-1]) & valid[left]
     supported &= exact | (valid[right] & (times[right] - times[left] <= gap_threshold_ms))

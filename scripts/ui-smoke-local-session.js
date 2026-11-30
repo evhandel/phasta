@@ -25,18 +25,20 @@ location.hash='session='+session.id;
 await waitFor(()=>!$('sessionScreen').hidden && $('sessionLaps').children.length,'session loaded');
 const metadata=await api('sessions/'+session.id+'/laps');
 const best=metadata.laps.find(lap=>lap.lap===session.best_full_lap?.lap);
-const bestLink=$('sessionStats').querySelector('a.stat');
+const bestLink=$('sessionStats').querySelector('a.session-stat-best');
 if(best?.eligible){
   const target=new URL(bestLink.href);
   if(target.pathname!=='/viewer'||target.searchParams.get('session')!==session.id||target.searchParams.get('lapA')!==best.id||target.searchParams.get('view')!=='single') throw new Error('Best complete lap opens the wrong analysis');
 }else if(bestLink) throw new Error('Unavailable best lap has an analysis link');
 const visibleLaps=metadata.laps.filter((lap,index)=>index!==0||!['out','crossing'].includes(lap.type));
 if($('sessionLaps').children.length!==visibleLaps.length) throw new Error('Lap table did not hide only the first out marker');
-if([...$('sessionLaps').children].some((row,index)=>Number(row.firstElementChild.firstChild.textContent)!==visibleLaps[index].lap)) throw new Error('Lap table renumbered laps');
+if([...$('sessionLaps').children].some((row,index)=>Number(row.querySelector('.lap-number').firstChild.textContent)!==visibleLaps[index].lap)) throw new Error('Lap table renumbered laps');
 const sectors=await api('sessions/'+session.id+'/sectors');
-const expectedColumns=4+(sectors.status==='ready'?sectors.version.sector_names.length:0);
-await waitFor(()=>[...$('sessionLaps').children].every(row=>row.children.length===expectedColumns),'official columns plus configured sectors');
-const lapCell=$('sessionLaps').querySelector('td');
+// Флажок сравнения, круг, время, отставание, температура этой записи и «Анализ →» + секторы; неполный круг объединяет секторы и отставание.
+const expectedColumns=6+(sectors.status==='ready'?sectors.version.sector_names.length:0);
+const spanned=row=>[...row.children].reduce((sum,cell)=>sum+cell.colSpan,0);
+await waitFor(()=>$('sessionLapTable').tHead.rows[0].cells.length===expectedColumns&&[...$('sessionLaps').children].every(row=>spanned(row)===expectedColumns),'official columns plus configured sectors');
+const lapCell=$('sessionLaps').querySelector('td.lap-number');
 if(lapCell && (parseFloat(getComputedStyle(lapCell).paddingTop)>6||parseFloat(getComputedStyle(lapCell).paddingBottom)>6)) throw new Error('Lap rows are not compact');
 const timed=visibleLaps.filter(lap=>lap.type==='full' && lap.duration_ms>0 && lap.invalid!==true);
 const bestTime=Math.min(...timed.map(lap=>lap.duration_ms));
@@ -44,7 +46,8 @@ const bestRow=[...$('sessionLaps').children].find((row,index)=>visibleLaps[index
 if(bestRow && getComputedStyle(bestRow.querySelector('.lap-time')).color!=='rgb(186, 167, 255)') throw new Error('Best full lap is not purple');
 if(!$('downloadSource') || !/accent-action/.test($('compareLaps').className)) throw new Error('Session actions missing');
 if(!$('progression').querySelector('svg')) throw new Error('Lap progression missing');
-if($('openLap').disabled) throw new Error('No selected eligible lap');
+if(!$('sessionLaps').querySelector('tr.lap-analysable[tabindex="0"] a.lap-open-link')) throw new Error('No eligible lap opens analysis');
+if(visibleLaps.filter(lap=>lap.eligible).length>1&&($('compareLaps').disabled||$('sessionLaps').querySelectorAll('input.lap-compare:checked').length!==2)) throw new Error('Default comparison is not two checked laps');
 $('editSession').click();
 await waitFor(()=>!$('detailsScreen').hidden && !$('detailsForm').inert,'parameters');
 $('notes').value='THIS CANCELLED EDIT MUST NOT PERSIST';

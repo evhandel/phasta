@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import runpy
 import secrets
 import shutil
 import signal
@@ -161,12 +162,15 @@ class Backend:
 
 def audit_bundle(app):
     binaries, versions, architectures, bad_paths = 0, Counter(), Counter(), []
-    prohibited = []
+    # Use the build's content audit, including the hash-checked demo allowlist.
+    # The old extension-only check rejected the deliberately bundled demo XRK.
+    checker_type = runpy.run_path(str(ROOT / 'scripts/check-bundle-contents.py'))['Checker']
+    checker = checker_type(app)
+    prohibited = checker.run()
+    require(not prohibited, f'Bundle content audit failed: {prohibited}')
     for path in app.rglob('*'):
         if path.is_symlink() or not path.is_file():
             continue
-        if path.suffix.lower() in {'.xrz', '.hrz', '.xrk', '.pem', '.p12', '.pfx'} or path.name in {'maps.local.json', 'library.sqlite'}:
-            prohibited.append(str(path.relative_to(app)))
         with path.open('rb') as stream:
             magic = stream.read(4)
         if magic not in (b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca'):
@@ -181,7 +185,6 @@ def audit_bundle(app):
         versions.update(re.findall(r'\bminos\s+(\S+)', commands))
         architectures.update([subprocess.check_output(['/usr/bin/lipo', '-archs', str(path)], text=True).strip()])
     require(not bad_paths, f'External native dependencies: {bad_paths}')
-    require(not prohibited, f'Private recording/config/key files bundled: {prohibited}')
     require(set(architectures) == {'arm64'}, f'Unexpected architecture: {architectures}')
     subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
     return {'mach_o_files': binaries, 'architectures': dict(architectures), 'minimum_versions': dict(versions),
@@ -205,9 +208,16 @@ def compare_reference(data_dir, source_summary):
         fields.append('rpm')
     for field in fields:
         require(actual[field] == reference[field], f'{reference["source_name"]}: {field} changed')
+    if not actual['rpm']['available']:
+        for name in ('rpm.csv', 'rpm.parquet'):
+            require(not (derived / name).exists(), f'Unavailable RPM was exported: {name}')
     compared = []
     for reference_file in sorted(source_summary.parent.iterdir()):
         if reference_file.suffix in {'.csv', '.parquet'}:
+            # Old reports exported all-zero RPM; current analysis deliberately
+            # omits unavailable channels. Metadata above must still match.
+            if reference_file.name in {'rpm.csv', 'rpm.parquet'} and not actual['rpm']['available']:
+                continue
             candidate = derived / reference_file.name
             require(candidate.is_file(), f'Missing {candidate}')
             require(sha(candidate) == sha(reference_file), f'{reference["source_name"]}: {reference_file.name} differs')

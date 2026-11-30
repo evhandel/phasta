@@ -15,6 +15,10 @@ const dots=()=>[...$('progression').querySelectorAll('circle.progression-point')
 location.hash='session='+session.id;
 await waitFor(()=>!$('sessionScreen').hidden&&chart()&&Number(chart().dataset.scaleLow)===best,'session focus range');
 if(Number(chart().dataset.scaleHigh)!==best+2||chart().dataset.scaleMode!=='focus')throw new Error('Default is not best..best+2');
+const pressed=()=>['progressionFocus','progressionAll','progressionCustom'].filter(id=>$(id).getAttribute('aria-pressed')==='true');
+if(pressed().join()!=='progressionFocus'||!$('progressionControls').hidden)throw new Error('Preset mode shows custom fields or wrong segment');
+const hiddenCount=full.filter(lap=>lap.duration_ms/1000<best||lap.duration_ms/1000>best+2).length;
+if(($('progressionRangeInfo').textContent!=='')!==(hiddenCount>0)||(hiddenCount&&!$('progressionRangeInfo').textContent.includes(String(hiddenCount))))throw new Error('Outside-range note does not match hidden laps');
 if(dots().length!==full.length)throw new Error('Timed source circles were removed');
 for(const dot of dots()){
   const original=full.find(lap=>lap.id===dot.dataset.lapId);
@@ -30,11 +34,15 @@ if(bestDot?.closest('[clip-path]'))throw new Error('Best circle stroke is clippe
 $('progressionAll').click();
 if(chart().dataset.scaleMode!=='all'||dots().some(dot=>dot.classList.contains('outside-range')))throw new Error('Show all did not recover every full lap');
 const eligible=full.find(lap=>lap.eligible),eligibleDot=eligible&&dots().find(dot=>dot.dataset.lapId===eligible.id);
-if(eligibleDot){eligibleDot.dispatchEvent(new MouseEvent('click',{bubbles:true}));if($('openLap').disabled||!$('openLap').textContent.includes(String(eligible.lap)))throw new Error('Selecting a normal lap stopped working');}
+if(eligibleDot){eligibleDot.dispatchEvent(new MouseEvent('click',{bubbles:true}));if($('sessionLaps').querySelector('tr.selected')?.dataset.lapId!==eligible.id||dots().find(dot=>dot.dataset.lapId===eligible.id)?.getAttribute('aria-pressed')!=='true')throw new Error('Selecting a normal lap stopped working');}
 const setBounds=(low,high)=>{$('progressionMin').value=String(low);$('progressionMax').value=String(high);$('progressionMin').dispatchEvent(new Event('input',{bubbles:true}));$('progressionControls').requestSubmit();};
 const allRange=[chart().dataset.scaleLow,chart().dataset.scaleHigh];
+if($('progressionRangeInfo').textContent)throw new Error('All laps still reports hidden laps');
+$('progressionCustom').click();
+if(pressed().join()!=='progressionCustom'||$('progressionControls').hidden||chart().dataset.scaleMode!=='manual'||chart().dataset.scaleLow!==allRange[0]||chart().dataset.scaleHigh!==allRange[1])throw new Error('Custom did not keep the current range');
+if($('progressionMin').value!==Number(allRange[0]).toFixed(3)||$('progressionMax').value!==Number(allRange[1]).toFixed(3))throw new Error('Custom fields are not prefilled with the current range');
 setBounds('',best+2);
-if(!$('progressionScaleError').textContent||chart().dataset.scaleMode!=='all'||chart().dataset.scaleLow!==allRange[0])throw new Error('Empty lower bound changed chart');
+if(!$('progressionScaleError').textContent||chart().dataset.scaleMode!=='manual'||chart().dataset.scaleLow!==allRange[0])throw new Error('Empty lower bound changed chart');
 setBounds(best+2,best);
 if(!$('progressionScaleError').textContent||chart().dataset.scaleHigh!==allRange[1])throw new Error('Reversed bounds changed chart');
 setBounds(best,best);
@@ -42,16 +50,18 @@ if(!$('progressionScaleError').textContent)throw new Error('Equal bounds accepte
 setBounds(best+0.125,best+0.500);
 if(chart().dataset.scaleMode!=='manual'||Number(chart().dataset.scaleLow)!==best+0.125||Number(chart().dataset.scaleHigh)!==best+0.500||$('progressionScaleError').textContent)throw new Error('Valid manual bounds failed');
 if(dots().length!==full.length||!dots().some(dot=>dot.classList.contains('outside-range')))throw new Error('Narrow range discarded source points');
-if(eligible){const row=[...$('sessionLaps').children].find(row=>Number(row.firstElementChild.firstChild.textContent)===eligible.lap);row.click();if(chart().dataset.scaleMode!=='manual')throw new Error('Selecting a lap reset manual bounds');}
+// A lap-table row opens analysis, so select through the lap-time chart instead.
+if(eligible){dots().find(dot=>dot.dataset.lapId===eligible.id).dispatchEvent(new MouseEvent('click',{bubbles:true}));if(chart().dataset.scaleMode!=='manual'||$('progressionControls').hidden)throw new Error('Selecting a lap reset manual bounds');}
 $('progressionFocus').click();
+if(!$('progressionControls').hidden)throw new Error('Custom fields stay visible after a preset');
 if(Number(chart().dataset.scaleLow)!==best||Number(chart().dataset.scaleHigh)!==best+2||$('progressionScaleError').textContent)throw new Error('Focus reset failed');
-setBounds(best+0.125,best+0.500);
+$('progressionCustom').click();setBounds(best+0.125,best+0.500);
 const otherMetadata=await api('sessions/'+other.id+'/laps');
 const otherBest=Math.min(...otherMetadata.laps.filter(lap=>lap.type==='full'&&lap.invalid!==true&&Number.isInteger(lap.lap)&&Number.isFinite(lap.duration_ms)&&lap.duration_ms>0).map(lap=>lap.duration_ms))/1000;
 location.hash='session='+other.id;
 await waitFor(()=>chart()?.dataset.scaleMode==='focus'&&Number(chart().dataset.scaleLow)===otherBest,'different session resets bounds');
-if($('progressionMin').getAttribute('aria-invalid')==='true'||$('progressionScaleError').textContent)throw new Error('Range error leaked into another session');
+if($('progressionMin').getAttribute('aria-invalid')==='true'||$('progressionScaleError').textContent||!$('progressionControls').hidden)throw new Error('Range error leaked into another session');
 const fresh=await api('sessions/'+session.id+'/laps');
 if(JSON.stringify(fresh.laps)!==sourceSnapshot)throw new Error('Scale controls changed source metadata');
 if(errors.length)throw new Error(errors.join('; '));
-return {ok:true,kind:'session-scale',session:session.id,fullLaps:full.length,defaultFocus:true,all:true,manual:true,invalidBounds:true,reset:true,sessionReset:true,selection:!!eligible,sourceUnchanged:true};
+return {ok:true,kind:'session-scale',session:session.id,fullLaps:full.length,defaultFocus:true,all:true,manual:true,custom:true,invalidBounds:true,reset:true,sessionReset:true,selection:!!eligible,sourceUnchanged:true};

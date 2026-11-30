@@ -16,12 +16,17 @@ const visibleCyrillic=()=>{
 const errors=[];addEventListener('error',event=>errors.push(event.message));
 await until(()=>!$('saveSettings').disabled,'preferences loaded');
 location.hash='settings';await until(()=>!$('settingsScreen').hidden,'settings screen');
-change('language','en');change('smoothingSetting','3');$('drivingZones').checked=true;$('drivingZones').dispatchEvent(new Event('change',{bubbles:true}));
+// Маркеры торможения/разгона настраиваются флажками на карте анализа, не здесь; сохранение настроек их не трогает.
+const initialPrefs=await(await fetch('/api/v1/settings')).json();
+if($('drivingZones'))throw new Error('Settings still expose the markers checkbox');
+for(const id of ['НА ЭТОМ MAC','Спутниковая подложка'])if($('settingsScreen').querySelector('[data-i18n="'+id+'"]'))throw new Error('Removed settings text is back: '+id);
+$('settingsStatus').textContent='';
+change('language','en');change('smoothingSetting','3');
 $('saveSettings').click();await until(()=>document.documentElement.lang==='en'&&!$('saveSettings').disabled,'English preferences saved');await frame();
 if(!$('settingsStatus').textContent.includes('saved'))throw new Error('Save status not English');
 let residual=visibleCyrillic();if(residual.length)throw new Error('Untranslated settings: '+residual.join(' | '));
 const prefs=await(await fetch('/api/v1/settings')).json();
-if(prefs.language!=='en'||prefs.smoothing!==3||prefs.driving_zones!==true)throw new Error('Preferences not persisted');
+if(prefs.language!=='en'||prefs.smoothing!==3||prefs.driving_zones!==initialPrefs.driving_zones)throw new Error('Preferences not persisted');
 location.hash='library';await until(()=>!$('libraryScreen').hidden&&$('libraryLoading').hidden,'library screen');await frame();
 residual=visibleCyrillic();if(residual.length)throw new Error('Untranslated library: '+residual.join(' | '));
 const readySession=library.sessions.find(s=>s.status==='ready');
@@ -36,12 +41,24 @@ if(readySession){
 }
 location.hash='device';await until(()=>!$('deviceScreen').hidden,'device screen');await frame();
 residual=visibleCyrillic();if(residual.length)throw new Error('Untranslated device: '+residual.join(' | '));
-$('host').value='not-an-ip';$('listDevice').click();await until(()=>!$('listDevice').disabled&&$('message').textContent,'invalid device input feedback');
+$('host').value='not-an-ip';$('listDevice').click();if($('permissionsDialog').open){residual=visibleCyrillic();if(residual.length)throw new Error('Untranslated permissions dialog: '+residual.join(' | '));$('permissionsContinue').click();}await until(()=>!$('listDevice').disabled&&$('message').textContent,'invalid device input feedback');
 residual=visibleCyrillic();if(residual.length)throw new Error('Untranslated device validation: '+residual.join(' | '));
 location.hash='settings';await until(()=>!$('settingsScreen').hidden,'settings return');
 change('language','ru');$('saveSettings').click();await until(()=>document.documentElement.lang==='ru'&&!$('saveSettings').disabled,'Russian preferences saved');
 if(!$('settingsStatus').textContent.includes('сохранены'))throw new Error('Russian save status missing');
 change('language','en');$('saveSettings').click();await until(()=>document.documentElement.lang==='en'&&!$('saveSettings').disabled,'English restored');await frame();
+// «Справка → Сообщить о проблеме» из просмотрщика: #settings&report=1&return=… открывает отчёт,
+// а return остаётся в адресе и у «← Вернуться к анализу».
+{
+ const target='/viewer?session=qa&lapA=qa%3A1&view=single';
+ location.hash='settings&report=1&return='+encodeURIComponent(target);
+ await until(()=>$('reportDialog').open&&!$('settingsReturn').hidden,'report from viewer');
+ if($('settingsReturn').dataset.returnPath!==target)throw new Error('Report lost return URL: '+$('settingsReturn').dataset.returnPath);
+ if(new URLSearchParams(location.hash.slice(1)).get('return')!==target||location.hash.includes('report=1'))throw new Error('Report hash not cleaned: '+location.hash);
+ $('reportCancel').click();await until(()=>!$('reportDialog').open,'report closed');
+ location.hash='settings';await until(()=>$('settingsReturn').hidden,'plain settings');
+}
+let reportReturn=true;
 let settingsReturn=false;
 if(readySession){
  const laps=await(await fetch('/api/v1/sessions/'+readySession.id+'/laps')).json(),lap=laps.laps.find(l=>l.eligible);
@@ -60,4 +77,4 @@ if(readySession){
  settingsReturn=true;
 }
 if(errors.length)throw new Error(errors.join('; '));
-return {ok:true,language:'en',smoothing:3,drivingZones:true,liveLanguageSwitch:true,visibleEnglishSettings:true,visibleEnglishLibrary:true,visibleEnglishSession:true,visibleEnglishForm:true,visibleEnglishDevice:true,invalidInputFeedback:true,settingsReturn,persisted:true};
+return {ok:true,language:'en',smoothing:3,markersOutsideSettings:true,liveLanguageSwitch:true,visibleEnglishSettings:true,visibleEnglishLibrary:true,visibleEnglishSession:true,visibleEnglishForm:true,visibleEnglishDevice:true,invalidInputFeedback:true,settingsReturn,reportReturn,persisted:true};

@@ -1,4 +1,4 @@
-:root{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#eeeef0;background:#04040b;--a:#71d083;--muted:#98959f;--line:#2b292d;--panel:#121113;--soft:#1a191b}*{box-sizing:border-box}body{margin:0}a{color:var(--a);text-decoration:none}button,input,select,textarea{font:inherit}button,.button,select{color:inherit;background:#232225;border:1px solid #49474e;border-radius:7px;padding:9px 13px}button,.button{cursor:pointer;font-weight:500;display:inline-flex;justify-content:center;align-items:center;gap:7px;text-align:center}button:hover,.button:hover{background:#232225}button:disabled{opacity:.45;cursor:default}.primary{background:#71d083;border-color:#366740;color:#04040b}.primary:hover{background:#91dfa0}input:not([type=checkbox]),textarea{background:#121113;border:1px solid #49474e;border-radius:6px;color:#eeeef0;padding:10px 12px;min-width:0}input[type=checkbox]{width:17px;height:17px;accent-color:var(--a);cursor:pointer}textarea{resize:vertical}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #91dfa0;outline-offset:3px}h1{font-size:30px;line-height:1.2;letter-spacing:-.5px;margin:5px 0 9px}h2{font-size:16px;margin:0}p{margin:8px 0 12px}small,.small{font-size:12px}.muted{color:var(--muted)}.eyebrow{font-size:10px;font-weight:600;letter-spacing:1.6px;color:var(--muted)}.app-shell{display:grid;grid-template-columns:178px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;padding:28px 14px 20px;border-right:1px solid var(--line);background:#121113;display:flex;flex-direction:column}.brand{font-size:21px;font-weight:700;letter-spacing:-.6px;display:flex;align-items:center;gap:9px;color:#eeeef0;padding:0 7px}.brand-mark{font-size:19px;display:grid;place-items:center;background:#1b2a1e;color:var(--a);width:33px;height:33px;border-radius:8px}.sidebar>.eyebrow{font-size:8px;letter-spacing:1px;padding:10px 7px 25px}.sidebar nav{display:grid;gap:7px}.sidebar nav a{display:flex;gap:10px;align-items:center;padding:11px 12px;border-radius:7px;color:#b5b2bc}.sidebar nav a[aria-current=page]{background:#1b2a1e;color:#eeeef0}.sidebar nav a:hover{background:#232225}.local-note{margin-top:auto;font-size:12px;color:#eeeef0;padding:20px 7px 0}.local-note p{font-size:11px;color:var(--muted);margin-top:7px}.local-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#83a68b;margin-right:5px}.library{padding:30px 30px 20px;width:100%;max-width:1750px;margin:0 auto;min-width:0}.app-header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:25px}.app-header .eyebrow{margin-top:0}.app-header p:last-child{margin-bottom:0}.button-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px;flex-wrap:wrap}.library-layout{display:grid;grid-template-columns:215px minmax(0,1fr);gap:18px;align-items:start}.track-panel{padding:16px 9px}.track-panel>h2,.track-panel>p{padding:0 7px}.track-panel>p{margin-top:4px;margin-bottom:14px}.track-filter{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:9px;border:1px solid transparent;border-radius:7px;padding:10px 7px;margin:4px 0;background:transparent;text-align:left;font-weight:400}.track-filter.active{background:#1b2a1e;border-color:#366740}.track-filter .track-copy{flex:1;min-width:0}.track-filter strong{display:block;font-size:12px;overflow-wrap:anywhere}.track-filter small{display:block;font-size:10px;color:var(--muted)}.count-pill{font-size:11px;border-radius:4px;background:#121113;padding:2px 6px;color:var(--muted)}.track-thumb{width:66px;height:48px;flex:none;display:grid;place-items:center;background:#121113;border:1px solid #2b292d;border-radius:6px;overflow:hidden}.track-thumb svg{width:100%;height:100%;padding:5px}.track-thumb .no-outline{font-size:8px;line-height:1.25;text-align:center;color:var(--muted);padding:3px}.track-filter .track-thumb{width:48px;height:40px}.track-identity{display:flex;gap:15px;align-items:center}.track-identity .track-thumb{width:100px;height:75px}.track-identity h1{font-size:28px}.track-identity p{margin:4px 0}.track-cell{display:flex;align-items:center;gap:10px;min-width:180px}.track-cell strong{font-weight:600;display:block}.track-cell small{display:block}.session-source{font-size:10px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere;max-width:230px}.session-status{font-size:11px;color:var(--muted)}.panel-head input{width:260px;max-width:100%;font-size:12px}.selection-bar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:11px 0;margin-bottom:8px}.selection-bar>span{flex:1;min-width:140px;font-size:11px}.selection-bar button{font-size:11px;padding:6px 9px}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;border-bottom:1px solid var(--line);padding:12px 9px;vertical-align:middle}th{font-size:10px;font-weight:500;color:var(--muted);white-space:nowrap}td.num,.num{font-variant-numeric:tabular-nums;white-space:nowrap}tbody tr:last-child td{border-bottom:0}.session-row,.lap-row{cursor:pointer}.session-row:hover,.lap-row:hover{background:#232225}.session-row.selected,.lap-row.selected{background:#1b2a1e}.row-open{border:0;background:transparent;color:var(--a);padding:5px 7px}.empty-state{text-align:center;padding:50px 15px;font-size:16px}.empty-state strong{font-size:19px}.empty-state .muted{font-size:13px;display:block;margin-top:10px}.warning{color:#ffb59c;padding:10px 0;overflow-wrap:anywhere}.warning:empty{display:none}.notice{padding:12px 15px;background:#1a191b;border-left:3px solid #83a68b;border-radius:5px}.notice:empty{display:none}.back-link{display:inline-block;font-size:12px;margin-bottom:20px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.stat{padding:15px 18px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}.stat small{display:block;color:var(--muted)}.stat strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;margin-top:4px}.note{padding:13px 16px;border-left:3px solid #83a68b;background:#1a191b;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}.progression-panel{margin:18px 0}.progression-panel .panel-head{margin-bottom:0}.progression-panel p{margin-bottom:0}.progression-svg{display:block;width:100%;height:230px;overflow:visible}.progression-svg text{fill:var(--muted);font-size:11px}.progression-point{cursor:pointer;stroke:var(--a);stroke-width:2}.progression-point.selected{stroke:#fff;stroke-width:3}.progression-point:hover{stroke:#fff}.compare-choice{display:flex;gap:7px;align-items:center;font-size:12px}.compare-choice select{max-width:220px;font-size:12px}.lap-panel .button-row button{font-size:12px}.best-label{display:inline-block;border:1px solid #366740;border-radius:4px;color:#83a68b;font-size:10px;padding:1px 5px;margin-left:8px}.analysis-options{margin-top:18px}.analysis-options summary{cursor:pointer;font-size:13px}.analysis-options .check-label{display:inline-flex;gap:7px;margin-right:20px}.check-label{align-items:center}.details-form{padding:25px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}.full{grid-column:1/-1}.field{display:flex;flex-direction:column;gap:6px;font-size:12px;margin:8px 0}.field input,.field select,.field textarea{width:100%}.field-action{display:flex;gap:8px}.field-action select{flex:1;min-width:0}.field-action button{font-size:11px;white-space:nowrap}.field>span.small{margin-top:4px}.catalog-editor{padding:15px;background:#1a191b;border:1px solid #49474e;border-radius:8px}.form-actions{display:flex;align-items:center;gap:10px;margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}.form-actions>span{margin-left:auto}.device-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px}.device-layout .button-row button{font-size:12px}.text-button{border:0;background:none;color:var(--muted);font-size:12px;padding:10px 0}.device-choice{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);font-size:12px}.device-choice span{flex:1;overflow-wrap:anywhere}.device-choice small{color:var(--muted)}.device-choice:last-child{border-bottom:0}#devices button{margin:6px 0;width:100%}.jobs-panel{margin-top:24px;padding:12px 18px}.jobs-panel summary{cursor:pointer;font-size:12px}.job{padding:12px 0;border-bottom:1px solid var(--line);font-size:12px}.job:last-child{border-bottom:0}.job-heading{display:flex;justify-content:space-between;gap:12px}.job p{margin:5px 0;overflow-wrap:anywhere}.job progress{width:100%;accent-color:var(--a)}.job button{font-size:11px;padding:4px 8px}.job-error{color:#ffad92}.settings-panel{max-width:750px}.library footer{margin-top:18px;font-size:10px}.skip-link{position:absolute;top:-60px;left:190px;background:#1b2a1e;padding:12px;z-index:20}.skip-link:focus{top:5px}[hidden]{display:none!important}@media(min-width:1600px){.library{padding:40px}.library-layout{grid-template-columns:240px minmax(0,1fr)}}@media(max-width:1150px){.app-shell{grid-template-columns:145px minmax(0,1fr)}.sidebar{padding-left:9px;padding-right:9px}.brand{font-size:18px}.library{padding:24px 20px}.library-layout{grid-template-columns:180px minmax(0,1fr);gap:12px}.track-filter .track-thumb{width:38px}.app-header{align-items:flex-start}.app-header>.button-row{justify-content:flex-end}.sessions-panel{padding:14px}.stats{gap:8px}.stat{padding:12px}.stat strong{font-size:20px}}@media(max-width:900px){.library-layout{grid-template-columns:1fr}.track-panel{padding:12px}.track-panel>p{display:none}#trackList{display:flex;gap:6px;overflow:auto}.track-filter{min-width:170px;max-width:230px}.app-shell{grid-template-columns:130px minmax(0,1fr)}.sidebar nav a{padding:10px 8px}.sidebar>.eyebrow{font-size:7px}.device-layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.form-grid{gap:8px 15px}}@media(max-width:650px){.app-shell{display:block}.sidebar{height:auto;position:static;display:block;padding:12px}.brand{display:inline-flex}.sidebar>.eyebrow,.local-note{display:none}.sidebar nav{display:flex;margin-top:10px}.sidebar nav a{flex:1;justify-content:center;font-size:12px}.library{padding:20px 12px}.app-header{flex-direction:column;gap:15px}.app-header>.button-row{justify-content:flex-start}h1{font-size:27px}.form-grid{grid-template-columns:1fr}.full{grid-column:auto}.form-actions{flex-wrap:wrap}.form-actions>span{margin-left:0;width:100%}.details-form{padding:16px}.compare-choice{width:100%}.progression-svg{height:190px}.track-identity h1{font-size:24px}.skip-link{left:10px}}
+:root{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#eeeef0;background:#04040b;--a:#71d083;--muted:#98959f;--line:#2b292d;--panel:#121113;--soft:#1a191b}*{box-sizing:border-box}body{margin:0}a{color:var(--a);text-decoration:none}button,input,select,textarea{font:inherit}button,.button,select{color:inherit;background:#232225;border:1px solid #49474e;border-radius:7px;padding:9px 13px}button,.button{cursor:pointer;font-weight:500;display:inline-flex;justify-content:center;align-items:center;gap:7px;text-align:center}button:hover,.button:hover{background:#232225}button:disabled{opacity:.45;cursor:default}.primary{background:#71d083;border-color:#366740;color:#04040b}.primary:hover{background:#91dfa0}input:not([type=checkbox]),textarea{background:#121113;border:1px solid #49474e;border-radius:6px;color:#eeeef0;padding:10px 12px;min-width:0}input[type=checkbox]{width:17px;height:17px;accent-color:var(--a);cursor:pointer}textarea{resize:vertical}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #91dfa0;outline-offset:3px}h1{font-size:30px;line-height:1.2;letter-spacing:-.5px;margin:5px 0 9px}h2{font-size:16px;margin:0}p{margin:8px 0 12px}small,.small{font-size:12px}.muted{color:var(--muted)}.eyebrow{font-size:10px;font-weight:600;letter-spacing:1.6px;color:var(--muted)}.app-shell{display:grid;grid-template-columns:178px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;padding:28px 14px 20px;border-right:1px solid var(--line);background:#121113;display:flex;flex-direction:column}.brand{font-size:21px;font-weight:700;letter-spacing:-.6px;display:flex;align-items:center;gap:9px;color:#eeeef0;padding:0 7px}.brand-mark{font-size:19px;display:grid;place-items:center;background:#1b2a1e;color:var(--a);width:33px;height:33px;border-radius:8px}.sidebar>.eyebrow{font-size:8px;letter-spacing:1px;padding:10px 7px 25px}.sidebar nav{display:grid;gap:7px}.sidebar nav a{display:flex;gap:10px;align-items:center;padding:11px 12px;border-radius:7px;color:#b5b2bc}.sidebar nav a[aria-current=page]{background:#1b2a1e;color:#eeeef0}.sidebar nav a:hover{background:#232225}.local-note{margin-top:auto;font-size:12px;color:#eeeef0;padding:20px 7px 0}.local-note p{font-size:11px;color:var(--muted);margin-top:7px}.library{padding:30px 30px 20px;width:100%;max-width:1750px;margin:0 auto;min-width:0}.app-header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:25px}.app-header .eyebrow{margin-top:0}.app-header p:last-child{margin-bottom:0}.button-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:14px;flex-wrap:wrap}.library-layout{display:grid;grid-template-columns:215px minmax(0,1fr);gap:18px;align-items:start}.track-panel{padding:16px 9px}.track-panel>h2,.track-panel>p{padding:0 7px}.track-panel>p{margin-top:4px;margin-bottom:14px}.track-filter{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:9px;border:1px solid transparent;border-radius:7px;padding:10px 7px;margin:4px 0;background:transparent;text-align:left;font-weight:400}.track-filter.active{background:#1b2a1e;border-color:#366740}.track-filter .track-copy{flex:1;min-width:0}.track-filter strong{display:block;font-size:12px;overflow-wrap:anywhere}.track-filter small{display:block;font-size:10px;color:var(--muted)}.count-pill{font-size:11px;border-radius:4px;background:#121113;padding:2px 6px;color:var(--muted)}.track-thumb{width:66px;height:48px;flex:none;display:grid;place-items:center;background:#121113;border:1px solid #2b292d;border-radius:6px;overflow:hidden}.track-thumb svg{width:100%;height:100%;padding:5px}.track-thumb .no-outline{font-size:8px;line-height:1.25;text-align:center;color:var(--muted);padding:3px}.track-filter .track-thumb{width:48px;height:40px}.track-identity{display:flex;gap:15px;align-items:center}.track-identity .track-thumb{width:100px;height:75px}.track-identity h1{font-size:28px}.track-identity p{margin:4px 0}.track-cell{display:flex;align-items:center;gap:10px;min-width:180px}.track-cell strong{font-weight:600;display:block}.track-cell small{display:block}.session-source{font-size:10px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere;max-width:230px}.session-status{font-size:11px;color:var(--muted)}.panel-head input{width:260px;max-width:100%;font-size:12px}.selection-bar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:11px 0;margin-bottom:8px}.selection-bar>span{flex:1;min-width:140px;font-size:11px}.selection-bar button{font-size:11px;padding:6px 9px}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;border-bottom:1px solid var(--line);padding:12px 9px;vertical-align:middle}th{font-size:10px;font-weight:500;color:var(--muted);white-space:nowrap}td.num,.num{font-variant-numeric:tabular-nums;white-space:nowrap}tbody tr:last-child td{border-bottom:0}.session-row,.lap-row{cursor:pointer}.session-row:hover,.lap-row:hover{background:#232225}.session-row.selected,.lap-row.selected{background:#1b2a1e}.row-open{border:0;background:transparent;color:var(--a);padding:5px 7px}.empty-state{text-align:center;padding:50px 15px;font-size:16px}.empty-state strong{font-size:19px}.empty-state .muted{font-size:13px;display:block;margin-top:10px}.warning{color:#ffb59c;padding:10px 0;overflow-wrap:anywhere}.warning:empty{display:none}.notice{padding:12px 15px;background:#1a191b;border-left:3px solid #83a68b;border-radius:5px}.notice:empty{display:none}.back-link{display:inline-block;font-size:12px;margin-bottom:20px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.stat{padding:15px 18px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}.stat small{display:block;color:var(--muted)}.stat strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;margin-top:4px}.note{padding:13px 16px;border-left:3px solid #83a68b;background:#1a191b;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}.progression-panel{margin:18px 0}.progression-panel .panel-head{margin-bottom:0}.progression-panel p{margin-bottom:0}.progression-svg{display:block;width:100%;height:230px;overflow:visible}.progression-svg text{fill:var(--muted);font-size:11px}.progression-point{cursor:pointer;stroke:var(--a);stroke-width:2}.progression-point.selected{stroke:#fff;stroke-width:3}.progression-point:hover{stroke:#fff}.lap-panel .button-row button{font-size:12px}.analysis-options{margin-top:18px}.analysis-options summary{cursor:pointer;font-size:13px}.analysis-options .check-label{display:inline-flex;gap:7px;margin-right:20px}.check-label{align-items:center}.details-form{padding:25px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}.full{grid-column:1/-1}.field{display:flex;flex-direction:column;gap:6px;font-size:12px;margin:8px 0}.field input,.field select,.field textarea{width:100%}.field-action{display:flex;gap:8px}.field-action select{flex:1;min-width:0}.field-action button{font-size:11px;white-space:nowrap}.field>span.small{margin-top:4px}.catalog-editor{padding:15px;background:#1a191b;border:1px solid #49474e;border-radius:8px}.form-actions{display:flex;align-items:center;gap:10px;margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}.form-actions>span{margin-left:auto}.device-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px}.device-layout .button-row button{font-size:12px}.text-button{border:0;background:none;color:var(--muted);font-size:12px;padding:10px 0}#devices button{margin:6px 0;width:100%}.jobs-panel{margin-top:24px;padding:12px 18px}.jobs-panel summary{cursor:pointer;font-size:12px}.job{padding:12px 0;border-bottom:1px solid var(--line);font-size:12px}.job:last-child{border-bottom:0}.job-heading{display:flex;justify-content:space-between;gap:12px}.job p{margin:5px 0;overflow-wrap:anywhere}.job progress{width:100%;accent-color:var(--a)}.job button{font-size:11px;padding:4px 8px}.job-error{color:#ffad92}.settings-panel{max-width:750px}.library footer{margin-top:18px;font-size:10px}.skip-link{position:absolute;top:-60px;left:190px;background:#1b2a1e;padding:12px;z-index:20}.skip-link:focus{top:5px}[hidden]{display:none!important}@media(min-width:1600px){.library{padding:40px}.library-layout{grid-template-columns:240px minmax(0,1fr)}}@media(max-width:1150px){.app-shell{grid-template-columns:145px minmax(0,1fr)}.sidebar{padding-left:9px;padding-right:9px}.brand{font-size:18px}.library{padding:24px 20px}.library-layout{grid-template-columns:180px minmax(0,1fr);gap:12px}.track-filter .track-thumb{width:38px}.app-header{align-items:flex-start}.app-header>.button-row{justify-content:flex-end}.sessions-panel{padding:14px}.stats{gap:8px}.stat{padding:12px}.stat strong{font-size:20px}}@media(max-width:900px){.library-layout{grid-template-columns:1fr}.track-panel{padding:12px}.track-panel>p{display:none}#trackList{display:flex;gap:6px;overflow:auto}.track-filter{min-width:170px;max-width:230px}.app-shell{grid-template-columns:130px minmax(0,1fr)}.sidebar nav a{padding:10px 8px}.sidebar>.eyebrow{font-size:7px}.device-layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.form-grid{gap:8px 15px}}@media(max-width:650px){.app-shell{display:block}.sidebar{height:auto;position:static;display:block;padding:12px}.brand{display:inline-flex}.sidebar>.eyebrow,.local-note{display:none}.sidebar nav{display:flex;margin-top:10px}.sidebar nav a{flex:1;justify-content:center;font-size:12px}.library{padding:20px 12px}.app-header{flex-direction:column;gap:15px}.app-header>.button-row{justify-content:flex-start}h1{font-size:27px}.form-grid{grid-template-columns:1fr}.full{grid-column:auto}.form-actions{flex-wrap:wrap}.form-actions>span{margin-left:0;width:100%}.details-form{padding:16px}.progression-svg{height:190px}.track-identity h1{font-size:24px}.skip-link{left:10px}}
 
 dialog{color:#eeeef0;background:var(--panel);border:1px solid #49474e;border-radius:12px;padding:25px;width:min(520px,calc(100vw - 32px));box-shadow:0 20px 80px #0008}dialog::backdrop{background:#04040bbb}dialog p{margin:12px 0 22px}dialog .button-row{justify-content:flex-end}
 
@@ -9,22 +9,26 @@ button.accent-action, .selection-bar button.accent-action { background:#71d083; 
 button.accent-action:hover:not(:disabled) { background:#91dfa0; color:#07100a }
 button.accent-action:focus-visible { outline:2px solid #b9efc3; outline-offset:3px }
 #sessionLaps td { padding:6px 9px; line-height:1.35 }
-#sessionLaps .lap-time { font-weight:650 }
-#sessionLaps .best-label { color:#baa7ff; border-color:#8066b4; background:#baa7ff12 }
-.lap-color-legend { margin:12px 0 0 }
 .session-people { color:var(--silver,#eeeef0); font-size:11px; margin-top:4px; overflow-wrap:anywhere }
 .bulk-field { display:grid; grid-template-columns:110px minmax(0,1fr); gap:14px; align-items:center; margin:14px 0 }
 .bulk-field .check-label { display:flex; gap:8px }
 .bulk-field input:disabled { opacity:.45 }
 
-.progression-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:8px; margin-top:16px }
+.progression-modes { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+.progression-modes #progressionRangeInfo { font-variant-numeric:tabular-nums }
+.progression-modes #progressionRangeInfo:empty { display:none }
+/* Сегментированный переключатель: одна рамка, нажатая кнопка подсвечена. */
+.segmented { display:inline-flex; padding:2px; gap:2px; border:1px solid var(--line); border-radius:8px; background:var(--panel) }
+.segmented button { padding:5px 10px; font-size:12px; min-height:28px; border-color:transparent; background:transparent; box-shadow:none; color:var(--muted) }
+.segmented button:not(:disabled):hover { background:var(--soft); border-color:transparent; color:var(--ink,#eeeef0) }
+.segmented button[aria-pressed=true], .segmented button[aria-pressed=true]:not(:disabled):hover { background:var(--soft); border-color:#49474e; color:var(--a) }
+.progression-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:8px; margin-top:12px }
 .progression-controls label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:11px }
 .progression-controls input[type=number] { width:112px; padding:6px 8px; font-size:12px; font-variant-numeric:tabular-nums }
 .progression-controls button { padding:6px 10px; font-size:12px; min-height:32px }
-.progression-controls button[aria-pressed=true] { border-color:var(--a); color:var(--a) }
 .progression-controls .warning { width:100%; margin:0; padding:4px 0; font-size:12px }
 .progression-controls input[aria-invalid=true] { border-color:#f4796d }
-.progression-panel #progressionRangeInfo { margin:8px 0 0; font-variant-numeric:tabular-nums }
+.progression-panel #progression { margin-top:12px }
 .progression-point.outside-range { visibility:hidden; pointer-events:none }
 
 .wifi-setup { margin-top:14px }
@@ -34,4 +38,200 @@ button.accent-action:focus-visible { outline:2px solid #b9efc3; outline-offset:3
 .device-advanced summary { cursor:pointer; color:var(--muted); margin-bottom:12px }
 .device-advanced .text-button { display:block }
 .device-layout:has(#deviceRecords[hidden]) { grid-template-columns:minmax(0,460px) }
+/* Предупреждение перед первыми запросами разрешений macOS (геолокация и «Локальная сеть»). */
+.permissions-dialog { width:min(460px,calc(100vw - 32px)); border-top:3px solid var(--a) }
+.permissions-list { list-style:none; margin:18px 0 0; padding:0; display:grid; gap:10px }
+.permissions-list li { display:flex; flex-direction:column; gap:2px; padding:10px 12px; background:var(--soft); border-radius:8px; font-size:13px }
+.permissions-list strong { font-size:14px }
+.permissions-list span { color:var(--muted) }
+.permissions-dialog .permissions-action { margin:16px 0 22px; font-weight:600 }
+/* Лоадер пути «сеть → прибор → список сессий» (deviceProgressModel в app.js). */
+.device-progress { display:flex; flex-direction:column; align-items:center; gap:12px; padding:22px 0 10px; text-align:center }
+.device-spinner { width:34px; height:34px; border-radius:50%; border:3px solid var(--line); border-top-color:var(--a); animation:device-spin .9s linear infinite }
+@keyframes device-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .device-spinner { animation-duration:2.4s } }
+/* Первая загрузка библиотеки — продолжение нативного лоадера запуска (App.swift showStatus busy). */
+.library-loading { display:flex; flex-direction:column; align-items:center; gap:12px }
+#deviceProgressTitle { margin:0; font-size:14px; font-weight:600 }
+.device-progress-steps { list-style:none; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px; margin:0; padding:0; font-size:11px; color:var(--muted) }
+.device-progress-steps li { display:flex; align-items:center; gap:6px }
+.device-progress-steps li+li::before { content:""; width:14px; height:1px; background:var(--line) }
+.device-progress-steps li[data-state=done] { color:var(--a) }
+.device-progress-steps li[data-state=done]>span::before { content:"✓ " }
+.device-progress-steps li[data-state=active] { color:#eeeef0; font-weight:600 }
 #deviceNetworkName { overflow-wrap:anywhere }
+
+/* Сессии на устройстве: панель не выше окна, прокручивается только список записей.
+   Заголовок с «Скачать выбранные» и «Выбрать все доступные» остаются над списком.
+   --device-records-top — примерная высота шапки и заголовка экрана над панелью,
+   чтобы в исходном положении страницы панель целиком помещалась в окно. */
+#deviceRecords { --device-records-top:250px; display:flex; flex-direction:column; align-self:start; position:sticky; top:16px; max-height:max(340px, calc(100vh - var(--device-records-top))) }
+#deviceRecords>* { flex:none }
+#deviceRecords>.panel-head { margin-bottom:10px }
+#deviceSelectAllLabel { display:flex; gap:9px; padding:0 4px 10px }
+/* Общие столбцы для всех строк (subgrid): статус и размер выравниваются по самой широкой строке. */
+#deviceSessions { flex:0 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid; grid-template-columns:17px 52px minmax(0,1fr) auto auto; column-gap:12px; align-content:start; border-top:1px solid var(--line); border-bottom:1px solid var(--line) }
+#deviceSessions:empty { display:none }
+.device-choice { grid-column:1/-1; display:grid; grid-template-columns:subgrid; align-items:center; padding:8px 4px; border-bottom:1px solid var(--line); font-size:12px; cursor:pointer }
+.device-choice:last-child { border-bottom:0 }
+.device-choice>input { grid-column:1; grid-row:1 }
+.device-choice>.track-thumb { grid-column:2; grid-row:1; width:52px; height:52px }
+.device-choice>.track-thumb svg { padding:4px }
+/* Без совпадающей схемы ячейка остаётся пустой, но держит столбец. */
+.device-choice>.device-thumb-empty { visibility:hidden }
+.device-choice-name { grid-column:3; grid-row:1; min-width:0; overflow-wrap:anywhere }
+.device-choice-status { grid-column:4; grid-row:1; white-space:nowrap }
+.device-choice-size { grid-column:5; grid-row:1; color:var(--muted); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
+@media (max-width:900px) {
+  /* Одна колонка: панель записей ниже панели подключения, к ней прокручивается страница. */
+  #deviceRecords { position:static; max-height:max(340px, calc(100vh - 32px)) }
+}
+@media (max-width:560px) {
+  #deviceSessions { grid-template-columns:17px 44px minmax(0,1fr) }
+  .device-choice>.track-thumb { width:44px; height:44px }
+  .device-choice-status, .device-choice-size { grid-column:3; grid-row:auto; text-align:left }
+}
+
+.temperature-range{color:inherit;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}.temperature-range:hover{color:var(--a)}
+
+.lap-info{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;padding:0;border:1px solid var(--muted);border-radius:50%;background:transparent;color:var(--muted);font:600 12px/1 -apple-system,BlinkMacSystemFont,sans-serif;vertical-align:middle}
+.lap-info:hover,.lap-info:focus-visible{color:var(--ink,#eeeef0);border-color:currentColor}
+.lap-info-tooltip{position:fixed;z-index:1000;max-width:min(340px,calc(100vw - 16px));padding:10px 12px;border:1px solid var(--muted);border-radius:7px;background:var(--panel);color:var(--ink,#eeeef0);box-shadow:0 6px 24px #0008;font-size:12px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+/* Подсветка шага, которого не хватает для нажатой кнопки. */
+.needs-attention{outline:2px solid #ffd166!important;outline-offset:3px;animation:needs-attention .45s ease-in-out 2}@keyframes needs-attention{50%{outline-color:#ffd16600}}@media (prefers-reduced-motion:reduce){.needs-attention{animation:none}}
+.delete-list{margin:12px 0;padding-left:20px;max-height:220px;overflow:auto}.delete-list li{overflow-wrap:anywhere}
+
+/* Плашка хода скачивания у «Скачать выбранные»: пока идёт скачивание, всплывает
+   поверх начала списка и не меняет его раскладку. Итог с ошибкой, предупреждением
+   или отменой висит до ×, поэтому встаёт в поток под заголовком панели (отдельной
+   строкой flex-wrap) и не закрывает «Выбрать все доступные» и первые строки;
+   в узком окне (≤560px) — всегда в потоке. */
+#deviceRecords>.panel-head { position:relative }
+.download-toast { position:absolute; top:calc(100% + 6px); right:0; z-index:6; width:min(360px,100%); padding:11px 13px; border:1px solid #366740; border-radius:9px; background:#16201a; box-shadow:0 10px 32px #000a; font-size:12px }
+.download-toast p { margin:4px 0; overflow-wrap:anywhere }
+.download-toast progress { width:100%; margin:6px 0 2px; accent-color:var(--a) }
+.download-toast-head { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.download-toast-close { padding:0 7px; min-height:24px; font-size:15px; line-height:1; background:transparent; border-color:transparent }
+.download-toast-file, .download-toast-bytes { font-variant-numeric:tabular-nums }
+.download-toast-error { color:#ffad92 }
+.download-toast.warning, .download-toast.failed { border-color:#8a4a3b; background:#221714 }
+.download-toast.cancelled { border-color:#49474e; background:var(--soft) }
+.download-toast.warning, .download-toast.failed, .download-toast.cancelled { position:static; flex:1 0 100%; width:auto; box-shadow:none }
+@media (max-width:560px) { .download-toast { position:static; flex:1 0 100%; width:auto; box-shadow:none } }
+.report-dialog{width:min(780px,calc(100vw - 32px))}.report-dialog p{margin:10px 0}.report-dialog .report-option{display:flex;align-items:flex-start;gap:9px;margin:16px 0 4px}.report-dialog .report-option input{flex:none;margin-top:2px}.report-heading{font-size:13px;margin:16px 0 4px}.report-sections{margin:6px 0 10px;padding-left:18px;font-size:12px;color:#b5b2bc}.report-sections li{margin:2px 0}.report-preview{max-height:min(320px,40vh);overflow:auto;margin:8px 0;padding:12px;background:#04040b;border:1px solid var(--line);border-radius:7px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#d8d6dc}.report-preview:empty{display:none}#supportContact:empty,#reportSupport:empty{display:none}
+/* Пустая библиотека: заголовок экрана и три строки одной ширины (текст и кнопки на общих вертикалях:
+   у строки импорта нет рамки, поэтому отступы на 1px больше) — демо, основная карточка
+   «Скачать с MyChron по Wi-Fi» и компактный импорт файла (подробности — в подсказке ⓘ).
+   Класс на <main> ставит app.js (libraryChromeState): library-pending — библиотека ещё загружается,
+   library-empty — загружена и пуста, jobs-none — заданий нет. Пока библиотека пуста или грузится,
+   скрыты заголовок «Библиотека сессий» с кнопками импорта, панель треков, поиск, строка выбора
+   и (без заданий) блок «Задания»; с первой сессией экран возвращается к обычному виду. */
+.library-pending #libraryScreen>.app-header,.library-empty #libraryScreen>.app-header,.library-pending .track-panel,.library-empty .track-panel,.library-pending .sessions-panel>.panel-head,.library-empty .sessions-panel>.panel-head,.library-pending .selection-bar,.library-empty .selection-bar,.library-pending .jobs-panel,.library-empty.jobs-none .jobs-panel{display:none}
+.library-pending .library-layout,.library-empty .library-layout{grid-template-columns:minmax(0,1fr)}
+.empty-start{padding:40px 15px 30px}
+.empty-start h1{font-size:clamp(26px,2.6vw,32px);margin:0 0 22px}
+.start-demo,.start-path,.start-import{max-width:800px;margin-left:auto;margin-right:auto;text-align:left;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.start-demo{padding:10px 12px 10px 18px;border:1px solid var(--line);border-radius:8px}
+.start-demo-copy{flex:1;min-width:0}
+.start-demo-copy>p{margin:0;font-size:13px;color:var(--muted)}
+.empty-start .start-demo strong,.empty-start .start-import strong{font-size:inherit;font-weight:600;color:var(--ink,#eeeef0)}
+.empty-start .start-demo button,.empty-start .start-import button{flex:none;font-size:13px;padding:7px 13px}
+.empty-start .start-demo #emptyDemoStatus{flex-basis:100%;margin:0;font-size:12px}
+.start-path{margin-top:14px;padding:16px 12px 16px 18px;border:1px solid var(--line);border-radius:8px;background:var(--soft,#1a191b)}
+.start-path-copy{flex:1;min-width:220px}
+.start-path h3{font-size:15px;margin:0 0 2px}
+.empty-start .start-path p{display:block;font-size:12px;line-height:1.5;margin:0}
+.start-path .button{flex:none;font-size:13px;padding:9px 14px}
+.start-import{margin-top:6px;padding:6px 13px 6px 19px}
+.start-import>p{flex:1;min-width:0;margin:0;font-size:13px;color:var(--muted)}
+/* Подсказка ⓘ у импорта: видна при наведении и при фокусе с клавиатуры; текст связан aria-describedby. */
+.info-tip{position:relative;display:inline-block}
+.info-tip-icon{cursor:help;margin-left:6px}
+.info-tip-text{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:min(320px,70vw);padding:10px 12px;border:1px solid var(--muted);border-radius:7px;background:var(--panel);color:var(--ink,#eeeef0);box-shadow:0 6px 24px #0008;font-size:12px;line-height:1.5;font-weight:400;text-align:left;z-index:5;visibility:hidden;opacity:0;transition:opacity .12s}
+.info-tip:hover .info-tip-text,.info-tip:focus-within .info-tip-text{visibility:visible;opacity:1}
+/* Эксперимент: схема трассы демо слева в строке демо (поле outline в demo/demo.json, GET /api/v1/demo).
+   Убрать — удалить этот блок, #emptyDemoTrack/#emptyDemoCaption в app.html и renderDemoPreview в app.js. */
+.start-demo-track .track-thumb{width:60px;height:44px}
+.start-demo-caption{margin:2px 0 0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* Шапка страницы сессии: схема трассы — ссылка в «Трассы», заголовок (трек · конфигурация), строка заезда
+   (дата и время · круги · минуты) и мета только из заполненных полей; справа «Изменить», «Опубликовать» и «⋯».
+   Ниже — одна строка показателей вместо карточек и, если есть полные круги без анализа, короткое предупреждение. */
+.session-header{align-items:flex-start;margin-bottom:18px}
+.session-header .track-identity{min-width:0;align-items:flex-start}
+.session-copy{min-width:0}
+.track-identity .session-copy h1{margin:2px 0 6px;overflow-wrap:anywhere}
+.track-identity .session-ride{margin:0;color:var(--silver,#b5b2bc);font-variant-numeric:tabular-nums}
+.track-identity .session-meta{margin:2px 0 0;overflow-wrap:anywhere}
+.track-thumb-link{display:block;flex:none;border-radius:6px;color:inherit}
+.track-thumb-link .track-thumb{transition:border-color .12s}
+.track-thumb-link:hover .track-thumb{border-color:#626067}
+.session-actions{flex:none;justify-content:flex-end}
+/* Меню «⋯»: тот же вид, что у всплывающих панелей сообщества (фон --soft, рамка, тень). */
+.action-menu-anchor{position:relative;display:inline-flex}
+.app-header .action-menu-button{min-width:40px;padding-inline:11px;font-size:17px;line-height:1}
+.action-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:20;display:grid;gap:2px;min-width:210px;padding:5px;background:var(--soft);border:1px solid #49474e;border-radius:8px;box-shadow:0 8px 24px #000a}
+.action-menu [role=menuitem]{justify-content:flex-start;width:100%;padding:7px 10px;border-color:transparent;background:transparent;box-shadow:none;text-align:left;white-space:nowrap}
+.action-menu [role=menuitem]:not(:disabled):hover,.action-menu [role=menuitem]:focus-visible{background:#2e2d31;border-color:transparent}
+.action-menu [role=menuitem]:focus-visible{outline-offset:-2px}
+a[role=menuitem]{display:flex;align-items:center;color:inherit;text-decoration:none;font-size:13px;border:1px solid transparent;border-radius:6px}
+.action-menu-info{padding:7px 10px 4px;margin-top:3px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:1.4;max-width:280px;overflow-wrap:anywhere}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Блок «Круги»: одна кнопка сравнения по отмеченным флажкам и вторичное меню «Секторы ⚙». */
+.lap-actions{align-items:center}
+.lap-panel .lap-actions .action-menu [role=menuitem]{font-size:13px}
+.sector-menu-button,.lap-actions .quiet-action{font-size:12px;padding:7px 11px;color:var(--silver,#b5b2bc);background:transparent;border-color:var(--line);box-shadow:none;text-decoration:none}
+.sector-menu-button:not(:disabled):hover,.lap-actions .quiet-action:hover{color:var(--ink,#eeeef0);background:var(--soft)}
+.sector-menu-button[aria-expanded=true]{color:var(--ink,#eeeef0);background:var(--soft)}
+.action-menu-icon{font-size:15px;line-height:1}
+/* Таблица кругов: строка пригодного круга открывает анализ, флажок отмечает круг для сравнения. */
+#sessionLaps .lap-row{cursor:default}
+#sessionLaps .lap-row:hover{background:transparent}
+#sessionLaps .lap-row.lap-analysable{cursor:pointer}
+#sessionLaps .lap-row.lap-analysable:hover,#sessionLaps .lap-row.lap-analysable:focus-within{background:#1d1c1f}
+#sessionLaps .lap-row:focus-visible{outline:2px solid #91dfa0;outline-offset:-2px}
+#sessionLaps .lap-row.lap-best{background:#baa7ff0b}
+#sessionLaps .lap-row.lap-best:hover,#sessionLaps .lap-row.lap-best:focus-within{background:#baa7ff16}
+/* Круг, отмеченный точкой графика: тонкая полоса слева (box-shadow у tr WebKit не рисует). */
+#sessionLaps .lap-row.selected{background:transparent}
+#sessionLaps .lap-row.lap-best.selected{background:#baa7ff0b}
+#sessionLaps .lap-row.selected>td:first-child{box-shadow:inset 2px 0 0 var(--a)}
+#sessionLapTable .lap-pick{width:26px;padding-left:12px;padding-right:8px;cursor:pointer}
+#sessionTable .session-pick{width:1%;padding-left:14px;padding-right:12px;cursor:pointer}
+.lap-pick-label{display:flex;align-items:center;min-height:20px;cursor:pointer}
+.lap-pick-label input{margin:0;accent-color:var(--a);cursor:inherit}
+.lap-pick-label input:disabled{cursor:not-allowed;opacity:.4}
+#sessionLaps .lap-time{font-weight:500}
+#sessionLaps .lap-time-best{color:#baa7ff;font-weight:650}
+#sessionLapTable th.lap-gap{cursor:help}
+#sessionLaps .lap-partial td{color:var(--muted)}
+#sessionLaps .lap-partial-label{font-size:11px;font-style:italic}
+#sessionLaps .lap-row.lap-excluded{background:transparent}
+#sessionLaps .lap-excluded td,#sessionLaps .lap-excluded a{color:var(--muted)!important}
+#sessionLapTable .lap-open{width:1%;padding-left:6px;text-align:right;white-space:nowrap}
+.lap-open-link{color:var(--a);font-size:11px;text-decoration:none;opacity:0;transition:opacity .12s}
+#sessionLaps .lap-analysable:hover .lap-open-link,#sessionLaps .lap-analysable:focus .lap-open-link,#sessionLaps .lap-analysable:focus-within .lap-open-link{opacity:1}
+@media(prefers-reduced-motion:reduce){.lap-open-link{transition:none}}
+@media(hover:none){.lap-open-link{opacity:.7}}
+.session-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 36px;margin:0 0 20px}
+.session-stat{display:flex;align-items:baseline;gap:8px;min-width:0;color:inherit;text-decoration:none}
+.session-stat-label{font-size:12px;color:var(--silver,#b5b2bc)}
+.session-stat-value{font:500 20px/1.2 var(--mono,ui-monospace,monospace);letter-spacing:-.03em;color:var(--ink,#eeeef0);font-variant-numeric:tabular-nums}
+.session-stat-extra{font:12px/1.2 var(--mono,ui-monospace,monospace);color:var(--muted);font-variant-numeric:tabular-nums}
+/* Лучший круг — фиолетовый, как лучшее время в таблице кругов и на графике. */
+.session-stat-best .session-stat-value{font-size:26px;font-weight:600;color:#baa7ff}
+a.session-stat{align-self:center;padding:7px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);transition:border-color .15s,background .15s}
+a.session-stat:hover,a.session-stat:focus-visible{border-color:#baa7ff;background:#1f1c26}
+a.session-stat:focus-visible{outline:2px solid #baa7ff;outline-offset:2px}
+.session-stat-arrow{font-size:16px;color:#baa7ff;margin-left:2px}
+@media(prefers-reduced-motion:reduce){a.session-stat{transition:none}}
+.session-stats-note{margin:-10px 0 20px;color:#f0d267}
+@media(max-width:640px){
+  .session-header .track-identity{gap:12px}
+  .session-header .track-identity .track-thumb{width:72px;height:54px}
+  .session-actions{justify-content:flex-start}
+  .session-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+  .session-stat{flex-wrap:wrap;column-gap:6px;row-gap:0}
+  .session-stat-label{flex-basis:100%}
+  .session-stat-best .session-stat-value{font-size:22px}
+}

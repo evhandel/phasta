@@ -11,10 +11,42 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--worker', action='store_true')
     parser.add_argument('--data-dir')
+    parser.add_argument('--migrate-library')
+    parser.add_argument('--diagnostics', action='store_true')
     args = parser.parse_args(argv)
     if args.worker:
         from app_backend.worker import main as worker_main
         return worker_main()
+    if args.diagnostics:
+        # Отчёт оболочки, когда сервис не запустился или упал: без блокировки
+        # библиотеки, только чтение. Вход — JSON оболочки в stdin, выход — JSON.
+        from app_core.diagnostics import standalone_report
+        try:
+            shell = json.loads(sys.stdin.readline() or '{}')
+            report = standalone_report(args.data_dir or os.environ.get('LAPSCOPE_DATA_DIR'), shell if isinstance(shell, dict) else {})
+            print(json.dumps(report, ensure_ascii=False), flush=True)
+            return 0
+        except Exception as exc:
+            print(json.dumps({'error': type(exc).__name__ + ': ' + str(exc)}, ensure_ascii=False), flush=True)
+            return 1
+    from app_core.library_migration import library_lock, migrate_library
+    from app_core.paths import BUNDLE_ID
+    from pathlib import Path
+    root = Path(args.data_dir or os.environ.get('LAPSCOPE_DATA_DIR') or
+                Path.home() / 'Library' / 'Application Support' / BUNDLE_ID).resolve()
+    with library_lock(root):
+        if args.migrate_library:
+            try:
+                result = migrate_library(args.migrate_library, root)
+                print(json.dumps(result), flush=True)
+                return 0
+            except Exception as exc:
+                print(json.dumps({'error': str(exc)}, ensure_ascii=False), flush=True)
+                return 1
+        return run_service(args)
+
+
+def run_service(args):
     first = sys.stdin.readline()
     if not first:
         return 1
@@ -27,11 +59,21 @@ def main(argv=None):
     from app_core.jobs import Jobs
     from app_core.analysis_service import AnalysisService
     from app_backend.api import API
+    from app_backend.native import NativeChannel
+    from app_core.diagnostics import ERRORS, install_hooks
+    install_hooks()
+    channel = NativeChannel()
     paths = Paths(args.data_dir)
     library = Library(paths)
     jobs = Jobs(library)
     service = AnalysisService(library)
     api = API(library, jobs, service, token)
+    def community_browser(url, attempt):
+        channel.emit({'event': 'authentication', 'url': url, 'attempt': attempt})
+    api.community_browser = community_browser
+    if hello.get('keychain') == 1:
+        # Старые/тестовые контроллеры без моста получают токен только в памяти процесса.
+        api.native_keychain = channel
     stop = threading.Event()
     def request_stop(*_):
         stop.set()
@@ -39,7 +81,7 @@ def main(argv=None):
     signal.signal(signal.SIGINT, request_stop)
     thread = threading.Thread(target=api.server.serve_forever, daemon=True)
     thread.start()
-    print(json.dumps({'protocol': 1, 'port': api.server.server_address[1]}), flush=True)
+    channel.emit({'port': api.server.server_address[1]})
 
     def read_commands():
         try:
@@ -48,6 +90,15 @@ def main(argv=None):
                     request = json.loads(line)
                     if request.get('command') == 'shutdown':
                         break
+                    if request.get('command') == 'keychain_result':
+                        channel.resolve(request)
+                    if request.get('command') == 'auth_callback' and api.community is not None:
+                        callback, attempt = request.get('url', ''), request.get('attempt', '')
+                        if isinstance(callback, str) and len(callback) < 16384 and isinstance(attempt, str):
+                            # Не ждать auth.lock в потоке stdin: держатель блокировки может ждать
+                            # keychain_result, который приходит только через этот поток.
+                            threading.Thread(target=api.community.auth.native_callback,
+                                             args=(callback, attempt), daemon=True).start()
                     if request.get('command') == 'import':
                         selected = request.get('paths')
                         if not isinstance(selected, list) or not selected or not all(isinstance(p, str) for p in selected):
@@ -58,8 +109,10 @@ def main(argv=None):
                         jobs.submit('import', lambda cancel, update, paths=selected, attributes=attributes:
                                     service.import_paths(paths, cancel, update, attributes=attributes))
                 except Exception as exc:
+                    ERRORS.record('native request', '%s: %s' % (type(exc).__name__, exc), exc)
                     print('Native request failed: ' + str(exc), file=sys.stderr, flush=True)
         finally:
+            channel.close()
             stop.set()  # EOF also covers native crashes.
     threading.Thread(target=read_commands, daemon=True).start()
     parent = hello.get('parent_pid')

@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+from app_core.analysis_progress import AnalysisProgress, matplotlib_cache_ready, start_flusher
 from app_core.library import ARRAYS, write_json
 from app_core.paths import Paths
 
@@ -20,27 +21,48 @@ def main():
                 os._exit(2)
     threading.Thread(target=watch_parent, daemon=True).start()
     stage = Path(request['stage'])
-    Paths(request['data_dir'])
+    paths = Paths(request['data_dir'])
+    stop_flusher = threading.Event()
     try:
         if request['kind'] == 'analyze':
-            from telemetry import analyze
+            # Этапы и доли — app_core/analysis_progress.py; результаты анализа от них не зависят.
+            fonts_ready = matplotlib_cache_ready(paths)
+            tracker = AnalysisProgress(stage / 'analysis-progress.json', fonts=not fonts_ready)
+            tracker.enter('start', 0)
+            start_flusher(tracker, stop_flusher)
+            starting = tracker.part('start')
+            from telemetry import analyze  # numpy, pyarrow, libxrk — основная часть запуска
+            starting(.7)
             import pyarrow.parquet as pq
             from comparison import build_payload
-            output, summary = analyze(Path(request['source']), stage / 'analysis', manifest=request.get('manifest', {}))
+            from temperatures import load_temperatures
+            starting(1)
+            if not fonts_ready:
+                # Однократная сборка кеша шрифтов matplotlib — отдельным названным этапом.
+                tracker.enter('fonts', tracker.span('fonts')[0])
+                import matplotlib
+                matplotlib.use('Agg')
+                import matplotlib.font_manager  # noqa: F401 — строит и сохраняет кеш
+            output, summary = analyze(Path(request['source']), stage / 'analysis', manifest=request.get('manifest', {}),
+                                      on_progress=tracker.part('analyze'), on_stage=tracker.enter)
+            tracker.enter('laps')
+            payload_progress = tracker.part('payload')
             table = pq.read_table(output / 'gps.parquet')
             gps = {key: table[key].to_numpy() for key in table.column_names}
             rpm = None
             if (output / 'rpm.parquet').exists():
                 table = pq.read_table(output / 'rpm.parquet')
                 rpm = {key: table[key].to_numpy() for key in table.column_names}
-            payload = build_payload(summary, gps, rpm)
+            payload = build_payload(summary, gps, rpm, temperatures=load_temperatures(output, summary), on_progress=lambda value: payload_progress(.6 * value))
             (output / 'laps').mkdir()
             metadata = {**payload, 'laps': []}
-            for lap in payload['laps']:
+            for index, lap in enumerate(payload['laps']):
                 lap = {**lap, 'session_id': payload['session_id'], 'id': payload['session_id'] + ':' + str(lap['lap'])}
                 write_json(output / 'laps' / (str(lap['lap']) + '.json'), lap)
-                metadata['laps'].append({key: value for key, value in lap.items() if key not in ARRAYS or not isinstance(value, list)})
+                metadata['laps'].append({key: value for key, value in lap.items() if key not in ARRAYS})
+                payload_progress(.6 + .39 * (index + 1) / len(payload['laps']))
             write_json(output / 'viewer-metadata.json', metadata)
+            tracker.report(1)
             result = {'output': str(output), 'summary': summary}
         else:
             from app_core.device_service import execute
@@ -50,3 +72,5 @@ def main():
     except Exception as exc:
         write_json(stage / 'result.json', {'error': type(exc).__name__ + ': ' + str(exc)})
         return 1
+    finally:
+        stop_flusher.set()

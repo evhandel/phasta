@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import contextlib
+import errno
 import io
 import ipaddress
 import json
@@ -81,6 +82,17 @@ class ClientTests(unittest.TestCase):
         self.assertEqual([struct.unpack("<I", msg[12:16])[0] for msg in sock.sent[1:]],
                          [0, 65472, 130944, 196416, 261888, 327360])
         self.assertFalse(sock.wire)
+
+    def test_transfer_reports_verified_bytes_of_current_file(self):
+        data = bytes(range(256)) * 600  # 153 600 байт: три блока.
+        request = m.command(2, 4, "1:/mem/a_1.xrz")
+        sock = self.feed(transfer_wire(request, data), fragment=4096)
+        seen = []
+        self.client.transfer(request, io.BytesIO(), expected_size=len(data),
+                             on_bytes=lambda received, total: seen.append((received, total)))
+        self.assertEqual(seen, [(0, 153600), (65472, 153600), (130944, 153600), (153600, 153600)])
+        # Колбэк не добавляет команд: только запрос и подтверждения смещений.
+        self.assertEqual(len(sock.sent), 1 + 3)
 
     def test_trailer_split_across_reads(self):
         self.feed(m.frame(b"STCP", b"one") + m.frame(b"STCP", b"two"), fragment=1)
@@ -259,6 +271,75 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIn("--host 10.0.0.1 download", output.getvalue())
             saved = json.loads(next(Path(tmp).glob("*/discovery.json")).read_text())
             self.assertEqual(saved[0]["status"], "aim_hello")
+
+
+    def test_probe_reports_connect_errno_for_local_network_check(self):
+        errors = []
+        denied = OSError(errno.EHOSTUNREACH, "No route to host")
+        with patch.object(m.socket, "create_connection", side_effect=denied):
+            self.assertIsNone(m.probe_candidate("10.0.0.1", "10.0.0.2", 0.7, errors))
+        with patch.object(m.socket, "create_connection", side_effect=TimeoutError("timed out")):
+            self.assertIsNone(m.probe_candidate("10.0.0.3", "10.0.0.2", 0.7, errors))
+        self.assertEqual(errors, [errno.EHOSTUNREACH, None])
+
+
+class LocalNetworkDiscoveryTests(unittest.TestCase):
+    """Фейковые сокеты: «Локальная сеть» запрещена ≠ прибор не найден. Без сети и прибора."""
+    wifi = ("en0", "10.0.0.2", ipaddress.IPv4Network("10.0.0.0/24"), ["10.0.0.1"])
+
+    def discover(self, side_effect, full=False):
+        from app_core import device_service
+        calls = []
+
+        def connect(address, timeout, **options):
+            calls.append(address[0])
+            return side_effect(address[0])
+        with patch.object(device_service, "wifi_network", return_value=self.wifi), \
+                patch.object(m.socket, "create_connection", side_effect=connect):
+            return device_service.execute({"kind": "discovery", "full": full}), calls
+
+    def test_policy_denial_on_every_address_is_reported_separately_and_stops_early(self):
+        def denied(host):
+            raise OSError(errno.EHOSTUNREACH, "No route to host")
+        result, calls = self.discover(denied)
+        self.assertEqual(result["devices"], [])
+        self.assertIs(result["local_network_denied"], True)
+        # Перебор /24 не доводится до конца: после первой пачки ясно, что всё отклонено.
+        self.assertLess(len(calls), 100)
+
+    def test_eperm_is_also_policy_denial(self):
+        def denied(host):
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        result, _ = self.discover(denied)
+        self.assertIs(result.get("local_network_denied"), True)
+
+    def test_timeouts_and_refusals_mean_not_found(self):
+        def absent(host):
+            if host.endswith(".1"):
+                raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+            raise TimeoutError("timed out")
+        result, calls = self.discover(absent)
+        self.assertEqual(result["devices"], [])
+        self.assertNotIn("local_network_denied", result)
+        self.assertEqual(len(calls), 253)  # Обычный «не найдено»: вся /24 без себя.
+
+    def test_mixed_errors_are_not_reported_as_denied(self):
+        def mixed(host):
+            if host == "10.0.0.1":
+                raise TimeoutError("timed out")
+            raise OSError(errno.EHOSTUNREACH, "No route to host")
+        result, _ = self.discover(mixed)
+        self.assertNotIn("local_network_denied", result)
+
+    def test_found_device_wins_over_denied_attempts(self):
+        def gateway(host):
+            if host == "10.0.0.1":
+                return FakeSocket(m.frame(b"STCP", b"\0\0\0\0\x06\x09\0\0"))
+            raise OSError(errno.EHOSTUNREACH, "No route to host")
+        result, calls = self.discover(gateway)
+        self.assertEqual([item["host"] for item in result["devices"]], ["10.0.0.1"])
+        self.assertNotIn("local_network_denied", result)
+        self.assertEqual(calls, ["10.0.0.1"])
 
 
 class FileTests(unittest.TestCase):

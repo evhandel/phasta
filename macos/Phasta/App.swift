@@ -4,6 +4,7 @@ import WebKit
 import UniformTypeIdentifiers
 import Security
 import CoreWLAN
+import AuthenticationServices
 
 final class DropWebView: WKWebView {
     var filesDropped: (([URL]) -> Void)?
@@ -16,10 +17,14 @@ final class DropWebView: WKWebView {
     }
 }
 
-final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
+final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate, ASWebAuthenticationPresentationContextProviding {
     var window: NSWindow!
     var viewer: DropWebView!
+    var authenticationSession: ASWebAuthenticationSession?
+    var authenticationAttempt: String?
     var backend: Process?
+    var appPaths: AppPaths!
+    var migrationTask: Process?
     var input: FileHandle?
     var output: FileHandle?
     var log: FileHandle?
@@ -31,10 +36,18 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var stopping = false
     var smokeOutput: String?
     var smokeNavigation: WKNavigation?
+    /// Первая загрузка страницы библиотеки после старта сервиса: если она не удалась,
+    /// лоадер запуска заменяется ошибкой (см. startupNavigationFailed).
+    var startupNavigation: WKNavigation?
     var smokeStarted = Date()
-    var language = "ru"
+    var language = "en"
+    var licensesWindow: NSWindow?
+    var licensesViewer: WKWebView?
+    var smokeView: WKWebView { CommandLine.arguments.contains("--ui-smoke-licenses") ? (licensesViewer ?? viewer) : viewer }
     var wifiSetup: WiFiSetupController?
+    var localNetworkProbe: LocalNetworkProbe?
     private let wifiStatusQueue = DispatchQueue(label: "org.local.lapscope.wifi-status", qos: .utility)
+    private let keychainQueue = DispatchQueue(label: "io.github.evhandel.phasta.keychain", qos: .userInitiated)
 
     func l(_ ru: String, _ en: String) -> String { language == "en" ? en : ru }
     func setLanguage(_ value: String) {
@@ -60,7 +73,9 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         makeMenu()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.applicationNameForUserAgent = "Phasta/0.3.3"
+        // Версия и сборка — из Info.plist (их пишет build-macos.sh); стандартная панель
+        // «О Phasta» сама показывает CFBundleShortVersionString (CFBundleVersion).
+        configuration.applicationNameForUserAgent = "Phasta/" + appVersion.version
         configuration.userContentController.add(self, name: "native")
         viewer = DropWebView(frame: .zero, configuration: configuration)
         viewer.navigationDelegate = self
@@ -71,25 +86,37 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         if CommandLine.arguments.contains("--ui-smoke-output"),
            let i = CommandLine.arguments.firstIndex(of: "--ui-smoke-size"), CommandLine.arguments.count > i + 2,
            let width = Int(CommandLine.arguments[i + 1]), let height = Int(CommandLine.arguments[i + 2]),
-           (320...2560).contains(width), (540...1600).contains(height) {
+           (800...2560).contains(width), (600...1600).contains(height) {
             initialSize = NSSize(width: width, height: height)
         }
         window = NSWindow(contentRect: NSRect(origin: .zero, size: initialSize), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Phasta"
-        window.minSize = NSSize(width: 320, height: 540)
+        // Меньше 800×600 вёрстка библиотеки и просмотрщика теряет смысл.
+        window.contentMinSize = NSSize(width: 800, height: 600)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = viewer
         window.delegate = self
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        showStatus(l("Запускаем Phasta", "Starting Phasta"), l("Подготавливаем локальную библиотеку…", "Preparing your local session library…"))
+        showStatus(l("Запускаем Phasta", "Starting Phasta"), l("Подготавливаем локальную библиотеку…", "Preparing your local session library…"), busy: true)
         if let i = CommandLine.arguments.firstIndex(of: "--ui-smoke-output"), CommandLine.arguments.count > i + 1 { smokeOutput = CommandLine.arguments[i + 1] }
-        startBackend()
+        if smokeOutput != nil, CommandLine.arguments.contains("--ui-smoke-licenses") {
+            if CommandLine.arguments.contains("--ui-smoke-english") { setLanguage("en") }
+            window.orderOut(nil)
+            showLicenses()
+            return
+        }
+        do {
+            appPaths = try AppPaths(bundleID: Bundle.main.bundleIdentifier!)
+            prepareLibrary()
+        } catch { ShellDiagnostics.shared.record("startup", error.localizedDescription); showStatus(l("Ошибка запуска", "Startup failed"), error.localizedDescription); finishSmoke(error: error.localizedDescription) }
     }
 
     func makeMenu() {
         let main = NSMenu(), appItem = NSMenuItem(), appMenu = NSMenu()
-        appMenu.addItem(withTitle: l("О Phasta", "About Phasta"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let about = appMenu.addItem(withTitle: l("О Phasta", "About Phasta"), action: #selector(showAbout), keyEquivalent: ""); about.target = self
+        let licenses = appMenu.addItem(withTitle: l("Лицензии и исходники…", "Licenses and Source Code…"), action: #selector(showLicenses), keyEquivalent: "")
+        licenses.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: l("Завершить Phasta", "Quit Phasta"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu; main.addItem(appItem)
@@ -101,17 +128,67 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         fileItem.submenu = file; main.addItem(fileItem)
         let editItem = NSMenuItem(), edit = NSMenu(title: l("Правка", "Edit"))
         for (title, action, key) in [(l("Вырезать", "Cut"), #selector(NSText.cut(_:)), "x"), (l("Копировать", "Copy"), #selector(NSText.copy(_:)), "c"), (l("Вставить", "Paste"), #selector(NSText.paste(_:)), "v"), (l("Выбрать всё", "Select All"), #selector(NSText.selectAll(_:)), "a")] { edit.addItem(withTitle: title, action: action, keyEquivalent: key) }
-        editItem.submenu = edit; main.addItem(editItem); NSApp.mainMenu = main
+        editItem.submenu = edit; main.addItem(editItem)
+        let helpItem = NSMenuItem(), help = NSMenu(title: l("Справка", "Help"))
+        let report = help.addItem(withTitle: l("Сообщить о проблеме…", "Report a Problem…"), action: #selector(reportProblem), keyEquivalent: ""); report.target = self
+        helpItem.submenu = help; main.addItem(helpItem)
+        NSApp.mainMenu = main; NSApp.helpMenu = help
     }
 
     var logURL: URL {
-        if let directory = ProcessInfo.processInfo.environment["LAPSCOPE_DATA_DIR"] {
-            return URL(fileURLWithPath: directory).appendingPathComponent("logs/controller.log")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/org.local.lapscope/controller.log")
+        appPaths?.controllerLog ?? FileManager.default.temporaryDirectory.appendingPathComponent("phasta-controller.log")
     }
     @objc func showLogs() { NSWorkspace.shared.activateFileViewerSelecting([logURL]) }
-    func showStatus(_ title: String, _ detail: String) {
+    /// Отказ от связи с AiM — тот же текст, что в README и настройках (web/app.html).
+    var independenceNotice: String {
+        l("Phasta — независимое приложение. Оно не связано с AiM Tech и не одобрено ею. AiM, MyChron и Race Studio — товарные знаки их правообладателей; названия указывают только на совместимость.",
+          "Phasta is an independent app, not affiliated with or endorsed by AiM Tech. AiM, MyChron and Race Studio are trademarks of their respective owners and are used only to describe compatibility.")
+    }
+
+    /// Стандартная панель «О Phasta»: версия и NSHumanReadableCopyright из Info.plist,
+    /// в credits — отказ от связи с AiM на языке интерфейса.
+    @objc func showAbout() {
+        let style = NSMutableParagraphStyle(); style.alignment = .center
+        let credits = NSAttributedString(string: independenceNotice, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func showLicenses() {
+        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("licenses"),
+              FileManager.default.fileExists(atPath: directory.appendingPathComponent("index-\(language).html").path) else {
+            let alert = NSAlert()
+            alert.messageText = l("Не удалось открыть лицензии", "Could not open licenses")
+            alert.informativeText = l("В пакете приложения отсутствуют тексты лицензий.", "License texts are missing from the application bundle.")
+            alert.beginSheetModal(for: window)
+            finishSmoke(error: "Bundled licenses missing")
+            return
+        }
+        if licensesWindow == nil {
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            let web = WKWebView(frame: .zero, configuration: configuration)
+            web.navigationDelegate = self
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 720),
+                                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.minSize = NSSize(width: 400, height: 400)
+            panel.appearance = NSAppearance(named: .darkAqua)
+            panel.contentView = web
+            panel.center()
+            licensesWindow = panel; licensesViewer = web
+        }
+        licensesWindow?.title = l("Лицензии и исходники — Phasta", "Licenses and Source Code — Phasta")
+        let navigation = licensesViewer?.loadFileURL(directory.appendingPathComponent("index-\(language).html"), allowingReadAccessTo: directory)
+        if smokeOutput != nil, CommandLine.arguments.contains("--ui-smoke-licenses") { smokeNavigation = navigation }
+        licensesWindow?.makeKeyAndOrderFront(nil)
+    }
+    /// Нативная страница состояния до загрузки веб-интерфейса. `busy` — идёт работа (запуск
+    /// сервиса, создание или перенос библиотеки): рядом с заголовком крутится лоадер того же
+    /// вида, что `.device-spinner` в web/app.css. Ошибки показываются без `busy`, поэтому
+    /// спиннер не остаётся висеть: любой следующий вызов заменяет страницу целиком.
+    func showStatus(_ title: String, _ detail: String, busy: Bool = false) {
         let logo = Bundle.main.url(forResource: "phasta-logo", withExtension: "png", subdirectory: "web")
             .flatMap { try? Data(contentsOf: $0) }
             .map { "<img src=\"data:image/png;base64,\($0.base64EncodedString())\" width=\"32\" height=\"32\" alt=\"\">" } ?? ""
@@ -126,13 +203,113 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
           main { margin-top: 32px; padding: 24px; background: #121113; border: 1px solid #2b292d; border-radius: 6px }
           h1 { margin: 0; font-size: clamp(24px, 3vw, 36px) }
           p { color: #b5b2bc }
+          .busy { display: flex; gap: 14px; align-items: center }
+          .spinner { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #2b292d; border-top-color: #71d083; box-sizing: border-box; animation: spin .9s linear infinite }
+          @keyframes spin { to { transform: rotate(360deg) } }
+          @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s } }
           @media(max-width:700px) { main { margin-top: 22px } }
         </style>
         <header>\(logo)Phasta</header>
-        <main><h1>\(escape(title))</h1><p>\(escape(detail))</p>
-        <p>\(escape(l("Журнал доступен в меню «Файл».", "The log is available from the File menu.")))</p></main></html>
+        <main>\(busy ? "<div class=\"busy\" role=\"status\" aria-live=\"polite\"><span class=\"spinner\" aria-hidden=\"true\"></span><h1>\(escape(title))</h1></div>" : "<h1>\(escape(title))</h1>")<p>\(escape(detail))</p>
+        <p>\(escape(l("Журнал доступен в меню «Файл». Чтобы сохранить отчёт для поддержки, выберите «Справка» → «Сообщить о проблеме…».", "The log is available from the File menu. To save a report for support, choose Help → Report a Problem….")))</p></main></html>
         """
         viewer.loadHTMLString(document, baseURL: nil)
+    }
+
+    func prepareLibrary() {
+        if smokeOutput != nil, let i = CommandLine.arguments.firstIndex(of: "--ui-smoke-library-source"),
+           CommandLine.arguments.count > i + 1 {
+            migrateLibrary(from: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            return
+        }
+        if FileManager.default.fileExists(atPath: appPaths.library.appendingPathComponent("library.sqlite").path)
+            || (smokeOutput != nil && !CommandLine.arguments.contains("--ui-smoke-library-panel")) {
+            startBackend()
+            return
+        }
+        showStatus(l("Ваша библиотека Phasta", "Your Phasta library"),
+                   l("Начните с новой библиотеки или скопируйте прежнюю.",
+                     "Start a new library or copy your library from an earlier version."))
+        // Первая кнопка NSAlert — основная (акцент, Return): новый пользователь начинает
+        // с пустой библиотеки; перенос — вторичная кнопка для тех, кто уже пользовался Phasta.
+        let alert = NSAlert()
+        alert.messageText = l("Настроить библиотеку", "Set Up Your Library")
+        alert.informativeText = l("Уже пользовались Phasta? Скопируйте прежнюю библиотеку с записями, настройками и секторами.",
+                                  "Used Phasta before? Copy your previous library with recordings, settings and sectors.")
+        alert.addButton(withTitle: l("Начать с новой", "Start New Library"))
+        alert.addButton(withTitle: l("Скопировать библиотеку…", "Copy Previous Library…"))
+        alert.addButton(withTitle: l("Выйти", "Quit"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self = self else { return }
+            if response == .alertFirstButtonReturn {
+                // Лоадер — сразу после нажатия: страница выбора остаётся под ним, пока сервис
+                // не сообщит порт и не загрузится библиотека (там свой «Загрузка библиотеки…»).
+                // Ошибки и таймаут 30 с в startBackend() заменяют его страницей ошибки.
+                self.showStatus(self.l("Создаём библиотеку…", "Creating Your Library…"),
+                                self.l("Запускаем локальный сервис и готовим пустую библиотеку. Первый запуск может занять немного больше времени.",
+                                       "Starting the local service and preparing an empty library. The first launch can take a little longer."),
+                                busy: true)
+                self.startBackend()
+            }
+            else if response == .alertSecondButtonReturn { self.choosePreviousLibrary() }
+            else { NSApp.terminate(nil) }
+        }
+    }
+
+    func choosePreviousLibrary() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
+        panel.title = l("Прежняя библиотека Phasta", "Previous Phasta Library")
+        panel.prompt = l("Перенести", "Copy Library")
+        panel.message = l("Выберите папку io.github.evhandel.phasta или org.local.lapscope с файлом library.sqlite. Обычно она находится в ~/Library/Application Support/. Для перехода к папке нажмите ⇧⌘G.",
+                          "Choose the io.github.evhandel.phasta or org.local.lapscope folder containing library.sqlite, usually in ~/Library/Application Support/. Press ⇧⌘G to enter a folder path.")
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self = self else { return }
+            if response == .OK, let source = panel.url { self.migrateLibrary(from: source) }
+            else { self.prepareLibrary() }
+        }
+    }
+
+    func migrateLibrary(from source: URL) {
+        let scoped = source.startAccessingSecurityScopedResource()
+        let task = Process(), result = Pipe()
+        task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/phasta-backend").resolvingSymlinksInPath()
+        task.arguments = ["--migrate-library", source.path, "--data-dir", appPaths.library.path]
+        task.environment = appPaths.backendEnvironment(ProcessInfo.processInfo.environment)
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = result
+        task.standardError = FileHandle.nullDevice
+        showStatus(l("Переносим библиотеку", "Copying Your Library"),
+                   l("Копируем записи и проверяем целостность. Большая библиотека может занять несколько минут. Прежняя папка сохранится.",
+                     "Copying recordings and checking integrity. A large library may take several minutes. The original folder will be preserved."),
+                   busy: true)
+        task.terminationHandler = { [weak self] ended in
+            let data = result.fileHandleForReading.readDataToEndOfFile()
+            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            DispatchQueue.main.async {
+                guard let self = self, !self.stopping else { return }
+                self.migrationTask = nil
+                if ended.terminationStatus == 0 { self.startBackend() }
+                else { self.migrationFailed(message ?? self.l("Не удалось прочитать библиотеку. Закройте прежнюю Phasta и проверьте доступ к выбранной папке.", "Could not read the library. Quit the previous Phasta and check access to the selected folder.")) }
+            }
+        }
+        do { migrationTask = task; try task.run() }
+        catch {
+            migrationTask = nil
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            migrationFailed(error.localizedDescription)
+        }
+    }
+
+    func migrationFailed(_ message: String) {
+        ShellDiagnostics.shared.record("library migration", message)
+        if smokeOutput != nil { finishSmoke(error: message); return }
+        let alert = NSAlert()
+        alert.messageText = l("Библиотека не перенесена", "Library Was Not Copied")
+        alert.informativeText = message
+        alert.addButton(withTitle: l("Вернуться", "Go Back"))
+        alert.beginSheetModal(for: window) { [weak self] _ in self?.prepareLibrary() }
     }
 
     func startBackend() {
@@ -146,10 +323,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             let task = Process(), stdinPipe = Pipe(), stdoutPipe = Pipe()
             task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/phasta-backend").resolvingSymlinksInPath()
             task.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            var environment = ProcessInfo.processInfo.environment
-            environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-            environment.removeValue(forKey: "PYTHONPATH"); environment.removeValue(forKey: "PYTHONHOME")
-            task.environment = environment
+            task.environment = appPaths.backendEnvironment(ProcessInfo.processInfo.environment)
             task.standardInput = stdinPipe; task.standardOutput = stdoutPipe; task.standardError = log
             input = stdinPipe.fileHandleForWriting; output = stdoutPipe.fileHandleForReading
             output?.readabilityHandler = { [weak self] handle in
@@ -160,23 +334,77 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     self.output?.readabilityHandler = nil
-                    if !self.stopping { self.showStatus(self.l("Обработка остановилась", "Local service stopped"), self.l("Локальный сервис завершился (код \(ended.terminationStatus)). Перезапустите приложение. Сохранённая библиотека останется доступной.", "The local service exited (code \(ended.terminationStatus)). Restart the app. Your saved sessions are safe.")); self.finishSmoke(error: "backend exit \(ended.terminationStatus)") }
+                    if !self.stopping { ShellDiagnostics.shared.record("backend", "Local service exited with code \(ended.terminationStatus)"); self.showStatus(self.l("Обработка остановилась", "Local service stopped"), self.l("Локальный сервис завершился (код \(ended.terminationStatus)). Перезапустите приложение. Сохранённая библиотека останется доступной.", "The local service exited (code \(ended.terminationStatus)). Restart the app. Your saved sessions are safe.")); self.finishSmoke(error: "backend exit \(ended.terminationStatus)") }
                 }
             }
             backend = task; try task.run()
-            send(["token": token, "protocol": 1, "parent_pid": ProcessInfo.processInfo.processIdentifier])
+            send(["token": token, "protocol": 1, "parent_pid": ProcessInfo.processInfo.processIdentifier, "keychain": 1])
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
                 guard let self = self, self.origin == nil, !self.stopping else { return }
+                ShellDiagnostics.shared.record("backend", "Local service did not report its port within 30 seconds")
                 self.showStatus(self.l("Не удалось запустить сервис", "Could not start the local service"), self.l("Сервис не ответил за 30 секунд. Подробности находятся в журнале; перезапустите приложение.", "The local service did not respond within 30 seconds. Check the log and restart the app."))
                 self.finishSmoke(error: "startup timeout")
                 self.stopBackend()
             }
-        } catch { showStatus(l("Ошибка запуска", "Startup failed"), error.localizedDescription); finishSmoke(error: error.localizedDescription) }
+        } catch { ShellDiagnostics.shared.record("startup", error.localizedDescription); showStatus(l("Ошибка запуска", "Startup failed"), error.localizedDescription); finishSmoke(error: error.localizedDescription) }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
+
+    func authenticate(_ event: [String: Any]) {
+        guard let attempt = event["attempt"] as? String else { return }
+        guard let value = event["url"] as? String else {
+            if authenticationAttempt == attempt {
+                authenticationSession?.cancel(); authenticationSession = nil; authenticationAttempt = nil
+            }
+            return
+        }
+        guard let url = URL(string: value), url.scheme == "https", url.host != nil, url.path == "/authorize" else { return }
+        authenticationSession?.cancel()
+        authenticationAttempt = attempt
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "io.github.evhandel.phasta") { [weak self] callback, _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.authenticationAttempt == attempt else { return }
+                self.send(["command": "auth_callback", "attempt": attempt, "url": callback?.absoluteString ?? ""])
+                self.authenticationSession = nil; self.authenticationAttempt = nil
+            }
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = true
+        authenticationSession = session
+        if !session.start() {
+            ShellDiagnostics.shared.record("sign-in", "ASWebAuthenticationSession did not start")
+            send(["command": "auth_callback", "attempt": attempt, "url": ""])
+            authenticationSession = nil; authenticationAttempt = nil
+        }
+    }
+
+    func keychain(_ event: [String: Any]) {
+        guard let request = event["request"] as? String, request.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return }
+        guard let name = event["operation"] as? String, let operation = KeychainStore.Operation(rawValue: name),
+              let account = event["account"] as? String, (1...512).contains(account.count) else {
+            send(["command": "keychain_result", "request": request, "status": Int(errSecParam)]); return
+        }
+        let value = event["value"] as? String
+        guard operation != .write || (value.map { (1...16384).contains($0.utf8.count) } ?? false) else {
+            send(["command": "keychain_result", "request": request, "status": Int(errSecParam)]); return
+        }
+        // Security может показать системный запрос (login keychain без entitlement) — не блокировать main.
+        keychainQueue.async { [weak self] in
+            let result = KeychainStore.perform(operation, account: account, value: value)
+            // Только операция и код Security: без имени учётной записи и значения.
+            if result.status != errSecSuccess && result.status != errSecItemNotFound {
+                ShellDiagnostics.shared.record("keychain", "\(operation.rawValue) failed with status \(result.status)")
+            }
+            var reply: [String: Any] = ["command": "keychain_result", "request": request, "status": Int(result.status)]
+            if let value = result.value { reply["value"] = value }
+            DispatchQueue.main.async { self?.send(reply) }
+        }
     }
 
     func send(_ object: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-        do { try input?.write(contentsOf: data + Data([10])) } catch { if !stopping { showStatus(l("Сервис недоступен", "Local service unavailable"), error.localizedDescription) } }
+        do { try input?.write(contentsOf: data + Data([10])) } catch { if !stopping { ShellDiagnostics.shared.record("backend pipe", error.localizedDescription); showStatus(l("Сервис недоступен", "Local service unavailable"), error.localizedDescription) } }
     }
     func receive(_ data: Data) {
         guard !data.isEmpty else { return }
@@ -184,8 +412,10 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         if buffer.count > 1024 * 1024 { buffer.removeAll(); return }
         while let newline = buffer.firstIndex(of: 10) {
             let line = buffer.prefix(upTo: newline); buffer.removeSubrange(...newline)
-            guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any], origin == nil,
-                  event["protocol"] as? Int == 1, let port = event["port"] as? Int, (1...65535).contains(port),
+            guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any], event["protocol"] as? Int == 1 else { continue }
+            if event["event"] as? String == "authentication" { authenticate(event); continue }
+            if event["event"] as? String == "keychain" { keychain(event); continue }
+            guard origin == nil, let port = event["port"] as? Int, (1...65535).contains(port),
                   let url = URL(string: "http://127.0.0.1:\(port)") else { continue }
             origin = url
             let cookie = HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "lapscope_session", .value: token, .originURL: url, HTTPCookiePropertyKey("HttpOnly"): "TRUE", HTTPCookiePropertyKey("SameSite"): "Strict"])!
@@ -198,7 +428,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                        requested.host == url.host, requested.port == url.port { initial = requested }
                     self.loadLanguage(from: url) { [weak self] in
                         guard let self = self, !self.stopping else { return }
-                        self.smokeNavigation = self.viewer.load(URLRequest(url: initial))
+                        let navigation = self.viewer.load(URLRequest(url: initial))
+                        self.startupNavigation = navigation; self.smokeNavigation = navigation
                         if !self.pendingFiles.isEmpty { let files = self.pendingFiles; self.pendingFiles.removeAll(); self.importFiles(files) }
                     }
                 }
@@ -262,14 +493,48 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         case "import": chooseFiles()
         case "wifiSetup": showWiFiSetup()
         case "wifiStatus": if let requestID = body["requestID"] as? String { reportWiFiStatus(requestID) }
+        case "localNetworkProbe": if let requestID = body["requestID"] as? String, (1...64).contains(requestID.count) { probeLocalNetwork(requestID) }
+        case "localNetworkProbeCancel": localNetworkProbe?.cancel(); localNetworkProbe = nil
+        case "openLocalNetworkSettings": openLocalNetworkSettings()
         case "export": if let ids = body["session_ids"] as? [String], !ids.isEmpty { exportSessions(ids) }
+        case "diagnosticsContext": if let requestID = body["requestID"] as? String, (1...64).contains(requestID.count) { reportDiagnosticsContext(requestID) }
+        case "saveDiagnostics":
+            if let id = body["report_id"] as? String, id.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil { saveDiagnostics(id, body["filename"] as? String ?? "") }
         case "saveOriginal": if let id = body["session_id"] as? String, id.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil { saveOriginal(id) }
         default: break
         }
     }
     func showWiFiSetup() {
         if wifiSetup == nil { wifiSetup = WiFiSetupController(language: language) }
+        wifiSetup?.onConnected = { [weak self] in self?.notifyWiFiConnected() }
         wifiSetup?.present(on: window, language: language)
+    }
+    /// Окно Wi-Fi закрылось после успешного подключения: страница ждёт IP-адрес и запускает
+    /// тот же поиск прибора, что и «Найти прибор» (с пробой «Локальной сети»). Ни имя сети,
+    /// ни пароль в событие не передаются.
+    func notifyWiFiConnected() {
+        guard !stopping, viewer.url?.host == "127.0.0.1", viewer.url?.port == origin?.port else { return }
+        viewer.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('lapscope-wifi-connected'))",
+            arguments: [:], in: nil, in: .page, completionHandler: nil)
+    }
+    /// Проба «Локальной сети» перед поиском прибора: состояние уходит странице событием
+    /// `lapscope-local-network` при каждом изменении, пока не granted/unavailable/timeout.
+    /// Новая проба заменяет прежнюю. Прибору ничего не отправляется (см. LocalNetworkProbe.swift).
+    func probeLocalNetwork(_ requestID: String) {
+        localNetworkProbe?.cancel()
+        let probe = LocalNetworkProbe { [weak self] state in
+            guard let self = self, !self.stopping,
+                  self.viewer.url?.host == "127.0.0.1", self.viewer.url?.port == self.origin?.port else { return }
+            self.viewer.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('lapscope-local-network', {detail: status}))",
+                arguments: ["status": ["requestID": requestID, "state": state.rawValue]], in: nil, in: .page, completionHandler: nil)
+        }
+        localNetworkProbe = probe
+        wifiStatusQueue.async { probe.start(interface: CWWiFiClient.shared().interface()?.interfaceName) }
+    }
+    /// Панель «Конфиденциальность и безопасность → Локальная сеть». Если якорь панели
+    /// не распознан, System Settings открывает раздел «Конфиденциальность и безопасность».
+    func openLocalNetworkSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") { NSWorkspace.shared.open(url) }
     }
     func reportWiFiStatus(_ requestID: String) {
         // Read the current association only: no scan, Location prompt or network changes.
@@ -297,6 +562,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 guard let data = data, (response as? HTTPURLResponse)?.statusCode == 200,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let session = json["session"] as? [String: Any], let name = session["source_name"] as? String else {
+                    ShellDiagnostics.shared.record("save original", error?.localizedDescription ?? "session details unavailable")
                     let alert = NSAlert(); alert.messageText = self.l("Не удалось открыть исходный файл", "Could not open the original recording"); alert.informativeText = error?.localizedDescription ?? ""; alert.beginSheetModal(for: self.window); return
                 }
                 let panel = NSSavePanel(); panel.title = self.l("Сохранить исходный файл", "Save Original Recording")
@@ -309,14 +575,13 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                         do {
                             if let error = error { throw error }
                             guard let temporary = temporary, (response as? HTTPURLResponse)?.statusCode == 200 else { throw NSError(domain: "Phasta", code: 3, userInfo: [NSLocalizedDescriptionKey: self.l("Исходный файл недоступен.", "The original recording is unavailable.")]) }
-                            let staged = destination.deletingLastPathComponent().appendingPathComponent(".phasta-\(UUID().uuidString)")
-                            defer { try? FileManager.default.removeItem(at: staged) }
-                            try FileManager.default.copyItem(at: temporary, to: staged)
-                            if FileManager.default.fileExists(atPath: destination.path) {
-                                _ = try FileManager.default.replaceItemAt(destination, withItemAt: staged)
-                            } else { try FileManager.default.moveItem(at: staged, to: destination) }
+                            // NSSavePanel grants access to the chosen destination, not
+                            // arbitrary siblings. Let Foundation stage the atomic write
+                            // using that grant, as with the HTML export below.
+                            let original = try Data(contentsOf: temporary, options: .mappedIfSafe)
+                            try original.write(to: destination, options: .atomic)
                             DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
-                        } catch { DispatchQueue.main.async { NSAlert(error: error).beginSheetModal(for: self.window) } }
+                        } catch { DispatchQueue.main.async { ShellDiagnostics.shared.record("save original", error.localizedDescription); NSAlert(error: error).beginSheetModal(for: self.window) } }
                     }.resume()
                 }
             }
@@ -339,7 +604,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                     try data.write(to: destination, options: .atomic)
                     DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
                 } catch {
-                    DispatchQueue.main.async { let alert = NSAlert(error: error); alert.beginSheetModal(for: self.window) }
+                    DispatchQueue.main.async { ShellDiagnostics.shared.record("export", error.localizedDescription); let alert = NSAlert(error: error); alert.beginSheetModal(for: self.window) }
                 }
             }.resume()
         }
@@ -347,8 +612,14 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
+        if webView === licensesViewer {
+            let directory = Bundle.main.resourceURL!.appendingPathComponent("licenses").resolvingSymlinksInPath().path + "/"
+            if url.isFileURL && url.resolvingSymlinksInPath().path.hasPrefix(directory) { decisionHandler(.allow); return }
+            if navigationAction.navigationType == .linkActivated && url.scheme == "https" { NSWorkspace.shared.open(url) }
+            decisionHandler(.cancel); return
+        }
         if url.scheme == "about" || (url.scheme == origin?.scheme && url.host == origin?.host && url.port == origin?.port) { decisionHandler(.allow); return }
-        if navigationAction.navigationType == .linkActivated && ["https", "http"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+        if navigationAction.navigationType == .linkActivated && ["https", "http", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
         decisionHandler(.cancel)
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -379,7 +650,10 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         return .terminateLater
     }
     func stopBackend() {
+        authenticationSession?.cancel(); authenticationSession = nil; authenticationAttempt = nil
+        if let task = migrationTask, task.isRunning { task.terminate() }
         guard !stopping else { return }; stopping = true
+        localNetworkProbe?.cancel(); localNetworkProbe = nil
         send(["command": "shutdown"]); try? input?.close(); output?.readabilityHandler = nil
         if let task = backend {
             let deadline = Date().addingTimeInterval(4)
@@ -390,8 +664,23 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     }
     func applicationWillTerminate(_ notification: Notification) { stopBackend() }
 
+    /// Страница библиотеки не открылась после запуска сервиса — показать ошибку вместо
+    /// вечного лоадера. Вызывается из обработчиков ошибок навигации (Diagnostics.swift, они же
+    /// пишут ошибку в буфер). Отмена (-999) — навигацию заменила другая, например «Библиотека» из меню.
+    func startupNavigationFailed(_ navigation: WKNavigation!, _ error: Error) {
+        guard navigation === startupNavigation, !stopping else { return }
+        startupNavigation = nil
+        let failure = error as NSError
+        if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
+        showStatus(l("Не удалось открыть библиотеку", "Could not open the library"),
+                   l("Локальный сервис запущен, но страница библиотеки не загрузилась. Выберите «Файл» → «Библиотека» или перезапустите приложение.",
+                     "The local service started, but the library page did not load. Choose File → Session Library or restart the app."))
+        finishSmoke(error: "library page load failed")
+    }
+
     // Invoked only by the explicit acceptance flag; runs inside the real WKWebView.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if navigation === startupNavigation { startupNavigation = nil }
         guard smokeOutput != nil, let expected = smokeNavigation, expected === navigation else { return }
         smokeNavigation = nil
         runSmoke()
@@ -400,7 +689,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         guard smokeOutput != nil else { return }
         if let i = CommandLine.arguments.firstIndex(of: "--ui-smoke-script"), CommandLine.arguments.count > i + 1,
            let script = try? String(contentsOfFile: CommandLine.arguments[i + 1], encoding: .utf8) {
-            viewer.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { [weak self] result in
+            smokeView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { [weak self] result in
                 guard let self = self, let path = self.smokeOutput else { return }
                 switch result {
                 case .failure(let error): self.finishSmoke(error: String(describing: (error as NSError).userInfo))
@@ -414,21 +703,25 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         captureSmoke()
     }
     func captureSmoke() {
-        viewer.evaluateJavaScript("JSON.stringify({title:document.title,text:document.body.innerText,canvases:document.querySelectorAll('canvas').length,ready:document.readyState})") { [weak self] result, error in
+        smokeView.evaluateJavaScript("JSON.stringify({title:document.title,text:document.body.innerText,canvases:document.querySelectorAll('canvas').length,ready:document.readyState})") { [weak self] result, error in
             guard let self = self else { return }
             if let error = error { self.finishSmoke(error: error.localizedDescription); return }
             if let result = result as? String {
                 try? result.write(toFile: self.smokeOutput! + ".page.json", atomically: true, encoding: .utf8)
             }
-            self.viewer.takeSnapshot(with: nil) { image, error in
+            self.smokeView.takeSnapshot(with: nil) { image, error in
                 if let image = image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: self.smokeOutput! + ".png")) }
                 self.finishSmoke(error: error?.localizedDescription)
             }
         }
     }
+    var appVersion: (version: String, build: String) {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return (info["CFBundleShortVersionString"] as? String ?? "", info["CFBundleVersion"] as? String ?? "")
+    }
     func finishSmoke(error: String?) {
         guard let path = smokeOutput else { return }
-        let result: [String: Any] = ["ok": error == nil, "error": error ?? "", "seconds": Date().timeIntervalSince(smokeStarted), "url": viewer.url?.absoluteString ?? "", "language": language, "fileMenu": NSApp.mainMenu?.items.dropFirst().first?.submenu?.title ?? ""]
+        let result: [String: Any] = ["ok": error == nil, "error": error ?? "", "seconds": Date().timeIntervalSince(smokeStarted), "url": smokeView.url?.absoluteString ?? "", "language": language, "bundleID": Bundle.main.bundleIdentifier ?? "", "version": appVersion.version, "build": appVersion.build, "libraryRoot": appPaths?.library.path ?? "", "cacheRoot": appPaths?.cache.path ?? "", "fileMenu": NSApp.mainMenu?.items.dropFirst().first?.submenu?.title ?? "", "licensesMenu": NSApp.mainMenu?.items.first?.submenu?.items.contains(where: { $0.action == #selector(showLicenses) }) ?? false, "reportProblemMenu": NSApp.helpMenu?.items.contains(where: { $0.action == #selector(reportProblem) }) ?? false]
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted]) { try? data.write(to: URL(fileURLWithPath: path)) }
         smokeOutput = nil; stopBackend(); NSApp.terminate(nil)
     }
@@ -440,6 +733,17 @@ enum PhastaMain {
         if CommandLine.arguments.contains("--self-test") {
             guard FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/phasta-backend").path) else { fputs("Bundled backend missing\n", stderr); exit(1) }
             print("Phasta: AppKit/WebKit loaded; bundled backend found.")
+        } else if CommandLine.arguments.contains("--keychain-self-test") {
+            // Приёмка подписанной сборки: временная запись, значение не печатается.
+            let account = "self-test-\(UUID().uuidString)", value = UUID().uuidString
+            let write = KeychainStore.perform(.write, account: account, value: value).status
+            let read = KeychainStore.perform(.read, account: account, value: nil)
+            let delete = KeychainStore.perform(.delete, account: account, value: nil).status
+            let gone = KeychainStore.perform(.read, account: account, value: nil)
+            let ok = write == errSecSuccess && read.status == errSecSuccess && read.value == value
+                && delete == errSecSuccess && gone.status == errSecSuccess && gone.value == nil
+            print("Phasta keychain: dataProtection=\(KeychainStore.dataProtectionAvailable) write=\(write) read=\(read.status) delete=\(delete) ok=\(ok)")
+            exit(ok ? 0 : 1)
         } else {
             let app = NSApplication.shared, delegate = PhastaApp()
             app.delegate = delegate; app.setActivationPolicy(.regular); app.run()

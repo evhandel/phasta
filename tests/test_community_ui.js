@@ -30,3 +30,16 @@ test('match complete recorded labels, or a circuit and explicitly entered layout
   assert.deepEqual(matchCircuit(tracks,'Pomposa K1',''),{track:'pomposa',config:'pomposa-k1'});
   assert.deepEqual(matchCircuit([...tracks,{...tracks[0],id:'other'}],'Pomposa K1',''),{});
 });
+test('publish blocker leaves user-fixable steps actionable and orders them', () => {
+  const {publishBlocker} = require('../web/community.js');
+  const ready = {laps:3, auth:{configured:true, authenticated:true}, tracks:2, config:'c1', nick:'Pilot', count:1};
+  assert.equal(publishBlocker(ready), '');
+  assert.equal(publishBlocker({...ready, laps:0}), 'no_laps');
+  assert.equal(publishBlocker({...ready, auth:{}}), 'auth_loading');
+  assert.equal(publishBlocker({...ready, auth:{configured:false, authenticated:false}}), 'auth_unconfigured');
+  assert.equal(publishBlocker({...ready, auth:{configured:true, authenticated:false}, config:'', nick:''}), 'login');
+  assert.equal(publishBlocker({...ready, config:''}), 'circuit');
+  assert.equal(publishBlocker({...ready, config:'', tracks:0}), 'no_catalog');
+  assert.equal(publishBlocker({...ready, nick:''}), 'nick');
+  assert.equal(publishBlocker({...ready, count:0}), 'laps');
+});

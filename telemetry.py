@@ -3,7 +3,7 @@
 """Local libxrk adapter: validated laps/GPS exports and static previews.
 
 No binary telemetry parser here. Originals are never modified. RPM is detected
-from each recording's signal; temperatures are excluded.
+from each recording's signal, as are external temperature channels.
 """
 import argparse
 import contextlib
@@ -28,6 +28,7 @@ from libxrk import ChannelMetadata
 from mychron import inflate_file
 from comparison import write_comparison, build_payload, group_locations, location_payload, write_payload
 from rpm import extract_rpm
+from temperatures import extract_temperatures, load_temperatures, lap_temperature_ranges
 
 ROOT = Path(__file__).resolve().parent
 GPS_CHANNELS = {
@@ -52,7 +53,7 @@ def time_text(milliseconds):
     return f"{minutes}:{remainder / 1000:06.3f}"
 
 
-def read_log(source, output):
+def read_log(source, output, on_progress=None):
     """Validate compressed stream before giving it to libxrk's permissive reader."""
     captured = io.StringIO()
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured), warnings.catch_warnings(record=True) as caught:
@@ -63,7 +64,13 @@ def read_log(source, output):
             inflate_file(source, parse_path)
         elif source.suffix.lower() != ".xrk":
             raise ValueError("Поддерживаются .xrk, .xrz и .hrz")
-        log = aim_xrk(str(parse_path))
+        if on_progress:
+            on_progress(.05)
+        log = aim_xrk(str(parse_path), progress=(
+            lambda done, total: on_progress(.05 + .85 * done / total)
+        ) if on_progress else None)
+        if on_progress:
+            on_progress(1)
     diagnostics = captured.getvalue().splitlines() + [f"{w.category.__name__}: {w.message}" for w in caught]
     (output / "parser.log").write_text("\n".join(diagnostics) + "\n", encoding="utf-8")
     return log, diagnostics
@@ -265,16 +272,44 @@ def plot_session(summary, gps, laps, flags, output, lap_number=None, rpm=None):
     return chosen["lap"]
 
 
-def analyze(source, destination, lap_number=None, include_rpm=None, manifest=None):
+# Этапы analyze() и их доли общей шкалы 0..1 — по замерам на записях 1–8 МБ
+# (см. docs/LOCAL_APP.md, «Ход анализа»). Влияют только на прогресс, не на результаты.
+ANALYZE_STAGES = {
+    "read": (0, .22),       # SHA-256, распаковка XRZ/HRZ и разбор libxrk
+    "channels": (.22, .24),  # GPS, обороты, температуры, круги и проверка по списку прибора
+    "export": (.24, .46),    # laps.csv, gps.parquet/csv, rpm и температуры
+    "preview": (.46, .90),   # схема трассы preview.png (импорт matplotlib и отрисовка)
+    "laps": (.90, 1),        # данные кругов для просмотрщика (compare.html)
+}
+
+
+def analyze(source, destination, lap_number=None, include_rpm=None, manifest=None, on_progress=None, on_stage=None):
     # include_rpm is accepted for older callers; RPM detection is always automatic.
+    report = on_progress or (lambda value: None)
+
+    def stage(name, fraction=0.0):
+        """Начало этапа: имя — в on_stage, доля — в on_progress; возвращает ход внутри этапа."""
+        start, end = ANALYZE_STAGES[name]
+        within = lambda value: report(start + (end - start) * min(1, max(0, value)))
+        within(fraction)
+        if on_stage:
+            on_stage(name)  # после значения: смена этапа пишется сразу вместе с ним
+        return within
+
+    read = stage("read")
     source = source.resolve()
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     output = destination / f"{source.stem}-{digest[:10]}"
     output.mkdir(parents=True, exist_ok=True)
     manifest = load_manifest(source, digest) if manifest is None else manifest
     listing = manifest.get("listing", {})
-    log, diagnostics = read_log(source, output)
+    read(.05)
+    log, diagnostics = read_log(source, output, on_progress=(
+        lambda value: read(.05 + .95 * value)) if on_progress else None)
+    channels = stage("channels")
     rpm, rpm_info = extract_rpm(log)
+    temperatures, temperature_info = extract_temperatures(log)
+    channels(.5)
     if not rpm_info["available"]:
         rpm = None
     gps = extract_gps(log)
@@ -283,6 +318,10 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
     if np.count_nonzero(valid) < 2:
         raise ValueError("Недостаточно валидных GPS-отсчётов")
     laps, best, checks = laps_and_validation(log.laps, listing)
+    for lap in laps:
+        ranges = lap_temperature_ranges(temperatures, lap)
+        if ranges:
+            lap["temperature_ranges"] = ranges
     gps["lap"] = assign_laps(gps["time_ms"], laps)
     gps["quality_flags"] = flags
     gps["valid_for_analysis"] = valid
@@ -300,8 +339,9 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
                "median_interval_ms": median_dt, "max_interval_ms": int(positive_dt.max()),
                "gap_threshold_ms": gap_threshold, "large_gaps": int(np.count_nonzero(positive_dt > gap_threshold)),
                "rejected": rejected, "policy": FLAG_NAMES}
+    temperature_names = {temperature_info[key]["source_name"] for key in temperatures}
     inventory = [{"name": name, "units": ChannelMetadata.from_channel_table(table).units,
-                  "samples": table.num_rows, "exported": name in GPS_CHANNELS or (name == "RPM" and rpm is not None)}
+                  "samples": table.num_rows, "exported": name in GPS_CHANNELS or (name == "RPM" and rpm is not None) or name in temperature_names}
                  for name, table in log.channels.items()]
     summary = {"source": str(source), "source_name": source.name, "sha256": digest,
                "parser": {"name": "libxrk", "version": importlib.metadata.version("libxrk"), "backend": "cython"},
@@ -314,9 +354,8 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
                "validation": checks, "validation_passed": all(checks.values()) if checks else None,
                "max_gps_speed_kmh": float(np.max(gps["speed_kmh"][valid])),
                "quality": quality, "laps": laps, "channels": inventory,
-               "rpm": rpm_info,
-               "excluded_sensors": {**({"RPM": rpm_info["reason"]} if not rpm_info["available"] else {}),
-                                    "temperatures": "Температурные каналы не включены в анализ"},
+               "rpm": rpm_info, "temperatures": temperature_info,
+               "excluded_sensors": {"RPM": rpm_info["reason"]} if not rpm_info["available"] else {},
                "parser_diagnostics": diagnostics,
                "notes": ["Типы out/in определены эвристиками libxrk; не включены в поиск лучшего полного круга.",
                          "Номер круга = индекс libxrk + 1; на этих файлах сверяется с nbest из списка.",
@@ -325,17 +364,20 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
                          "Времена каналов и кругов — миллисекунды относительно начала записи, по libxrk."]}
     if listing.get("test_dur") and laps:
         summary["session_end_difference_ms"] = laps[-1]["end_ms"] - int(listing["test_dur"])
+    export = stage("export")
     with (output / "laps.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["lap", "parser_index", "type", "start_ms", "end_ms", "duration_ms", "time"])
+        writer = csv.DictWriter(f, extrasaction="ignore", fieldnames=["lap", "parser_index", "type", "start_ms", "end_ms", "duration_ms", "time"])
         writer.writeheader(); writer.writerows(laps)
     columns = ["time_ms", "lap", "latitude_deg", "longitude_deg", "speed_m_s", "speed_kmh",
                "fix_type", "satellites", "position_accuracy_m", "velocity_accuracy_m_s",
                "quality_flags", "valid_for_analysis"]
     columns = [name for name in columns if name in gps]
     pq.write_table(pa.table({name: gps[name] for name in columns}), output / "gps.parquet")
+    export(.2)
     with (output / "gps.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f); writer.writerow(columns)
         writer.writerows(zip(*(gps[name] for name in columns)))
+    export(.7)
     if rpm is not None:
         rpm["lap"] = assign_laps(rpm["time_ms"], laps)
         pq.write_table(pa.table(rpm), output / "rpm.parquet")
@@ -344,15 +386,25 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
     else:
         for name in ("rpm.csv", "rpm.parquet"):
             (output / name).unlink(missing_ok=True)
+    # Re-analysis of a CLI destination must not retain old sensor exports.
+    for path in output.glob("temperature_*.parquet"):
+        path.unlink()
+    for key, channel in temperatures.items():
+        channel["lap"] = assign_laps(channel["time_ms"], laps)
+        pq.write_table(pa.table(channel), output / (key + ".parquet"))
     write_json(output / "summary.json", summary)
+    stage("preview")
     summary["preview_lap"] = plot_session(summary, gps, laps, flags, output, lap_number, rpm)
+    comparison_progress = stage("laps")
     try:
-        summary["comparison"] = write_comparison(summary, gps, output, rpm)
+        summary["comparison"] = write_comparison(summary, gps, output, rpm, temperatures=temperatures,
+                                                on_progress=lambda value: comparison_progress(.9 * value))
     except Exception as exc:
         # Comparison is an additional view; preserve valid exports and preview.
         summary["comparison"] = {"error": f"{type(exc).__name__}: {exc}"}
         (output / "compare.html").unlink(missing_ok=True)
     write_json(output / "summary.json", summary)
+    report(1)
     return output, summary
 
 
@@ -365,7 +417,10 @@ def report(destination, results, errors):
         gps = {k: np.asarray(v) for k, v in pq.read_table(folder / "gps.parquet").to_pydict().items()}
         rpm = ({k: np.asarray(v) for k, v in pq.read_table(folder / "rpm.parquet").to_pydict().items()}
                if s.get("rpm", {}).get("available") and (folder / "rpm.parquet").exists() else None)
-        payload = build_payload(s, gps, rpm)
+        from app_core.common_start import build_source
+        temperatures = load_temperatures(folder, s)
+        payload = build_payload(s, gps, rpm, temperatures=temperatures)
+        payload["common_start_source"] = build_source(s, gps, rpm, temperatures)
         payloads.append(payload)
         folders[payload["session_id"]] = folder
     location_sizes = {}
@@ -405,10 +460,10 @@ def report(destination, results, errors):
                      f"<details><summary>Все круги</summary><table><tr><th>№</th><th>Тип libxrk</th><th>Время</th></tr>{lap_rows}</table></details></article>")
     error_html = "".join(f"<p>{esc(e['file'])}: {esc(e['error'])}</p>" for e in errors)
     document = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MyChron · Проверка телеметрии</title><style>
+<title>Phasta · Проверка телеметрии MyChron</title><style>
 body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;background:#f4f6f8;color:#152d3b;max-width:1200px;margin:auto;padding:36px}h1{font-size:36px;line-height:1.2}h2{font-size:24px}a{color:#116c79}article{background:white;padding:24px;margin:28px 0;border-radius:16px}img{width:100%;height:auto}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{text-align:left;padding:10px;border-bottom:1px solid #dde4e8}summary{cursor:pointer}header p{max-width:900px}.note{background:#e6eef2;padding:18px;border-radius:10px}</style>
-<header><p>RACE STUDIO MAC / ЛОКАЛЬНЫЙ ПРОТОТИП</p><h1>Круги, GPS, скорость и обороты</h1>
-<p>Локальные файлы MyChron, прочитанные libxrk 0.13.0. RPM определяется автоматически и показан для записей с пригодным сигналом. Температуры не включены.</p>
+<header><p>PHASTA / ЛОКАЛЬНЫЙ ОТЧЁТ</p><h1>Круги, GPS, скорость и обороты</h1>
+<p>Локальные файлы MyChron, прочитанные libxrk 0.13.0. RPM определяется автоматически и показан для записей с пригодным сигналом. Внешние температуры автоматически включаются в анализ кругов при наличии пригодного сигнала.</p>
 <p class="note">В таблице: все интервалы / полные круги. Out и in — классификация парсера; они не участвуют в выборе лучшего круга.
 Сверяем число интервалов, номер и время лучшего круга со списком прибора. Это не сверка с Race Studio.
 Аномальные GPS-записи остаются в экспорте с флагами и исключаются из графиков. Предупреждения о неизвестных единицах других каналов сохранены в журнале.</p></header>

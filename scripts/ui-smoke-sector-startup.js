@@ -20,13 +20,18 @@ if(mode==='dismiss'){
 $('sectorStartupSetup').click();
 await waitFor(()=>!$('tracksScreen').hidden&&$('trackDraftName')&&$('sectorMap')?.querySelector('svg'),'prefilled track editor');
 assert($('sectorStartupPrompt').hidden,'Prompt remains over editor');
+// Черновик открыт сразу, без формы настроек: трасса, опорная сессия и название подставлены.
+assert(!$('trackCreateDraft'),'Settings form shown before the draft');
 assert($('trackDraftName').value===(latest.track_display||latest.track),'Wrong prefilled track');
+assert($('trackSourceSession').value===latest.id,'Wrong prefilled reference session');
+assert($('trackDraftConfiguration').value.trim(),'Configuration name not prefilled');
 assert($('tracksReturn').hash==='#session='+latest.id,'Return points to a different session');
 const state=await (await fetch('/api/v1/sessions/'+latest.id+'/sectors')).json();
 assert(state.status==='unconfigured','Opening a draft saved a layout');
+// Отмена несохранённого черновика — обратно в сессию-источник, без нового черновика и setup=1.
 $('trackCancelDraft').click();
-await waitFor(()=>$('trackSourceSession'),'cancel draft');
-assert($('trackSourceSession').value===latest.id,'Wrong reference session after cancel');
+await waitFor(()=>!$('sessionScreen').hidden&&location.hash==='#session='+latest.id,'cancel draft');
+assert($('tracksScreen').hidden&&!$('unsavedDialog').open,'Cancel kept the draft open or asked about unsaved changes');
 location.hash='library';await wait(1800);
 assert($('sectorStartupPrompt').hidden,'Prompt repeated after returning from setup');
 return {ok:true,kind:'sector-startup-setup',session:latest.id,trackPrefilled:true,referencePrefilled:true,draftOnly:true,oncePerLaunch:true};

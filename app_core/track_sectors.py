@@ -48,6 +48,19 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def _local_id(value, label):
+    if not isinstance(value, str) or not re.fullmatch(r'[a-f0-9]{32}', value):
+        raise ValueError('Некорректный идентификатор ' + label)
+    return value
+
+
+MERGE_MISMATCH = {
+    'start_mismatch': 'старт/финиш опорных кругов не совпадает',
+    'geometry_mismatch': 'опорные траектории или длина круга различаются',
+    'reverse_direction': 'направление движения различается',
+}
+
+
 class TrackSectors:
     def sector_binding(self, session_id):
         """Cheap poll signature: no GPS reads or derived calculations."""
@@ -68,10 +81,28 @@ class TrackSectors:
             by_track = {track['id']: [] for track in tracks}
             for row in configurations:
                 configuration = self._track_configuration(row['id'])
+                configuration['preview'] = self._configuration_preview(configuration)
                 by_track[configuration['track_id']].append(configuration)
             for track in tracks:
                 track['configurations'] = by_track[track['id']]
             return {'tracks': tracks}
+
+    def following_sessions(self, configuration_id):
+        """Готовые сессии, которые следуют текущей версии конфигурации (закреплённые версии не входят)."""
+        with self.lock:
+            self._track_configuration(configuration_id)
+            return [row['session_id'] for row in self.db.execute(
+                """SELECT x.session_id FROM session_sector_settings x JOIN sessions s ON s.id=x.session_id
+                   WHERE x.configuration_id=? AND x.version_id IS NULL AND s.status='ready' ORDER BY x.session_id""",
+                (configuration_id,))]
+
+    def _configuration_preview(self, configuration):
+        """Мини-схема текущей версии разметки; без схемы, если версия не читается."""
+        from .sectors import layout_preview
+        try:
+            return layout_preview(self._sector_version(configuration['current_version_id'], configuration['id']))
+        except (ValueError, KeyError, TypeError):
+            return None
 
     def _track_configuration(self, configuration_id):
         row = self.db.execute('''SELECT c.*,t.name AS track_name,s.id AS sector_set_id,
@@ -142,8 +173,12 @@ class TrackSectors:
                 if not self.db.execute('SELECT 1 FROM local_tracks WHERE id=?', (track_id,)).fetchone():
                     raise KeyError('Трасса не найдена')
             else:
+                track_name = _name(body.get('track_name'))
+                existing = self._track_by_name(track_name)
+                if existing:
+                    raise ValueError(f'Трасса «{existing["name"]}» уже есть. Выберите её в списке трасс.')
                 track_id = uuid.uuid4().hex
-                self.db.execute('INSERT INTO local_tracks VALUES (?,?,NULL)', (track_id, _name(body.get('track_name'))))
+                self.db.execute('INSERT INTO local_tracks VALUES (?,?,NULL)', (track_id, track_name))
             configuration_id, sector_set_id = uuid.uuid4().hex, uuid.uuid4().hex
             self.db.execute('INSERT INTO track_configurations VALUES (?,?,?,?,NULL)',
                             (configuration_id, track_id, name, direction))
@@ -153,6 +188,63 @@ class TrackSectors:
                 self._update_sector_settings(body['session_id'], {'configuration_id': configuration_id})
             return self.track_configuration(configuration_id)
 
+    def install_package_sectors(self, session_id, package):
+        """Готовая разметка и посчитанные секторы из пакета сессии (демо, app_core/demo_session.py).
+
+        package: package_id, track_name, configuration_name, direction, layout
+        (reference/gates/sector_names), results, algorithm_version.
+        Сессия, у которой уже есть свои настройки секторов (привязка, отвязка или
+        исключения), не меняется. Трасса с тем же названием переиспользуется, её
+        конфигурации не трогаются: пакет добавляет свою, первая версия которой
+        помечена package_id, и при повторной установке привязывает к ней же.
+        Готовые времена идут в кэш одной транзакцией с привязкой — только если сессия
+        следует именно версии пакета и версия алгоритма совпадает; иначе (разметку
+        поменяли, сменился алгоритм) секторы считаются сразу, синхронно.
+        Возвращает False, если сессия уже была настроена.
+        """
+        from .sectors import ALGORITHM_VERSION, validate_layout
+        direction = package.get('direction', 'as_recorded')
+        if not re.fullmatch(r'[a-f0-9]{64}', str(package.get('package_id', ''))) or direction not in DIRECTIONS:
+            raise ValueError('Некорректная разметка пакета')
+        package_id = package['package_id']
+        layout = validate_layout({key: package['layout'].get(key) for key in ('reference', 'gates', 'sector_names')})
+        results = package.get('results')
+        if (not isinstance(results, list) or
+                any(not isinstance(item, dict) or not str(item.get('lap_id', '')).startswith(session_id + ':')
+                    for item in results)):
+            raise ValueError('Некорректные секторы пакета')
+        with self.lock, self.db:
+            row = self.row(session_id)
+            if self.db.execute('SELECT 1 FROM session_sector_settings WHERE session_id=?', (session_id,)).fetchone():
+                return False
+            found = self.db.execute('''SELECT s.configuration_id FROM sector_versions v
+                JOIN sector_sets s ON s.id=v.sector_set_id
+                WHERE json_extract(v.data,'$.package_id')=? ORDER BY v.created,v.id LIMIT 1''', (package_id,)).fetchone()
+            if found:
+                configuration_id = found['configuration_id']
+            else:
+                track = self._track_by_name(_name(package.get('track_name')))
+                track_id = track['id'] if track else uuid.uuid4().hex
+                if not track:
+                    self.db.execute('INSERT INTO local_tracks VALUES (?,?,NULL)', (track_id, _name(package['track_name'])))
+                configuration_id, sector_set_id = uuid.uuid4().hex, uuid.uuid4().hex
+                self.db.execute('INSERT INTO track_configurations VALUES (?,?,?,?,NULL)',
+                                (configuration_id, track_id, _name(package.get('configuration_name')), direction))
+                self.db.execute('INSERT INTO sector_sets VALUES (?,?,?,NULL)', (sector_set_id, configuration_id, 'local'))
+                self._insert_sector_version({'id': configuration_id, 'sector_set_id': sector_set_id},
+                                            {**layout, 'package_id': package_id})
+            self._update_sector_settings(session_id, {'configuration_id': configuration_id})
+            configuration = self._track_configuration(configuration_id)
+            version = self._sector_version(configuration['current_version_id'], configuration_id)
+            prepared = (version.get('package_id') == package_id and
+                        str(package.get('algorithm_version')) == str(ALGORITHM_VERSION))
+            if prepared:
+                key = (session_id, row['derived'] or '', version['id'], str(ALGORITHM_VERSION))
+                self.db.execute('INSERT OR REPLACE INTO sector_cache VALUES (?,?,?,?,?)', (*key, _json(results)))
+        if not prepared:
+            self.session_sectors(session_id, calculate=True)
+        return True
+
     def rename_track_configuration(self, configuration_id, body):
         _fields(body, ('name', 'track_name'))
         values = {key: _name(value) for key, value in body.items()}
@@ -161,8 +253,97 @@ class TrackSectors:
             if 'name' in values:
                 self.db.execute('UPDATE track_configurations SET name=? WHERE id=?', (values['name'], configuration_id))
             if 'track_name' in values:
+                existing = self._track_by_name(values['track_name'], exclude=configuration['track_id'])
+                if existing:
+                    raise ValueError(f'Трасса «{existing["name"]}» уже есть. Перенесите конфигурацию в неё '
+                                     'или объедините конфигурации.')
                 self.db.execute('UPDATE local_tracks SET name=? WHERE id=?', (values['track_name'], configuration['track_id']))
             return self.track_configuration(configuration_id)
+
+    def _track_by_name(self, name, exclude=None):
+        """Названия трасс уникальны без учёта регистра и лишних пробелов."""
+        key = name.casefold()
+        for row in self.db.execute('SELECT id,name FROM local_tracks ORDER BY id'):
+            if row['id'] != exclude and ' '.join(row['name'].split()).casefold() == key:
+                return dict(row)
+        return None
+
+    def _drop_empty_track(self, track_id):
+        if self.db.execute('SELECT 1 FROM track_configurations WHERE track_id=?', (track_id,)).fetchone():
+            return None
+        self.db.execute('DELETE FROM local_tracks WHERE id=?', (track_id,))
+        return track_id
+
+    def _drop_configuration(self, configuration):
+        """Удаляет конфигурацию, её версии и кэш; привязки сессий меняет вызывающий."""
+        self.db.execute('''DELETE FROM sector_cache WHERE version_id IN
+            (SELECT id FROM sector_versions WHERE sector_set_id=?)''', (configuration['sector_set_id'],))
+        self.db.execute('DELETE FROM sector_versions WHERE sector_set_id=?', (configuration['sector_set_id'],))
+        self.db.execute('DELETE FROM sector_sets WHERE id=?', (configuration['sector_set_id'],))
+        self.db.execute('DELETE FROM track_configurations WHERE id=?', (configuration['id'],))
+        return self._drop_empty_track(configuration['track_id'])
+
+    def delete_track_configuration(self, configuration_id, body):
+        """Привязанные сессии отвязываются только по явному unbind_sessions."""
+        _fields(body, ('unbind_sessions',))
+        unbind = body.get('unbind_sessions', False)
+        if not isinstance(unbind, bool):
+            raise ValueError('Некорректное подтверждение отвязки сессий')
+        with self.lock, self.db:
+            configuration = self._track_configuration(configuration_id)
+            bound = configuration['bound_session_count']
+            if bound and not unbind:
+                raise ValueError(f'Конфигурация используется в сессиях: {bound}. Подтвердите отвязку '
+                                 'или объедините её с другой конфигурацией.')
+            self.db.execute('''UPDATE session_sector_settings SET configuration_id=NULL, version_id=NULL
+                WHERE configuration_id=?''', (configuration_id,))
+            deleted_track = self._drop_configuration(configuration)
+            return {'deleted_configuration_id': configuration_id, 'deleted_track_id': deleted_track,
+                    'unbound_session_count': bound}
+
+    def move_track_configuration(self, configuration_id, body):
+        _fields(body, ('track_id',))
+        track_id = _local_id(body.get('track_id'), 'трассы')
+        with self.lock, self.db:
+            configuration = self._track_configuration(configuration_id)
+            target = self.db.execute('SELECT * FROM local_tracks WHERE id=?', (track_id,)).fetchone()
+            if target is None:
+                raise KeyError('Трасса не найдена')
+            if track_id != configuration['track_id']:
+                key = configuration['name'].casefold()
+                for row in self.db.execute('SELECT name FROM track_configurations WHERE track_id=?', (track_id,)):
+                    if row['name'].casefold() == key:
+                        raise ValueError(f'В трассе «{target["name"]}» уже есть конфигурация «{row["name"]}». '
+                                         'Объедините их или переименуйте конфигурацию.')
+                self.db.execute('UPDATE track_configurations SET track_id=? WHERE id=?', (track_id, configuration_id))
+                self._drop_empty_track(configuration['track_id'])
+            return self.track_configuration(configuration_id)
+
+    def merge_track_configuration(self, configuration_id, body):
+        """Переносит сессии в совместимую конфигурацию и удаляет исходную.
+
+        Совпадение названий не доказывает одну трассу: опорные траектории
+        текущих версий сравниваются по допускам расчёта секторов.
+        """
+        from .sectors import reference_mismatch
+        _fields(body, ('target_id',))
+        target_id = _local_id(body.get('target_id'), 'конфигурации')
+        if target_id == configuration_id:
+            raise ValueError('Выберите другую конфигурацию для объединения')
+        with self.lock, self.db:
+            source = self._track_configuration(configuration_id)
+            target = self._track_configuration(target_id)
+            mismatch = reference_mismatch(
+                self._sector_version(target['current_version_id'], target_id)['reference'],
+                self._sector_version(source['current_version_id'], configuration_id)['reference'])
+            if mismatch:
+                raise ValueError(f'Нельзя объединить: {MERGE_MISMATCH.get(mismatch, mismatch)}. '
+                                 'Это разные конфигурации трассы.')
+            self.db.execute('''UPDATE session_sector_settings SET configuration_id=?, version_id=NULL
+                WHERE configuration_id=?''', (target_id, configuration_id))
+            deleted_track = self._drop_configuration(source)
+            return {**self.track_configuration(target_id), 'merged_session_count': source['bound_session_count'],
+                    'deleted_track_id': deleted_track}
 
     def save_sector_version(self, configuration_id, body):
         from .sectors import validate_layout
@@ -233,6 +414,83 @@ class TrackSectors:
             intervals = [b - a for a, b in zip(times, times[1:]) if b > a]
             gap = max(200., median(intervals) * 3) if intervals else 200.
         return gps, laps, gap
+
+    # Сколько лучших кругов трассы перебирать в поиске совместимого с разметкой: дальше — медленно и бессмысленно.
+    BRAKING_CANDIDATES = 30
+    # Окно поиска точки на опорной линии вокруг ожидаемого места по пропорции длины круга (как в _compatible).
+    BRAKING_WINDOW_M = 60.
+
+    def braking_markers(self, body):
+        """Маркеры торможения лучшего круга трассы на опорной линии разметки — ориентиры для границ секторов.
+
+        Круг — самый быстрый полный круг среди готовых сессий трассы с тем же названием (регистр и
+        лишние пробелы не важны), чья траектория совместима с опорной линией (те же проверки, что в
+        расчёте секторов). События — те же, что маркеры торможения в просмотрщике
+        (app_core/driving_events.py). Ничего не сохраняет и на секторы не влияет."""
+        import numpy as np
+        from .driving_events import driving_events
+        from .sectors import SectorError, _compatible, _project, _reference
+        _fields(body, ('track_name', 'reference'))
+        reference, ref_points, ref_progress = _reference(body.get('reference'))
+        name = body.get('track_name')
+        key = ' '.join(str(name or '').split()).casefold()
+        if not isinstance(name, str) or not key:
+            return {'lap': None, 'markers': []}
+        candidates = []
+        for session in self.sessions():
+            title = session.get('track_display') or session.get('track') or ''
+            if session.get('status') != 'ready' or ' '.join(title.split()).casefold() != key:
+                continue
+            try:
+                laps = json.loads((self.derived(session['id']) / 'viewer-metadata.json').read_text())['laps']
+            except (OSError, ValueError, KeyError):
+                continue
+            candidates += [(lap['duration_ms'], session, lap) for lap in laps
+                           if lap.get('type') == 'full' and lap.get('eligible') and isinstance(lap.get('duration_ms'), int)]
+        candidates.sort(key=lambda item: (item[0], item[1]['id'], item[2]['lap']))
+        for _, session, lap in candidates[:self.BRAKING_CANDIDATES]:
+            try:
+                sample = self.sample(lap['id'])
+                lat = np.array([np.nan if v is None else v for v in sample['latitude_deg']], dtype=float)
+                lon = np.array([np.nan if v is None else v for v in sample['longitude_deg']], dtype=float)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            usable = np.isfinite(lat) & np.isfinite(lon)
+            if usable.sum() < 10:
+                continue
+            points = _project(lat[usable], lon[usable], reference['origin'])
+            try:
+                expected = _compatible(points, reference, ref_points, ref_progress)
+            except SectorError:
+                continue
+            row_of = np.cumsum(usable) - 1
+            markers = []
+            for event in driving_events(sample):
+                if event['kind'] != 'braking' or not usable[event['index']]:
+                    continue
+                row = row_of[event['index']]
+                markers.append({'position_m': round(self._nearest_on_reference(points[row], expected[row], ref_points, ref_progress), 1)})
+            return {'lap': {'session_id': session['id'], 'lap': lap['lap'], 'time': lap.get('time') or '',
+                            'duration_ms': lap['duration_ms'], 'date': session.get('date') or '',
+                            'start_time': session.get('start_time') or '', 'driver': session.get('driver_display') or ''},
+                    'markers': markers}
+        return {'lap': None, 'markers': []}
+
+    def _nearest_on_reference(self, point, expected, ref_points, ref_progress):
+        """Ближайшая точка опорной линии в окне вокруг ожидаемой позиции: без прыжка в соседнюю шпильку."""
+        import numpy as np
+        best, position = math.inf, float(expected)
+        lo, hi = expected - self.BRAKING_WINDOW_M, expected + self.BRAKING_WINDOW_M
+        for i in range(len(ref_points) - 1):
+            if ref_progress[i + 1] < lo or ref_progress[i] > hi:
+                continue
+            a, b = ref_points[i], ref_points[i + 1]
+            d = b - a
+            ratio = min(1., max(0., float(np.dot(point - a, d) / (np.dot(d, d) or 1.))))
+            distance = float(np.linalg.norm(point - (a + d * ratio)))
+            if distance < best:
+                best, position = distance, float(ref_progress[i] + ratio * (ref_progress[i + 1] - ref_progress[i]))
+        return position
 
     def sector_reference(self, session_id):
         from .sectors import build_reference, default_gates, validate_layout

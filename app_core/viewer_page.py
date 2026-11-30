@@ -17,10 +17,9 @@ def render_app_viewer():
     document = document.replace("img-src https:", "img-src 'self' https:")
     document = document.replace("@@MASTHEAD@@", (WEB / 'viewer-header.html').read_text(encoding='utf-8'))
     document = document.replace("<style>@@CSS@@</style>", '<link rel="stylesheet" href="/assets/comparison.css"><link rel="stylesheet" href="/assets/depot.css">')
-    document = document.replace('<script>@@I18N_JS@@</script><script>@@VIEWER_I18N_JS@@</script><script>@@TILES_JS@@</script><script>@@JS@@</script>', '<script src="/assets/i18n.js"></script><script src="/assets/i18n-shell.js"></script><script src="/assets/i18n-viewer.js"></script><script src="/assets/map-tiles.js"></script><script src="/assets/viewer-loader.js"></script>')
-    document = re.sub(r'<details id="standaloneSettings".*?</details>', '', document, flags=re.S)
+    document = document.replace('<script>@@I18N_JS@@</script><script>@@VIEWER_I18N_JS@@</script><script>@@TILES_JS@@</script><script>@@COMMON_START_JS@@</script><script>@@JS@@</script>', '<script src="/assets/diagnostics.js"></script><script src="/assets/i18n.js"></script><script src="/assets/i18n-shell.js"></script><script src="/assets/i18n-viewer.js"></script><script src="/assets/map-tiles.js"></script><script src="/assets/common-start.js"></script><script src="/assets/viewer-loader.js"></script>')
+    document = re.sub(r'<fieldset id="standaloneSettings".*?</fieldset>', '', document, flags=re.S)
     document = document.replace("@@TITLE@@", "Phasta").replace("@@PAYLOAD@@", "{}").replace("@@MAP_CONFIG@@", json.dumps(app_map_config()).replace("<", "\\u003c"))
-    document = document.replace('href="../index.html"', 'href="/"').replace("MYCHRON / АНАЛИЗ КРУГОВ", "Phasta / АНАЛИЗ КРУГОВ")
+    document = document.replace('href="../index.html"', 'href="/"')
     document = document.replace("в этом браузере", "в библиотеке приложения")
-    document = document.replace('<p id="session" class="muted"></p>', '<p id="session" class="muted">Загрузка выбранных заездов…</p>')
     return document

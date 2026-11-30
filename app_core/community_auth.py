@@ -1,6 +1,5 @@
 """Native OAuth public client. Only the refresh token survives process exit."""
 import base64
-import ctypes as ct
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -18,6 +17,8 @@ import truststore
 
 CALLBACK = "http://127.0.0.1:43821/callback"
 AUDIENCE = "https://api.phasta.local"
+NATIVE_CALLBACK = "io.github.evhandel.phasta://auth/callback"
+REVOKE_TIMEOUT = 5  # «Выйти» не должен надолго зависать без сети
 
 
 class CommunityError(Exception):
@@ -37,57 +38,62 @@ def open_request(request, timeout=30):
     return build_opener(HTTPSHandler(context=context), NoRedirect()).open(request, timeout=timeout)
 
 
-class Keychain:
-    def __init__(self, account):
-        self.account = account.encode()
-        self.service = b"org.local.lapscope.phasta.refresh"
-        self.security = ct.CDLL("/System/Library/Frameworks/Security.framework/Security")
-        self.cf = ct.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+def callback_page(valid, accept_language=""):
+    # Страница открывается в системном браузере, где язык приложения неизвестен:
+    # русский только при русском первом языке браузера, иначе английский по умолчанию.
+    russian = accept_language.strip().lower().startswith("ru")
+    if not valid:
+        return "Неверный ответ входа." if russian else "Invalid sign-in callback."
+    return ("Можно закрыть эту вкладку и вернуться в Phasta." if russian
+            else "You can close this tab and return to Phasta.")
 
-    def _access(self, operation, value=None):
-        lib = self.security
-        args = (None, len(self.service), self.service, len(self.account), self.account)
-        length, data, item = ct.c_uint32(), ct.c_void_p(), ct.c_void_p()
-        read = operation == "read"
-        status = lib.SecKeychainFindGenericPassword(*args, ct.byref(length) if read else None,
-                        ct.byref(data) if read else None, ct.byref(item))
-        try:
-            if status == -25300:  # errSecItemNotFound
-                if operation != "write":
-                    return None
-                status = lib.SecKeychainAddGenericPassword(*args, len(value), value, None)
-            elif status == 0:
-                if read:
-                    return ct.string_at(data, length.value).decode()
-                if operation == "write":
-                    status = lib.SecKeychainItemModifyAttributesAndData(item, None, len(value), value)
-                else:
-                    status = lib.SecKeychainItemDelete(item)
-            if status:
-                raise CommunityError(f"Ошибка доступа к связке ключей macOS ({status})")
-        finally:
-            if data.value:
-                lib.SecKeychainItemFreeContent(None, data)
-            if item.value:
-                self.cf.CFRelease(item)
+
+class MemoryStore:
+    """Без нативной оболочки (проверки, CLI) refresh token живёт только до выхода."""
+
+    def __init__(self):
+        self.value = None
 
     def read(self):
-        return self._access("read")
+        return self.value
 
     def write(self, token):
-        self._access("write", token.encode())
+        self.value = token
 
     def delete(self):
-        self._access("delete")
+        self.value = None
+
+
+class KeychainItem:
+    """Запись связки ключей; сами вызовы Security выполняет Swift-оболочка (KeychainStore.swift)."""
+
+    def __init__(self, bridge, account):
+        self.bridge, self.account = bridge, account
+
+    def read(self):
+        return self.bridge.keychain("read", self.account)
+
+    def write(self, token):
+        self.bridge.keychain("write", self.account, token)
+
+    def delete(self):
+        self.bridge.keychain("delete", self.account)
 
 
 class DriverAuth:
-    def __init__(self, issuer, client_id, store=None, browser=None):
+    def __init__(self, issuer, client_id, store=None, browser=None, *, apple_enabled=False, audience=AUDIENCE, native_browser=None,
+                 keychain=None):
+        self.native_browser = native_browser
+        self.native_reply = None
+        self.native_event = threading.Event()
+        self.apple_enabled = apple_enabled is True
+        self.audience = audience
         self.issuer, self.client_id = issuer.rstrip("/"), client_id
         self.configured = bool(issuer and client_id)
         self.store = store
         if self.configured and store is None:
-            self.store = Keychain(f"{self.issuer}|{client_id}|{AUDIENCE}")
+            account = f"{self.issuer}|{client_id}|{self.audience}"
+            self.store = KeychainItem(keychain, account) if keychain else MemoryStore()
         self.browser = browser or (lambda url: subprocess.run(
             ["/usr/bin/open", url], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         self.lock = threading.RLock()
@@ -95,10 +101,10 @@ class DriverAuth:
         self.attempt, self.error = None, ""
 
     @classmethod
-    def from_domain(cls, domain, client_id):
+    def from_domain(cls, domain, client_id, **kwargs):
         if domain and not re.fullmatch(r"[a-zA-Z0-9.-]+", domain):
             raise ValueError("Некорректный Auth0 Domain")
-        return cls("https://" + domain if domain else "", client_id)
+        return cls("https://" + domain if domain else "", client_id, **kwargs)
 
     def exchange(self, fields):
         try:
@@ -114,10 +120,16 @@ class DriverAuth:
             exc.close()
             if code == "invalid_grant" and fields["grant_type"] == "refresh_token":
                 self.store.delete()
-            raise CommunityError("Авторизация не удалась. Войдите через Google повторно.", 401) from None
+            if exc.code >= 500 or exc.code == 429:
+                raise CommunityError("Не удалось связаться с провайдером входа.") from None
+            self.access, self.expiry = None, 0
+            raise CommunityError("Авторизация не удалась. Войдите повторно.", 401) from None
         except (URLError, OSError, ValueError):
             raise CommunityError("Не удалось связаться с провайдером входа.") from None
-        if not result.get("access_token") or str(result.get("token_type", "")).lower() != "bearer":
+        if (not isinstance(result, dict) or not isinstance(result.get("access_token"), str) or
+                not 1 <= len(result["access_token"]) <= 16384 or str(result.get("token_type", "")).lower() != "bearer" or
+                type(result.get("expires_in", 60)) is not int or not 1 <= result.get("expires_in", 60) <= 86400 or
+                (result.get("refresh_token") is not None and not isinstance(result["refresh_token"], str))):
             raise CommunityError("Провайдер вернул некорректный ответ.", 401)
         if result.get("refresh_token"):
             self.store.write(result["refresh_token"])
@@ -127,6 +139,10 @@ class DriverAuth:
         self.expiry = time.monotonic() + int(result.get("expires_in", 60))
         return self.access
 
+    def invalidate_access(self):
+        with self.lock:
+            self.access, self.expiry = None, 0
+
     def token(self, required=True):
         with self.lock:
             if self.access and self.expiry > time.monotonic() + 10:
@@ -135,24 +151,29 @@ class DriverAuth:
             if refresh:
                 return self.exchange({"grant_type": "refresh_token", "refresh_token": refresh})
             if required:
-                raise CommunityError("Для публикации войдите через Google.", 401)
+                raise CommunityError("Для публикации войдите в аккаунт.", 401)
             return None
 
     def status(self):
         with self.lock:
+            providers = ['google'] + (['apple'] if self.apple_enabled else [])
             try:
                 active = bool(self.token(False))
             except CommunityError as exc:
-                return dict(configured=self.configured, authenticated=False, pending=False, error=str(exc))
-            return dict(configured=self.configured, authenticated=active,
+                return dict(providers=providers, configured=self.configured, authenticated=False, pending=False, error=str(exc))
+            return dict(providers=providers, configured=self.configured, authenticated=active,
                         pending=bool(self.attempt), error=self.error)
 
-    def login(self):
+    def login(self, provider="google"):
+        if provider not in (["google", "apple"] if self.apple_enabled else ["google"]):
+            raise CommunityError("Этот способ входа ещё не настроен.", 422)
         with self.lock:
             if not self.configured:
                 raise CommunityError("Вход через Google ожидает настройки Auth0.", 503)
             if self.attempt:
                 return {"pending": True}
+            if self.native_browser:
+                return self.login_native(provider)
             state = secrets.token_urlsafe(32)
             verifier = secrets.token_urlsafe(48)
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -174,7 +195,7 @@ class DriverAuth:
                     self.end_headers()
                     if valid:
                         self.server.reply = params.get("code", [""])[0]
-                    self.wfile.write(("Вернитесь в Phasta." if valid else "Invalid callback").encode())
+                    self.wfile.write(callback_page(valid, self.headers.get("Accept-Language", "")).encode())
 
                 def setup(self):
                     super().setup()
@@ -188,7 +209,8 @@ class DriverAuth:
             server.reply = None
             self.attempt, self.error = state, ""
             url = self.issuer + "/authorize?" + urlencode(dict(response_type="code", client_id=self.client_id,
-                redirect_uri=CALLBACK, audience=AUDIENCE, scope="openid offline_access", connection="google-oauth2",
+                redirect_uri=CALLBACK, audience=self.audience, scope="openid offline_access", connection="apple" if provider == "apple" else "google-oauth2",
+                prompt="login",
                 state=state, code_challenge=challenge, code_challenge_method="S256"))
 
             def run():
@@ -216,9 +238,86 @@ class DriverAuth:
             threading.Thread(target=run, daemon=True).start()
             return {"pending": True}
 
-    def logout(self):
+    def native_callback(self, callback, attempt):
         with self.lock:
-            if self.store:
-                self.store.delete()
-            self.attempt, self.access, self.error = None, None, ""
-            return {"authenticated": False}
+            if not self.attempt or attempt != self.attempt or not self.native_browser:
+                return
+            parts = urlsplit(callback)
+            params = parse_qs(parts.query)
+            valid = (parts.scheme == "io.github.evhandel.phasta" and parts.netloc == "auth" and
+                     parts.path == "/callback" and params.get("state") == [self.attempt])
+            if callback and not valid:
+                return
+            self.native_reply = params.get("code", [""])[0] if valid else ""
+            self.native_event.set()
+
+    def login_native(self, provider):
+        state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        self.attempt, self.error, self.native_reply = state, "", None
+        self.native_event.clear()
+        url = self.issuer + "/authorize?" + urlencode(dict(response_type="code", client_id=self.client_id,
+            redirect_uri=NATIVE_CALLBACK, audience=self.audience, scope="openid offline_access",
+            connection="apple" if provider == "apple" else "google-oauth2", prompt="login",
+            state=state, code_challenge=challenge, code_challenge_method="S256"))
+
+        def run():
+            try:
+                self.native_browser(url, state)
+                self.native_event.wait(180)
+                with self.lock:
+                    if self.attempt != state:
+                        return
+                    if not self.native_reply:
+                        raise CommunityError("Вход отменён или время ожидания истекло.", 401)
+                    self.exchange(dict(grant_type="authorization_code", code=self.native_reply,
+                                       redirect_uri=NATIVE_CALLBACK, code_verifier=verifier))
+            except Exception as exc:
+                with self.lock:
+                    if self.attempt == state:
+                        self.error = str(exc) if isinstance(exc, CommunityError) else "Не удалось открыть окно входа."
+            finally:
+                with self.lock:
+                    if self.attempt == state:
+                        self.attempt = None
+                self.native_browser(None, state)
+        threading.Thread(target=run, daemon=True).start()
+        return {"pending": True}
+
+    def revoke(self, refresh):
+        """Отзывает refresh token в Auth0 (POST /oauth/revoke, публичный клиент без секрета).
+
+        Лучшее усилие: сеть, 4xx/5xx и любые иные ошибки игнорируются — локальный выход
+        уже выполнен. Токен уходит только в тело запроса к issuer и нигде не журналируется.
+        """
+        try:
+            request = Request(self.issuer + "/oauth/revoke", headers={"Content-Type": "application/json"},
+                              data=json.dumps({"client_id": self.client_id, "token": refresh}).encode())
+            with open_request(request, REVOKE_TIMEOUT) as response:
+                response.read(4096)
+            return True
+        except HTTPError as exc:
+            exc.close()
+        except Exception:
+            pass
+        return False
+
+    def logout(self):
+        refresh = None
+        try:
+            with self.lock:
+                # Memory/active callbacks are revoked even if the Keychain operation fails.
+                self.attempt, self.access, self.error = None, None, ""
+                self.expiry = 0
+                self.native_event.set()
+                if self.store:
+                    try:
+                        refresh = self.store.read()
+                    except Exception:
+                        refresh = None  # Нет доступа к Keychain: отзывать нечего, локальный выход продолжается.
+                    self.store.delete()
+                return {"authenticated": False}
+        finally:
+            # Сеть — вне блокировки, чтобы статус и новый вход не ждали таймаута.
+            if isinstance(refresh, str) and refresh:
+                self.revoke(refresh)

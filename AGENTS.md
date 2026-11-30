@@ -13,7 +13,7 @@ LapScope / Race Studio Mac; внутренние имена `LAPSCOPE_*`, `LapSc
   хранит приоритеты и статусы; незакрытые пункты не являются поручением выполнить
   весь список и не описывают уже существующее поведение.
 - [docs/LOCAL_APP.md](docs/LOCAL_APP.md) — возможности и использование приложения;
-  [docs/LAP_SHARING.md](docs/LAP_SHARING.md) — обмен кругами, Auth0 и staging;
+  [docs/LAP_SHARING.md](docs/LAP_SHARING.md) — обмен кругами и Auth0;
   [docs/MACOS_RELEASE.md](docs/MACOS_RELEASE.md) — сборка и проверки пакета.
 - [docs/MAC_APP_STORE_CHECKLIST.md](docs/MAC_APP_STORE_CHECKLIST.md) — рабочий
   чек-лист первого выпуска в Mac App Store; отмечать только подтверждённые шаги.
@@ -29,20 +29,24 @@ LapScope / Race Studio Mac; внутренние имена `LAPSCOPE_*`, `LapSc
 
 | Задача | Основные файлы |
 | --- | --- |
-| Окно macOS, меню, диалоги файлов, запуск backend, Keychain | `macos/Phasta/App.swift` |
-| Список Wi-Fi, Location-разрешение и подключение через CoreWLAN | `macos/Phasta/WiFiSetup.swift`, `docs/WIFI_SETUP.md` |
+| Окно macOS, меню, диалоги файлов, запуск backend | `macos/Phasta/App.swift` |
+| Refresh token в Keychain (оболочка ↔ backend) | `macos/Phasta/KeychainStore.swift`, `app_backend/native.py` |
+| Список Wi-Fi, Location-разрешение и подключение через CoreWLAN; проба разрешения «Локальная сеть» перед поиском | `macos/Phasta/WiFiSetup.swift`, `macos/Phasta/LocalNetworkProbe.swift`, `docs/WIFI_SETUP.md` |
 | Локальный HTTP API и протокол запуска | `app_backend/api.py`, `app_backend/__main__.py` |
 | Библиотека SQLite, параметры сессии, пути | `app_core/library.py`, `app_core/session_info.py`, `app_core/paths.py` |
+| Bundle ID, нативные пути и перенос прежней библиотеки | `packaging/macos/identity.json`, `macos/Phasta/AppPaths.swift`, `app_core/library_migration.py` |
 | Локальные трассы, версии секторов, расчёт и theoretical best | `app_core/track_sectors.py`, `app_core/sectors.py`, `web/tracks.js` |
 | Импорт, анализ, фоновые задания и загрузка с прибора | `app_core/analysis_service.py`, `app_core/jobs.py`, `app_core/device_service.py`, `app_backend/worker.py` |
 | Библиотека, устройство, сессия, формы настроек | `web/app.html`, `web/app.js`, `web/app.css`, `app_core/viewer_settings.py` |
 | Карта, графики, курсор, пространственное сравнение и призраки | `web/comparison.js`, `web/comparison.html`, `web/comparison.css`, `web/depot.css`, `web/map-tiles.js` |
+| Общая виртуальная линия старта, исходные данные для пересчёта | `web/common-start.js`, `app_core/common_start.py` |
 | Просмотрщик внутри приложения и загрузка выбранных кругов | `app_core/viewer_page.py`, `web/viewer-loader.js`, `web/viewer-header.html` |
-| Разбор файлов, подготовка кругов, автономные отчёты, RPM | `telemetry.py`, `comparison.py`, `rpm.py` |
+| Разбор файлов, подготовка кругов, автономные отчёты, RPM | `telemetry.py`, `comparison.py`, `rpm.py`, `temperatures.py` |
 | Wi-Fi-протокол и CLI MyChron | `mychron.py`, `vendor/mychron_wifi/` |
 | Переводы RU/EN | `web/i18n.js`, `web/i18n-shell.js`, `web/i18n-viewer.js` |
 | Клиент сообщества и формат обмена | `web/community.js`, `web/community.css`, `app_backend/community.py`, `app_core/community_auth.py`, `app_core/lap_exchange.py` |
-| Облачный API, PostgreSQL, объектное хранилище | `cloud/`, `cloud/migrations/`, `cloud/tests/` |
+| Облачный сервер сообщества (API, PostgreSQL, S3, модерация, бэкапы, деплой) | закрытый соседний репозиторий `../phasta-cloud`, см. раздел ниже |
+| «Сообщить о проблеме»: сбор и очистка отчёта, буферы ошибок, контакт поддержки | `app_core/diagnostics.py`, `app_core/support.py`, `web/diagnostics.js`, `macos/Phasta/Diagnostics.swift` |
 | Сборка, подпись, DMG и проверки интерфейса | `scripts/`, `packaging/macos/` |
 
 Стек: AppKit/WKWebView → локальный Python API → SQLite и отдельные процессы
@@ -68,6 +72,9 @@ node --test tests/test_*.js
 ./scripts/build-macos.sh --arch arm64
 open dist/Phasta.app
 
+# Изолированный ad-hoc прототип App Sandbox для аудита (не магазинная поставка)
+./scripts/build-macos.sh --arch arm64 --sandbox-audit
+
 # DMG из последней сборки, если он нужен для задачи
 ./scripts/make-dmg.sh
 ```
@@ -77,19 +84,71 @@ open dist/Phasta.app
   создаёт отдельный `dist/release.*/Phasta.app`; единственный публичный путь
   `dist/Phasta.app` указывает на последнюю проверенную сборку. Отдельные каталоги
   нужны, чтобы пересборка не ломала уже запущенный backend. Не редактируй упакованные ресурсы вместо исходников.
+- Версия и последний загруженный в App Store Connect номер сборки — в
+  `packaging/macos/version.json`; `build-macos.sh` принимает `--version`/`--build-number`,
+  по умолчанию номер «последний + 1», а записывает его только магазинная сборка `.pkg`.
+  Тестовыми сборками номер в файле не менять. Privacy manifest —
+  `packaging/macos/PrivacyInfo.xcprivacy` ([аудит](docs/PRIVACY_MANIFEST.md)).
+- Лицензии собираются внутри `backend.spec` по фактическому графу PyInstaller.
+  `scripts/collect-macos-licenses.py` очищает staging и требует тексты уведомлений;
+  `scripts/verify-macos-licenses.py` проверяет все Mach-O и хэши уведомлений до/после
+  подписи. Не подменяй отсутствие лицензии одним полем metadata. Проверенный отчёт
+  `license-verification.json` лежит рядом с отдельной сборкой.
 - Для изменений интерфейса проверяй отображение в WKWebView. Сценарии
   `scripts/ui-smoke-*.js` запускаются оболочкой через `--ui-smoke-script`,
   `--ui-smoke-output` и при необходимости `--ui-smoke-path`; это не Node-тесты.
   Подробные команды приёмки пакета — в `docs/MACOS_RELEASE.md`.
-- Облачные интеграционные тесты отдельные: см. начало
-  `cloud/tests/test_service.py`. Им нужны дополнительные зависимости, временная
-  локальная PostgreSQL и S3-эмулятор; обычный набор `tests/` их не запускает.
+- `--sandbox-audit` создаёт `dist/sandbox-audit.*/Phasta.app` с временным ID
+  `org.local.lapscope.sandbox-audit`, не меняя `dist/Phasta.app`. Запускай
+  оболочку, а не helper напрямую; тестовую библиотеку, smoke-скрипт и результаты
+  помещай внутрь её контейнера. Это не provisioning/валидация Mac App Store.
+- Для автономного теста MyChron без интернета — `scripts/MyChron-Offline-Test.command`;
+  подготовка пакета, шаги пользователя и границы проверки описаны в
+  `docs/MYCHRON_OFFLINE_TEST.md`. Сценарий запускает нативную оболочку,
+  создаёт отдельную библиотеку и сохраняет отчёт в контейнере. Не считай
+  режим `--simulation` подтверждением работы с настоящим прибором.
+- Облачные тесты и деплой живут в phasta-cloud (см. раздел ниже); обычный набор
+  `tests/` их не запускает. После изменения `app_core/lap_exchange.py` прогони
+  облачные тесты там.
 - Проверки с настоящим MyChron, входом в аккаунт и удалённым сервисом отличай
   от локальных тестов. Указывай, что фактически проверено в этой задаче.
 
+## Соседний репозиторий phasta-cloud
+
+Серверная часть сообщества закрыта и вынесена в отдельный закрытый репозиторий
+(решение 25.11.2026). Этот репозиторий — клиент под GPL; сервер в него не
+возвращать и его код, ID проекта Railway и эксплуатационные детали сюда не копировать.
+
+| Где | Что лежит |
+| --- | --- |
+| `~/dev/race-studio-mac` (этот, позже будет переименован в `~/dev/phasta`) | Приложение: оболочка, backend, UI, клиент сообщества (`app_backend/community.py`, `app_core/community_auth.py`, `web/community.*`), формат круга `app_core/lap_exchange.py`, протокол и поведение — `docs/LAP_SHARING.md`, приватность — `docs/NETWORK_MAP.md` |
+| `~/dev/phasta-cloud` (закрытый) | Сервер сообщества (`cloud/`: FastAPI, PostgreSQL, S3, миграции, модерация, удаление аккаунтов, бэкапы), облачные тесты, деплой на Railway, production-runbook и операционные доки; карта — его `AGENTS.md` |
+
+- Связь только по HTTP API (`/v1/...`). Общий код — один файл
+  `app_core/lap_exchange.py`: источник правды здесь, при деплое он копируется
+  в серверный образ. Меняй его совместимо и прогоняй облачные тесты в phasta-cloud.
+- Сервер находит клиента так: `PHASTA_CLIENT_DIR`, иначе `../race-studio-mac`,
+  иначе `../phasta`. Переименование этой папки поэтому ничего не ломает.
+- Совместимость: пользователи App Store обновляются не сразу. Сначала деплой
+  сервера с поддержкой старых клиентов, затем выпуск клиента.
+- `STAGING_CIRCUITS` в `app_backend/community.py` повторяет трассы из сидов
+  каталога сервера: при новых трассах обновляй оба репозитория.
+- История этого репозитория (коммит `803947e`, тег `baseline-2026-11-15`) содержит
+  старую версию сервера — это допустимо, переписывать не нужно (решение 25.11.2026).
+  Закрытым должен оставаться новый серверный код — платный доступ, лимиты, проверка
+  подписки: писать его только в phasta-cloud, сюда не коммитить даже временно.
+
 ## Данные и смысл расчётов
 
-- Библиотека пользователя: `~/Library/Application Support/org.local.lapscope/`.
+- Постоянный Bundle ID — `io.github.evhandel.phasta`, конфигурация —
+  `packaging/macos/identity.json`; временный audit ID не менять вместе с ним.
+  Нативная оболочка получает Application Support/Caches через FileManager и
+  передаёт backend `LAPSCOPE_DATA_DIR`/`LAPSCOPE_CACHE_DIR`. Новая локальная
+  библиотека — `~/Library/Application Support/io.github.evhandel.phasta/`,
+  в Sandbox — соответствующий каталог контейнера. CLI и прежняя библиотека
+  сохраняют `~/Library/Application Support/org.local.lapscope/`.
+  Перенос — явное копирование при первом запуске, без слияния или удаления
+  источника; SQLite переносить через backup с учётом WAL, не простым copy.
   Для тестовых запусков задавай `LAPSCOPE_DATA_DIR` на отдельный временный каталог;
   не используй рабочую библиотеку для тестовых импортов, миграций и удаления.
 - `runs/` содержит исходные записи и журналы; `analysis/` — сгенерированные
@@ -99,9 +158,22 @@ open dist/Phasta.app
 - Отсутствующий или недостоверный канал не превращается в нулевую кривую.
   RPM зависит от конкретной записи и датчика, а не только от модели MyChron.
   Пропуски и плохие GPS не заполняются ради непрерывного графика.
-- Дельта A − B положительна, когда A отстаёт. Пространственная дельта сравнивает
+- Дельта круга X (B, C, D) относительно опорного A — X − A по накопленному времени
+  на том же сечении: отрицательная — X впереди A (быстрее), положительная — X
+  отстаёт; тот же знак у разницы времени круга в чипе, строки курсора, графика и
+  разницы на участке (с 29.11.2026, прежде было A − B). Пространственная дельта сравнивает
   общие сечения трассы; призраки — общее время после старта. Официальная разница
   времён кругов показывается отдельно. Сглаживание не меняет GPS, времена и дельту.
+- Общая линия старта — явный режим просмотрщика, отдельный от официальных кругов.
+  `web/common-start.js` строит полный интервал между направленными пересечениями
+  линии A из непрерывных исходных GPS; допустим пригодный участок соседнего
+  out/in, но не выдуманное замыкание или экстраполяция. Официальные времена и
+  библиотека неизменны; в режиме общих границ старые секторные метки скрыты.
+  `GET /api/v1/sessions/{id}/common-start-source` читает существующие Parquet
+  по запросу; HTML встраивает source один раз на сессию. Учитывай оба CLI-пути:
+  `write_comparison` и перезапись объединённых страниц в `telemetry.report`.
+  Допуск длины в Python/JS: `abs(L1-L2) <= max(20 м, 0.03*max(L1,L2))`;
+  он не заменяет проверки геометрии и однозначности пространственного сопоставления.
 - Совпадение названия трека не заменяет проверку совместимости траекторий.
   Ускорения и события торможения/разгона, полученные из GPS, так и обозначаются.
 - Секторные времена вычисляются в Python по исходному `gps.parquet`, без

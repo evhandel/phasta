@@ -1,0 +1,13 @@
+{
+  "name": "zstd",
+  "version": "1.5.7",
+  "files": [
+    {
+      "file": "divsufsort-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/facebook/zstd/v1.5.7/lib/dictBuilder/divsufsort.c",
+      "extraction": "First C comment, unmodified; appended newline",
+      "upstream_sha256": "2081acb08865f623857d2c0dcb0e79fce9489f01416528c30cfee7097915c616",
+      "sha256": "49ea9487741f926c49d0e6a4da9ffde7e315d413f5f823830acd743fdedb2afa"
+    }
+  ]
+}

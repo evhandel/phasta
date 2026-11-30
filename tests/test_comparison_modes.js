@@ -1,4 +1,4 @@
-const {LayoutElement, layoutContext} = require('./viewer-dom.js');
+const {LayoutElement, layoutContext, openChip} = require('./viewer-dom.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -112,38 +112,45 @@ test('UI mode switch, playback, seeking, swap and finish update one shared curso
   const data={track:'Test',sessions:['a','b'].map(session_id=>({session_id,eligible_count:1,gap_threshold_ms:200})),laps:[make('a',1000),make('b',2000)],defaults:['a','b'],eligible_count:2,full_lap_count:2,limits:{relative_length:.03,p95_m:20,max_m:50}};
   get('comparison-data').textContent=JSON.stringify(data);get('map-config').textContent='{}';get('playbackRate').value='1';
   class Satellite {setOffset(){} setPair(){}}
-  const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},localStorage:{getItem:()=>null},addEventListener:()=>{},requestAnimationFrame:fn=>frames.push(fn)};
+  const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},getComputedStyle:()=>({getPropertyValue:()=>''}),MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},localStorage:{getItem:()=>null},addEventListener:()=>{},requestAnimationFrame:fn=>frames.push(fn)};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
   const frame=t=>{for(const fn of frames.splice(0))fn(t);};frame(0);
-  assert.equal(get('comparisonMode').value,'analysis');
-  assert.match(get('axisLabel').textContent,/Расстояние/);
-  get('comparisonMode').change('ghost');frame(0);
+  assert.equal(get('axisMetres').getAttribute('aria-pressed'),'true');
+  assert.equal(get('axisLabel').textContent,'м · вдоль круга A');
+  get('axisSeconds').events.click();frame(0);
   assert.equal(get('deltaPanel').hidden,false);assert.equal(get('playback').hidden,false);
-  assert.match(get('axisLabel').textContent,/Время/);assert.equal(get('delta').textContent,'+0.000 с');assert.match(get('section').textContent,/−1.000 с/);
+  assert.equal(get('axisLabel').textContent,'с · от общего старта');assert.equal(get('cursorDeltaB').textContent,'+0.000');
+  // Разница официальных времён — в чипе B (B − A); строка участка без выделения скрыта.
+  assert.equal(get('chipDeltaB').textContent,'+1.000');assert.equal(get('section').hidden,true);assert.match(get('cursor').getAttribute('aria-valuetext'),/^0:00\.000 · B − A \+0\.000$/);
   get('play').events.click();frame(0);frame(200);frame(200);
-  assert.match(get('distance').textContent,/0:00.200/);
-  assert.match(get('readingA').textContent,/0:00.200/);assert.match(get('readingB').textContent,/0:00.200/);
+  assert.equal(get('cursorPosition').textContent,'0:00.200');assert.equal(get('cursorPositionCell').title,'Время после общего старта');
+  assert.equal(get('cursorTimeA').textContent,'0:00.200');assert.equal(get('cursorTimeB').textContent,'0:00.200');
   get('cursor').events.input({target:{value:'750'}});frame(300);
   assert.match(get('play').textContent,/Воспроизвести/);
-  assert.match(get('readingA').textContent,/Финиш/);assert.match(get('readingB').textContent,/0:01.500/);
+  assert.equal(get('cursorSpeedA').textContent,'финиш');assert.equal(get('cursorTimeB').textContent,'0:01.500');
   get('play').events.click();frame(300);frame(550);frame(800);frame(800);
-  assert.match(get('readingB').textContent,/Финиш/);assert.match(get('play').textContent,/Воспроизвести/);
-  get('swap').events.click();frame(900);assert.equal(get('delta').textContent,'+0.000 с');assert.match(get('section').textContent,/\+1.000 с/);
-  get('comparisonMode').change('analysis');frame(1000);
+  assert.equal(get('cursorSpeedB').textContent,'финиш');assert.match(get('play').textContent,/Воспроизвести/);
+  openChip(get,'B');get('lapPopoverReference').events.click();frame(900);assert.equal(get('cursorDeltaB').textContent,'+0.000');assert.equal(get('chipDeltaB').textContent,'−1.000');assert.equal(get('section').hidden,true);
+  get('axisMetres').events.click();frame(1000);
   assert.equal(get('deltaPanel').hidden,false);assert.equal(get('playback').hidden,true);
-  assert.match(get('axisLabel').textContent,/Расстояние/);assert.equal(get('cursor').value,0);
+  assert.equal(get('axisLabel').textContent,'м · вдоль круга A');assert.equal(get('cursor').value,0);
   get('cursor').events.input({target:{value:'500'}});frame(1100);
-  const rawReading=get('readingA').textContent, rawDelta=get('delta').textContent;
-  assert.match(rawReading,/100.0 км/);
+  // По умолчанию сглаживание — 4 точки: пик 100 среди 40 даёт (100 + 3·40) / 4; дельта та же, что без сглаживания.
+  assert.equal(get('smoothing').value,'4');assert.equal(get('cursorSpeedA').textContent,'55.0 км/ч');
+  const defaultDelta=get('cursorDeltaB').textContent;
+  get('smoothing').change('1');frame(1150);
+  const rawReading=get('cursorSpeedA').textContent, rawDelta=get('cursorDeltaB').textContent;
+  assert.equal(rawDelta,defaultDelta);
+  assert.equal(rawReading,'100.0 км/ч');assert.equal(get('cursorPositionCell').title,'Дистанция вдоль A');
   get('smoothing').change('8');frame(1200);
-  assert.match(get('readingA').textContent,/47.5 км/);
-  assert.equal(get('delta').textContent,rawDelta);assert.equal(get('cursor').value,500);
-  get('comparisonMode').change('ghost');frame(1300);
+  assert.equal(get('cursorSpeedA').textContent,'47.5 км/ч');
+  assert.equal(get('cursorDeltaB').textContent,rawDelta);assert.equal(get('cursor').value,500);
+  get('axisSeconds').events.click();frame(1300);
   assert.equal(get('smoothing').value,'8');
-  get('comparisonMode').change('analysis');frame(1400);
+  get('axisMetres').events.click();frame(1400);
   get('cursor').events.input({target:{value:'500'}});frame(1500);
   get('smoothing').change('1');frame(1600);
-  assert.equal(get('readingA').textContent,rawReading);
+  assert.equal(get('cursorSpeedA').textContent,rawReading);
 
 });
 
@@ -177,4 +184,17 @@ test('smoothing only changes displayed speed and RPM, preserving clocks and geom
   const filtered=c.smoothSeries([a,b],3);
   assert.equal(filtered[0].rpm[250],12000);
   assert.equal(JSON.stringify([a,b]),before);
+});
+test('temperatures always use a 50-point window, independent of the chart smoothing level', () => {
+  const id='temperature_'+'a'.repeat(16);
+  const values=Array.from({length:120},(_,i)=>i%2?80:90); values[30]=null;
+  const lap={time_ms:[0,1],speed_kmh:[1,1],accel_long_g:[0,0],accel_lat_g:[0,0],temperatures:{[id]:values}};
+  for (const level of [1,5,8]) {
+    const smoothed=c.smoothSeries([lap],level)[0].temperatures[id];
+    assert.deepEqual(smoothed,c.smoothValues(values,50));
+    assert.equal(smoothed[80],85,'50-point mean of alternating 80/90');
+    assert.equal(smoothed[30],null,'gaps stay gaps');
+  }
+  assert.deepEqual(lap.temperatures[id],values.slice(0,30).concat([null],values.slice(31)),'raw values unchanged');
+  assert.equal(c.smoothSeries([{...lap,temperatures:undefined}],3)[0].temperatures,undefined);
 });

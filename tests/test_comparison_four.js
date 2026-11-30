@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const c = require('../web/comparison.js');
 const loader = require('../web/viewer-loader.js');
-const {LayoutElement, layoutContext} = require('./viewer-dom.js');
+const {LayoutElement, layoutContext, openChip, pickLap, pickSession, shownLaps} = require('./viewer-dom.js');
 const limits = {relative_length:.03,p95_m:20,max_m:50};
 function lap(id, duration = 10000, lateral = 0) {
   const n=101;
@@ -20,7 +20,7 @@ test('four lanes independently validate pairs, share longest clock, and retain a
   assert.deepEqual(lanes.map(lane=>lane.alignment.eligible),[true,true,false,true]);
   for(const index of [1,3]) {
     const lane=lanes[index], at=c.comparisonDelta(laps[0],lane.lap,lane.alignment,'analysis',.5,duration);
-    assert.ok(Math.abs(at-(10000-lane.lap.duration_ms)/2000)<1e-6);
+    assert.ok(Math.abs(at-(lane.lap.duration_ms-10000)/2000)<1e-6, 'X − A: slower lane is positive');
     assert.ok(Math.abs(c.comparisonDelta(laps[0],lane.lap,lane.alignment,'ghost',5/14,duration)-at)<1e-6);
   }
   assert.equal(c.comparisonDelta(laps[0],laps[2],lanes[2].alignment,'analysis',.5,duration),null);
@@ -41,12 +41,123 @@ test('distance ticks are actual multiples of 100 with correct data positions; sp
   assert.notEqual(c.speedColor(.5001),c.speedColor(.6));assert.equal(c.speedColor(1,'#f59443'),'#f59443');
   const scale=c.mapSpeedScale([10,20,null,40,50]);assert.deepEqual(scale.runs.map(r=>[r.start,r.end]),[[0,1],[3,4]]);
 });
+test('Y-axis ticks are round 1-2-5 steps, include zero where required and print without float noise',()=>{
+  const labels=(min,max,options)=>c.niceTicks(min,max,options).ticks.map(t=>t.label);
+  // Дельта и ускорения: ноль — деление, ось расширяется наружу до ближайших делений.
+  const delta=c.niceTicks(-.52,.2,{zero:true});
+  assert.equal(delta.step,.2);assert.deepEqual(labels(-.52,.2,{zero:true}),['-0.6','-0.4','-0.2','0.0','0.2']);
+  assert.ok(delta.min<=-.52&&delta.max>=.2);
+  assert.deepEqual(labels(-1.84,1.78,{zero:true}),['-2','-1','0','1','2']);
+  assert.deepEqual(labels(-.73,.3,{zero:true}),['-1.0','-0.5','0.0','0.5']);
+  assert.ok(labels(.05,.4,{zero:true}).includes('0.0'),'zero is added when the data stay on one side');
+  // Скорость: без принудительного нуля, деления на круглых значениях.
+  assert.deepEqual(labels(31,81,{minSpan:3}),['20','40','60','80','100']);
+  // RPM: шаг 2000, а не 6000 / 8250 / 10500.
+  const rpm=c.niceTicks(6000,15000,{minSpan:300});assert.equal(rpm.step,2000);assert.deepEqual(rpm.ticks.map(t=>t.value),[6000,8000,10000,12000,14000,16000]);
+  // Ровные и крошечные диапазоны: минимальный размах вокруг значения, без хвостов плавающей точки.
+  assert.deepEqual(labels(0,0,{zero:true,minSpan:.03}),['-0.02','-0.01','0.00','0.01','0.02']);
+  assert.deepEqual(labels(50,50,{minSpan:3}),['48','49','50','51','52']);
+  assert.deepEqual(labels(7,7),['6.6','6.8','7.0','7.2','7.4']);
+  assert.deepEqual(labels(.1,.7),['0.0','0.2','0.4','0.6','0.8']);
+  assert.deepEqual(labels(.001,.0012),['0.00100','0.00105','0.00110','0.00115','0.00120']);
+  for(const [min,max,options] of [[-.52,.2,{zero:true}],[31,81,{}],[-1.84,1.78,{zero:true}],[6000,15000,{}],[.001,.0012,{}],[-.3,.3,{zero:true}],[2.6,9.1,{}]]){
+    const scale=c.niceTicks(min,max,options),{step,ticks}=scale;
+    assert.ok(ticks.length>=3&&ticks.length<=6,`${min}..${max}: ${ticks.length} ticks`);
+    assert.ok([1,2,5].includes(Math.round(step/10**Math.floor(Math.log10(step)+1e-9))),`${step} is 1-2-5`);
+    assert.ok(ticks.every(t=>String(t.value).length<12&&t.label.split('.')[1]?.length===ticks[0].label.split('.')[1]?.length),'same decimals, no float noise');
+    assert.ok(ticks.every(t=>Math.abs(t.value/step-Math.round(t.value/step))<1e-9),'ticks are multiples of the step');
+    assert.ok(scale.min<=min&&scale.max>=max,'domain expands outward');
+    if(options.zero)assert.ok(ticks.some(t=>t.value===0&&!t.label.startsWith('-')));
+  }
+  assert.equal(c.niceTicks(NaN,1),null);
+});
 test('legacy pair URL and C/D settings return selection preserve identity and reject unavailable extra laps',()=>{
   const laps=['one:1','two:1','three:1','four:1'].map(id=>lap(id));const data={defaults:['one:1','two:1'],laps};
   assert.deepEqual(loader.applySelection(data,new URLSearchParams('lapA=one:1&lapB=two:1')).defaults,['one:1','two:1']);
   const selected=loader.applySelection(data,new URLSearchParams('lapA=four:1&lapB=two:1&lapC=three:1&lapD=one:1&axis=ghost'));
   assert.deepEqual(selected.defaults,['four:1','two:1','three:1','one:1']);assert.equal(selected.initial_axis,'ghost');
   assert.throws(()=>loader.applySelection(data,new URLSearchParams('lapC=missing')),/недоступен/);
+});
+// Баг 29.11.2026: три сессии, отмеченные в библиотеке, открывали только два круга — combine
+// всегда возвращал пару A/B, а C/D брались лишь из lapC/lapD адреса, которых у библиотеки нет.
+test('library comparison of selected sessions opens the best lap of each (up to four) and explains the rest',async()=>{
+  const {viewerURL}=require('../web/app.js');
+  const meta=(session_id,times,configuration='Kart')=>({session_id,track:'RIM',configuration,full_lap_count:times.length,
+    laps:times.map((duration_ms,i)=>({lap:i+1,eligible:duration_ms!==null,duration_ms:duration_ms??0}))});
+  const library={one:meta('one',[52000,51000]),two:meta('two',[50500]),three:meta('three',[53000,52500,52800]),
+    empty:meta('empty',[null]),empty2:meta('empty2',[null,null]),four:meta('four',[54000]),five:meta('five',[55000])};
+  const request=async path=>library[decodeURIComponent(path.split('/')[1])]||assert.fail('Unexpected request '+path);
+  const open=async ids=>{
+    const params=new URLSearchParams(viewerURL(ids,{view:'compare'}).split('?')[1]);
+    return loader.applySelection(loader.combine(await loader.viewerSessions(params,request),{bestPerSession:true}),params);
+  };
+  // Три сессии — три круга: лучший каждой, по времени (A — самый быстрый), а не в порядке выбора.
+  const three=await open(['one','two','three']);
+  assert.deepEqual(three.defaults,['two:1','one:2','three:2']);assert.equal(three.selection_notice,undefined);
+  // Две сессии — пара лучших кругов, быстрый — A при любом порядке выбора.
+  assert.deepEqual((await open(['two','one'])).defaults,['two:1','one:2']);
+  assert.deepEqual((await open(['one','two'])).defaults,['two:1','one:2']);
+  // Сессия без пригодного круга и пятая сессия сверх лимита не отбрасываются молча.
+  const I18n=require('../web/i18n.js');
+  const many=await open(['one','empty','two','three','four','five']);
+  assert.deepEqual(many.defaults,['two:1','one:2','three:2','four:1']);assert.equal(loader.MAX_LAPS,4);
+  assert.equal(many.selection_notice,I18n.language==='en'
+    ?'One selected session has no eligible complete lap and was left out of the comparison. Up to 4 laps can be compared: showing the best laps of the first 4 sessions, 1 more not shown.'
+    :'В одной из выбранных сессий нет пригодного полного круга — она не попала в сравнение. Сравнить можно до 4 кругов: показаны лучшие круги первых 4 сессий, ещё 1 — нет.');
+  const previous=I18n.language;I18n.setLanguage('ru');
+  try{
+    // Меньше двух сессий с кругами — пара из одной сессии, но с пояснением.
+    const lonely=await open(['empty','one']);
+    assert.deepEqual(lonely.defaults,['one:2','one:1']);assert.match(lonely.selection_notice,/^В одной из выбранных сессий нет пригодного полного круга/);
+    assert.match((await open(['empty','empty2','one','two'])).selection_notice,/^Сессий без пригодного полного круга: 2/);
+  }finally{I18n.setLanguage(previous);}
+  // Явный адрес кругов задаёт выбор целиком; трасса целиком (scope=track) по-прежнему открывает пару.
+  const explicit=new URLSearchParams('session=one&session=two&session=three&lapA=three:1&lapB=one:1');
+  assert.deepEqual(loader.applySelection(three,explicit).defaults,['three:1','one:1']);
+  assert.deepEqual(loader.combine([library.one,library.two,library.three]).defaults,['one:2','two:1']);
+  assert.match(fs.readFileSync(require.resolve('../web/viewer-loader.js'),'utf8'),/combine\(sessions, \{bestPerSession: !trackScope && !external\}\)/);
+});
+test('explicit sessions with different track names/configurations remain selectable; geometry still rejects each bad pair',async()=>{
+  for (const appMode of [true,false]) {
+    const ui=bootViewer({appMode,defaults:['one:1','two:1','three:1'],sessionPatch:{
+      one:{track:'RIM Kart',configuration:'Kart'},two:{track:'RIM Sport',configuration:'Sport'},three:{track:'Other'}
+    },selectionNotice:'Сессий без пригодного полного круга: 2 — они не попали в сравнение.'});
+    const {get,settle}=ui;await settle();
+    assert.deepEqual(shownLaps(get),['one:1','two:1','three:1']);
+    assert.equal(get('lapNotice').textContent,'Сессий без пригодного полного круга: 2 — они не попали в сравнение.');
+    assert.equal(get('lapNotice').hidden,false);
+    get('cursor').events.input({target:{value:'500'}});await settle();
+    assert.equal(get('cursorDeltaB').textContent,'+0.500','compatible geometry works despite different names');
+    assert.equal(get('cursorDeltaC').textContent,'','incompatible geometry does not get a delta');
+    assert.equal(get('cursorSpeedC').textContent,'—');
+    assert.match(get('warning').textContent,/C − A: пространственная дельта недоступна/);
+    assert.ok(ui.lines.some(line=>line[0]==='deltaPlot'&&line[1]==='#6fa8ff'));
+    assert.ok(!ui.lines.some(line=>line[0]==='deltaPlot'&&line[1]==='#f0d267'));
+    openChip(get,'B');
+    assert.deepEqual(get('lapPopoverSession').children.map(o=>o.value),['three','two','one'],'all loaded sessions offered for B');
+    pickSession(get,'A','two');await settle();
+    assert.deepEqual(shownLaps(get),['two:1','one:1','three:1'],'changing A swaps laps, keeps other tracks');
+    get('cursor').events.input({target:{value:'500'}});await settle();
+    assert.equal(get('cursorDeltaB').textContent,'−0.500');
+    assert.match(get('warning').textContent,/C − A: пространственная дельта недоступна/);
+    // A session with another name can become reference via the chip action too.
+    openChip(get,'B');get('lapPopoverReference').events.click();await settle();
+    assert.deepEqual(shownLaps(get),['one:1','two:1','three:1']);
+    let trackLoads=0;ui.app.loadTrack=async()=>{trackLoads++;throw Error('Explicit sessions must not be replaced');};
+    get('removeC').events.click();await settle();get('removeB').events.click();await settle();
+    assert.deepEqual(shownLaps(get),['one:1']);
+    get('addLap').events.click();await settle();
+    assert.equal(trackLoads,0);
+    assert.deepEqual(shownLaps(get),['one:1','one:2']);
+    assert.deepEqual(get('lapPopoverSession').children.map(o=>o.value),['three','two','one']);
+    pickSession(get,'B','two');await settle();
+    assert.deepEqual(shownLaps(get),['one:1','two:1'],'explicit other track still available after removing and adding');
+    if(appMode){
+      const returnPath=new URLSearchParams(get('analysisSettings').href.split('#')[1]).get('return');
+      const params=new URL(returnPath,'http://localhost').searchParams;
+      assert.deepEqual(params.getAll('session'),['one','two','three']);assert.equal(params.has('scope'),false);
+    }
+  }
 });
 test('loader stale four-lap responses cannot replace newer pair samples or discard its signals',async()=>{
   const pending=new Map(),data={laps:['a:1','b:1','c:1','d:1'].map(id=>({id}))};
@@ -58,7 +169,7 @@ test('loader stale four-lap responses cannot replace newer pair samples or disca
   assert.equal(data.laps[0].time_ms.at(-1),9000);assert.equal(data.laps[2].time_ms.at(-1),12000);
   assert.equal(data.laps[1].time_ms,undefined);assert.equal(data.laps[3].time_ms,undefined);
 });
-function bootViewer({initialView='compare',appMode=true}={}) {
+function bootViewer({initialView='compare',appMode=true,defaults=['one:1','two:1'],sessionPatch={},selectionNotice=''}={}) {
   const frames=[],nodes=new Map(),lines=[],saves=[],mapStrokes=[];
   class Element extends LayoutElement {
     constructor(id=''){super();this.id=id;this.value='';this.children=[];this.events={};this.clientWidth=600;this.clientHeight=300;this.checked=true;}
@@ -76,55 +187,102 @@ function bootViewer({initialView='compare',appMode=true}={}) {
   all[1].rpm=Array(101).fill(5000);all[1].rpm[50]=null;all[1].rpm_coverage=.99;
   const sessions=[{session_id:'one',date:'01/01/2026',recording_sort_key:'2026-01-01T10:00:00',attributes:{driver_name:'Alex'}},
     {session_id:'two',date:'02/01/2026',recording_sort_key:'2026-01-02T10:00:00',driver_display:'Bea'},
-    {session_id:'three',date:'03/01/2026',recording_sort_key:'2026-01-03T10:00:00',attributes:{driver_name:'Cal'}}].map(s=>({...s,track:'Test',eligible_count:all.filter(l=>l.session_id===s.session_id).length,gap_threshold_ms:200}));
+    {session_id:'three',date:'03/01/2026',recording_sort_key:'2026-01-03T10:00:00',attributes:{driver_name:'Cal'}}].map(s=>({...s,track:'Test',eligible_count:all.filter(l=>l.session_id===s.session_id).length,gap_threshold_ms:200,...sessionPatch[s.session_id]}));
   const data={track:'Test',sessions,laps:appMode?all.map(({time_ms,speed_kmh,latitude_deg,longitude_deg,rpm,...rest})=>rest):all,
-    defaults:['one:1','two:1'],initial_view:initialView,eligible_count:4,full_lap_count:4,limits};
+    defaults,initial_view:initialView,eligible_count:4,full_lap_count:4,limits,...(selectionNotice?{selection_notice:selectionNotice}:{})};
   get('comparison-data').textContent=JSON.stringify(data);get('map-config').textContent='{}';
 
   class Satellite {setOffset(){}}
   const app={settings:{},loadPair:loader.pairLoader(async path=>all.find(l=>l.id===decodeURIComponent(path.split('/')[1]))),
     saveTrajectory:async patch=>{saves.push(patch);Object.assign(app.settings,patch);}};
   const document={getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[],documentElement:new Element()};
-  const ctx={URLSearchParams,document,MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},
+  const ctx={URLSearchParams,document,getComputedStyle:()=>({getPropertyValue:()=>''}),MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},
     addEventListener(){},requestAnimationFrame:fn=>frames.push(fn),localStorage:{getItem:()=>null,setItem(){}}};
   if(appMode)ctx.LapScopeApp=app;
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(ctx));
   const settle=async()=>{await new Promise(resolve=>setImmediate(resolve));for(let round=0;round<3;round++)for(const fn of frames.splice(0))fn(0);};
   return {get,settle,lines,saves,all,app,mapStrokes};
 }
-test('four-lap local viewer renders independent deltas, charts and colors; swaps, removes and returns every selected lap through Settings',async()=>{
+test('four-lap local viewer renders independent deltas, charts and colors; chips add, swap, remove and return every selected lap through Settings',async()=>{
   const ui=bootViewer(),{get,settle}=ui;await settle();
-  assert.deepEqual(get('sessionA').children.map(o=>o.value),['three','two','one']);assert.match(get('sessionA').children[2].textContent,/^Alex · 01\/01\/2026 · Test/);
-  get('addLap').events.click();await settle();get('addLap').events.click();await settle();
-  assert.equal(get('choiceC').hidden,false);assert.equal(get('choiceD').hidden,false);assert.equal(get('addLap').hidden,true);
-  for(const color of ['#71d083','#f07474','#6ca8ff','#f2d35e'])assert.ok(ui.mapStrokes.some(s=>s.color===color),color);
+  // Поповер A: сессии по дате записи, новые сверху; короткая подпись без трассы и файла, полная — в подсказке.
+  openChip(get,'A');
+  assert.deepEqual(get('lapPopoverSession').children.map(o=>o.value),['three','two','one']);
+  assert.match(get('lapPopoverSession').children[2].textContent,/^Alex · 1 янв\.( 2026 г\.)?, 10:00$/);
+  assert.match(get('lapPopoverSession').children[2].title,/^Alex · 01\/01\/2026 · Test/);
+  get('lapPopover').events.keydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+  assert.equal(get('lapPopover').hidden,true);assert.equal(get('lapChipA').getAttribute('aria-expanded'),'false');
+  // Чип: пилот и дата (круги разных сессий), «круг N», время и разница с A; у A нет «✕».
+  assert.match(get('chipLabelB').textContent,/^Bea · 2 янв\.( 2026 г\.)?, 10:00 · круг 1$/);
+  assert.equal(get('chipTimeB').textContent,'0:11.000');assert.equal(get('chipDeltaB').textContent,'+1.000');
+  assert.equal(get('removeB').getAttribute('aria-label'),'Убрать круг B');
+  // «+ Круг» берёт лучший ещё не показанный круг сессии A и открывает поповер нового чипа.
+  get('addLap').events.click();await settle();
+  assert.equal(get('chipC').hidden,false);assert.equal(get('lapPopover').hidden,false);assert.equal(get('lapPopover').dataset.lane,'c');
+  assert.deepEqual(shownLaps(get),['one:1','two:1','one:2']);
+  get('addLap').events.click();await settle();
+  assert.equal(get('chipD').hidden,false);assert.equal(get('addLap').hidden,true);
+  assert.deepEqual(shownLaps(get),['one:1','two:1','one:2','three:1'],'added laps are not repeats');
+  assert.equal(get('chipDeltaD').textContent,'+2.000');
+  for(const color of ['#71d083','#6fa8ff','#f0d267','#f06a5f'])assert.ok(ui.mapStrokes.some(s=>s.color===color),color);
   get('cursor').events.input({target:{value:'500'}});await settle();
-  assert.match(get('delta').textContent,/A − B  −0.500 с.*A − C  —.*A − D  −1.500 с/);
-  assert.match(get('warning').textContent,/A − C/);assert.match(get('readingD').textContent,/км\/ч/);
+  // Строка курсора: Δ у каждого сравниваемого круга (X − A, «+» — X медленнее A, как в чипе), единицы только у A, ускорения — в подсказке.
+  assert.equal(get('cursorDeltaB').textContent,'+0.500');assert.equal(get('cursorDeltaC').textContent,'+1.500');
+  assert.match(get('cursorDeltaB').title,/^Δt = B − A \+0.500 с · − быстрее A · \+ медленнее A$/);
+  assert.match(get('cursorSpeedA').textContent,/^\d+\.\d км\/ч$/);assert.match(get('cursorSpeedB').textContent,/^\d+\.\d$/);assert.match(get('cursorTimeB').textContent,/^0:\d\d\.\d{3}$/);
+  assert.match(get('cursorLapB').title,/^прод\. [+−-]?\d\.\d\d g · попер\. /);
+  assert.match(get('warning').textContent,/D − A/);assert.match(get('cursorSpeedC').textContent,/^\d+\.\d$/);
+  // Ползунок курсора читается VoiceOver как позиция и дельты, а не 0…1000.
+  assert.match(get('cursor').getAttribute('aria-valuetext'),/^[\d.]+ м · B − A \+0\.500 · C − A \+1\.500 · D − A /);
+  // Разница на участке появляется только при выделении и в той же записи X − A; сброс зума её скрывает.
+  assert.equal(get('section').hidden,true);
+  get('speedPlot').events.pointerdown({button:0,clientX:150,pointerId:1});get('speedPlot').events.pointerup({clientX:350,pointerId:1});await settle();
+  assert.equal(get('section').hidden,false);
+  assert.equal(get('section').textContent,'Участок 18–56 м · B − A +0.376 · C − A +1.128 · D − A —');
+  assert.match(get('section').title,/^A 3\.759 с · B 4\.135 с · C 4\.887 с · D — · Δ = X − A на участке: «−» — X быстрее A, «\+» — медленнее\. «—»: /);
+  get('reset').events.click();await settle();assert.equal(get('section').hidden,true);assert.equal(get('section').textContent,'');
+  // Чип — легенда: графики рисуют совместимые круги цветом их чипа; несовместимый D не рисуется.
   assert.ok(ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#71d083'));
-  assert.ok(ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#f2d35e'));
-  assert.ok(!ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#6ca8ff'));
-  get('chartAxis').change('ghost');await settle();assert.equal(get('comparisonMode').value,'ghost');
-  get('cursor').events.input({target:{value:'500'}});await settle();assert.match(get('readingC').textContent,/км\/ч/);
-  const before=[get('reference').value,get('comparisonC').value];get('swapC').events.click();await settle();
-  assert.equal(get('reference').value,before[1]);assert.equal(get('comparisonC').value,before[0]);
-  get('colorD').value='#123456';get('colorD').events.input({target:get('colorD')});get('colorD').events.change();
+  assert.ok(ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#f0d267'));
+  assert.ok(!ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#f06a5f'));
+  get('axisSeconds').events.click();await settle();assert.equal(get('axisSeconds').getAttribute('aria-pressed'),'true');assert.equal(get('axisMetres').getAttribute('aria-pressed'),'false');
+  get('cursor').events.input({target:{value:'500'}});await settle();assert.match(get('cursorSpeedC').textContent,/^\d+\.\d$/);assert.match(get('cursorPosition').textContent,/^0:\d\d\.\d{3}$/);
+  // «Сделать опорным (A)» у C меняет C и A местами.
+  const before=shownLaps(get);openChip(get,'C');assert.equal(get('lapPopoverReference').hidden,false);
+  get('lapPopoverReference').events.click();await settle();
+  assert.deepEqual(shownLaps(get),[before[2],before[1],before[0],before[3]]);assert.equal(get('lapPopover').hidden,true);
+  // Цвет — у буквы D (trajectory_colors), толщина — общая; обе сохраняются в настройках.
+  openChip(get,'D');assert.equal(get('lapAppearance').hidden,false);assert.equal(get('lapPopoverColor').value,'#f06a5f');
+  get('lapPopoverColor').value='#123456';get('lapPopoverColor').events.input({target:get('lapPopoverColor')});get('lapPopoverColor').events.change();
   get('trajectoryWidth').value='1.5';get('trajectoryWidth').events.input({target:get('trajectoryWidth')});get('trajectoryWidth').events.change();await settle();
-  assert.deepEqual(Array.from(ui.saves.at(-1).trajectory_colors),['#71d083','#f07474','#6ca8ff','#123456']);assert.equal(ui.saves.at(-1).trajectory_width,1.5);
+  assert.deepEqual(Array.from(ui.saves.at(-1).trajectory_colors),['#71d083','#6fa8ff','#f0d267','#123456']);assert.equal(ui.saves.at(-1).trajectory_width,1.5);
   assert.ok(ui.mapStrokes.some(stroke=>stroke.color==='#123456'&&stroke.width===1.5));
+  assert.equal(get('analysisSettings').hidden,false);
   const returnPath=new URLSearchParams(get('analysisSettings').href.split('#')[1]).get('return'),params=new URL(returnPath,'http://localhost').searchParams;
-  assert.equal(params.get('lapC'),before[0]);assert.equal(params.get('lapD'),get('comparisonD').value);assert.equal(params.get('axis'),'ghost');
-  get('removeC').events.click();await settle();assert.equal(get('choiceD').hidden,true);assert.equal(get('addLap').hidden,false);
-  get('removeB').events.click();await settle();assert.ok(!ui.mapStrokes.some(stroke=>stroke.color==='#123456'||stroke.color==='#6ca8ff'));assert.equal(get('choiceC').hidden,true);
+  assert.equal(params.get('lapA'),before[2]);assert.equal(params.get('lapC'),before[0]);assert.equal(params.get('lapD'),shownLaps(get)[3]);
+  assert.equal(params.get('axis'),'ghost');assert.equal(params.get('view'),'compare');
+  get('removeC').events.click();await settle();assert.equal(get('chipD').hidden,true);assert.equal(get('addLap').hidden,false);
+  get('removeB').events.click();await settle();assert.ok(!ui.mapStrokes.some(stroke=>stroke.color==='#123456'||stroke.color==='#f0d267'));assert.equal(get('chipC').hidden,true);
+  // Два круга: цвет и толщина в поповере, «✕» у B есть.
+  openChip(get,'B');assert.equal(get('lapAppearance').hidden,false);assert.equal(get('lapAppearanceSingle').hidden,true);
+  assert.equal(get('chipB').hidden,false);
+  // Убрать B из пары — анализ одного круга A: заголовок, адрес и поповер следуют за числом кругов.
+  const a=shownLaps(get)[0];get('removeB').events.click();await settle();
+  assert.deepEqual(shownLaps(get),[a]);assert.equal(get('chipB').hidden,true);assert.equal(get('lapPopover').hidden,true);
+  assert.equal(get('title').textContent,'Test · анализ круга');assert.equal(get('deltaPanel').hidden,true);
+  assert.equal(new URL(new URLSearchParams(get('analysisSettings').href.split('#')[1]).get('return'),'http://localhost').searchParams.get('view'),'single');
+  openChip(get,'A');assert.equal(get('lapAppearance').hidden,true);assert.equal(get('lapAppearanceSingle').hidden,false);assert.equal(get('lapPopoverReference').hidden,true);
 });
-test('standalone viewer uses the same four lanes, preserves A through compare CTA and provides all Y values above common X',async()=>{
+test('standalone viewer uses the same four lanes, preserves A when adding laps and provides all Y values above common X',async()=>{
   const ui=bootViewer({initialView:'single',appMode:false}),{get,settle}=ui;await settle();
-  assert.equal(get('compareCTA').hidden,false);const a=get('reference').value;get('compareCTA').events.click();await settle();assert.equal(get('reference').value,a);
+  assert.equal(get('chipB').hidden,true);assert.equal(get('addLap').hidden,false);assert.equal(get('title').textContent,'Test · анализ круга');
+  const a=shownLaps(get)[0];get('addLap').events.click();await settle();assert.equal(shownLaps(get)[0],a);
+  assert.equal(get('title').textContent,'Test · сравнение кругов');
   get('addLap').events.click();await settle();get('addLap').events.click();await settle();
   const plot=get('speedPlot');plot.events.pointermove({clientX:300,clientY:100,pointerType:'mouse'});await settle();
-  assert.match(get('plotTooltip').textContent,/A .*\nB .*\nC .*\nD .*\nX /);assert.equal(get('choiceD').hidden,false);
-  get('viewMode').change('single');await settle();assert.equal(get('viewMode').value,'single');
-  assert.equal(get('mapSpeedLegend').hidden,false);assert.equal(get('choiceD').hidden,true);
+  assert.match(get('plotTooltip').textContent,/A .*\nB .*\nC .*\nD .*\nX /);assert.equal(get('chipD').hidden,false);
+  for(const side of ['D','C','B']){get('remove'+side).events.click();await settle();}
+  assert.equal(get('mapSpeedLegend').hidden,false);assert.equal(get('chipD').hidden,true);assert.deepEqual(shownLaps(get),[a]);
 });
 
 test('viewer recording sorting preserves explicit unknown dates last and only validates legacy ISO dates',()=>{
@@ -137,4 +295,136 @@ test('viewer recording sorting preserves explicit unknown dates last and only va
   assert.deepEqual(c.sortViewerSessions(sessions).map(s=>s.session_id),['valid','legacy','invalid','impossible','ambiguous','explicit-unknown-iso']);
   assert.equal(c.recordingDateKey(sessions[0]),null);assert.equal(c.recordingDateKey(sessions[2]),'2026-11-13T15:22:00');
   assert.equal(c.recordingDateKey(sessions[3]),null);assert.equal(c.recordingDateKey(sessions[4]),null);assert.equal(c.recordingDateKey(sessions[5]),null);
+});
+test('a newly added lap avoids laps already compared and repeats one only when all are in use', () => {
+  const lapOf = (id, session_id, duration_ms, eligible = true) => ({id, session_id, duration_ms, lap: Number(id.split(':')[1]), eligible});
+  const data = {laps: [lapOf('one:1','one',10000), lapOf('one:2','one',11000), lapOf('one:3','one',9000,false), lapOf('two:1','two',10500)]};
+  assert.equal(c.freshLap(data, []).id, 'one:1');
+  assert.equal(c.freshLap(data, ['one:1']).id, 'two:1', 'fastest lap not yet shown');
+  assert.equal(c.freshLap(data, ['one:1','two:1']).id, 'one:2');
+  assert.equal(c.freshLap(data, ['one:1','two:1','one:2']).id, 'one:1', 'every eligible lap shown: repeat the fastest');
+  assert.equal(c.freshLap(data, ['one:1'], 'one').id, 'one:2', 'session choice skips laps already shown');
+  assert.equal(c.freshLap(data, ['two:1'], 'two').id, 'two:1', 'single-lap session may repeat');
+  assert.equal(c.freshLap(data, [], 'none'), undefined);
+});
+test('lap chip label: driver or short session label, lap number, time and signed difference from A', () => {
+  const now = new Date('2026-11-26T12:00:00Z');
+  const session = {session_id:'s', date:'10/25/2026', start_time:'00:45:01', recording_sort_key:'2026-10-25T00:45:01', attributes:{driver_name:'Eugene'}, track:'Pomposa', source_name:'a.xrz'};
+  const a = {lap:3, duration_ms:74827}, b = {lap:7, duration_ms:74842}, fast = {lap:9, duration_ms:74000};
+  assert.deepEqual(c.lapChipModel(a, session, null, 'ru', false, now), {name:'Eugene', lap:'круг 3', time:'1:14.827', delta:''});
+  assert.deepEqual(c.lapChipModel(b, session, a, 'ru', false, now), {name:'Eugene', lap:'круг 7', time:'1:14.842', delta:'+0.015'});
+  assert.equal(c.lapChipModel(fast, session, a, 'en', false, now).delta, '−0.827', 'real minus sign; + means slower than A');
+  assert.equal(c.lapChipModel(b, session, a, 'en', false, now).lap, 'lap 7');
+  assert.equal(c.lapChipModel(b, session, a, 'ru', true, now).name, 'Eugene · 25 окт., 00:45', 'laps of several sessions carry the date');
+  const anonymous = {...session, attributes:{}};
+  assert.equal(c.lapChipModel(a, anonymous, null, 'ru', false, now).name, '25 окт., 00:45', 'no driver: short session label');
+  assert.equal(c.lapChipModel({lap:2, time:'1:20.000'}, session, a, 'ru', false, now).time, '1:20.000');
+  assert.equal(c.lapChipModel({lap:2, time:'1:20.000'}, session, a, 'ru', false, now).delta, '');
+});
+test('short session label is localized, without seconds, track or file; year only when not current', () => {
+  const now = new Date('2026-11-26T12:00:00Z');
+  const session = {session_id:'s', date:'10/25/2026', start_time:'00:45:01', recording_sort_key:'2026-10-25T00:45:01', attributes:{driver_name:'Eugene'}, track:'Pomposa', source_name:'a.xrz'};
+  assert.equal(c.shortSessionLabel(session, 'ru', now), 'Eugene · 25 окт., 00:45');
+  assert.equal(c.shortSessionLabel(session, 'en', now), 'Eugene · 25 Oct, 00:45');
+  assert.match(c.shortSessionLabel({...session, recording_sort_key:'2025-10-25T00:45:01'}, 'en', now), /^Eugene · 25 Oct 2025, 00:45$/);
+  assert.equal(c.shortSessionLabel({...session, driver_display:'Bea', attributes:{}}, 'en', now), 'Bea · 25 Oct, 00:45');
+  assert.equal(c.shortSessionLabel({session_id:'x', date:'2026-11-13', start_time:'15:22', attributes:{}}, 'en', now), '13 Nov, 15:22');
+  assert.equal(c.shortSessionLabel({session_id:'x', recording_sort_key:'', date:'31/02/2026', start_time:'09:05:00'}, 'ru', now), '31/02/2026 09:05', 'unknown date stays as recorded');
+  assert.equal(c.shortSessionLabel({session_id:'community-1', external:true, source_name:'speedy'}, 'ru', now), 'speedy');
+});
+test('default lap for “+ Lap”: A’s session first, then all explicitly loaded sessions regardless of track name', () => {
+  const lapOf = (id, duration_ms, eligible = true) => ({id, session_id:id.split(':')[0], lap:Number(id.split(':')[1]), duration_ms, eligible});
+  const data = {sessions:[{session_id:'one', track:'RIM Kart'}, {session_id:'two', track:'RIM Sport'}, {session_id:'web', external:true}],
+    laps:[lapOf('one:1',10000), lapOf('one:2',11500), lapOf('one:3',9000,false), lapOf('two:1',10200), lapOf('web:1',9500)]};
+  assert.equal(c.nextLap(data, ['one:1']).id, 'one:2', 'same session as A first, even if slower');
+  assert.equal(c.nextLap(data, ['one:1','one:2']).id, 'web:1');
+  assert.equal(c.nextLap(data, ['one:1','one:2','web:1']).id, 'two:1', 'another track name is available');
+  assert.equal(c.nextLap(data, ['one:1','one:2','web:1','two:1']).id, 'one:1', 'all shown: repeat A’s best');
+});
+test('lap assignment and count-driven mode for the chips', () => {
+  assert.deepEqual(c.assignLap(['x','y','z'], 1, 'q'), ['x','q','z']);
+  assert.deepEqual(c.assignLap(['x','y','z'], 0, 'z'), ['z','y','x'], 'a lap shown under another letter swaps with it');
+  let state = c.createState({defaults:['x','y']});
+  state = c.withSelection(state, ['x','y','z']);
+  assert.equal(state.viewMode, 'compare'); assert.deepEqual(c.selectedIds(state), ['x','y','z']);
+  state = c.withSelection(state, ['z']);
+  assert.equal(state.viewMode, 'single'); assert.deepEqual(c.selectedIds(state), ['z']);
+});
+test('viewer address follows the chips: lapA…lapD, view from the lap count, scope and external selection kept', () => {
+  assert.equal(c.viewerSearch(['s:3'], {axis:'analysis', trackSession:'s'}), 'session=s&scope=track&lapA=s%3A3&view=single&axis=analysis');
+  assert.equal(c.viewerSearch(['s:7','s:3','t:4'], {axis:'ghost', sessions:['s','t']}), 'session=s&session=t&lapA=s%3A7&lapB=s%3A3&lapC=t%3A4&view=compare&axis=ghost');
+  const external = c.viewerSearch(['s:1','community-1:1'], {external:{localId:'s', publication:'p', lap:'1'}});
+  assert.equal(new URLSearchParams(external).get('externalPublication'), 'p'); assert.equal(new URLSearchParams(external).get('lapB'), 'community-1:1');
+});
+test('lap colours: neutral defaults; saved custom colours apply, saved old defaults move to the new palette', () => {
+  assert.deepEqual(c.trajectorySettings().colors, ['#71d083','#6fa8ff','#f0d267','#f06a5f']);
+  assert.deepEqual(c.trajectorySettings({trajectory_colors:['#71d083','#f07474','#6ca8ff','#f2d35e']}).colors, ['#71d083','#6fa8ff','#f0d267','#f06a5f'],
+    'the old defaults were stored with every settings save, not chosen');
+  assert.deepEqual(c.trajectorySettings({trajectory_colors:['#71d083','#F07474','#6ca8ff','#123456']}).colors, ['#71d083','#6fa8ff','#f0d267','#123456']);
+  assert.deepEqual(c.trajectorySettings({trajectory_colors:['#71d083','#6fa8ff','#f0d267','#F08FC0']}).colors, ['#71d083','#6fa8ff','#f0d267','#f06a5f'],
+    'the pink D default (26–28.11.2026) moves to the reddish one');
+  assert.deepEqual(c.trajectorySettings({trajectory_colors:['#112233','#6ca8ff','#f07474','#abcdef']}).colors, ['#112233','#6ca8ff','#f07474','#abcdef'],
+    'an old default colour moved to another letter is a deliberate choice');
+});
+test('map wheel zoom follows the scroll amount and is capped per event', () => {
+  assert.equal(c.wheelZoomStep(0), 0);
+  assert.ok(c.wheelZoomStep(-4) > 0 && c.wheelZoomStep(-4) < .01, 'a small trackpad step zooms in a little');
+  assert.equal(c.wheelZoomStep(-1000), .12);
+  assert.equal(c.wheelZoomStep(1000), -.12);
+  assert.ok(Math.abs(c.wheelZoomStep(3, 1) + .072) < 1e-9, 'line mode counts 16 px per line');
+  assert.equal(c.wheelZoomStep(NaN), 0);
+});
+test('chart line width accepts 0.5–5 px in half-pixel steps and falls back to 1 px', () => {
+  for (const ok of [.5, 1, 2, 2.5, 5]) assert.equal(c.chartLineWidth(ok), ok);
+  for (const bad of [0, .25, 1.2, 5.5, NaN, '2', null, undefined, {}]) assert.equal(c.chartLineWidth(bad), 1);
+});
+test('charts toolbar keeps one X-axis toggle, exclusive Charts…/help panels, text actions for map and icon toggle for follow, and a quiet unmatched readout',async()=>{
+  const ui=bootViewer(),{get,settle}=ui;
+  ui.app.saveFollowCursor=async enabled=>{ui.saves.push({follow_cursor:enabled});};ui.app.saveChartLayout=async()=>{};
+  for(const id of ['chartOptions','analysisHelp'])get(id).hidden=true;
+  await settle();
+  assert.equal(get('title').textContent,'Test · сравнение кругов');assert.equal(get('backLink').textContent,'← Сессия');
+  // «Графики…» и «?» открывают одну панель за раз; сброс раскладки находится внутри «Графики…».
+  get('analysisHelpToggle').events.click();
+  assert.equal(get('analysisHelp').hidden,false);assert.equal(get('analysisHelpToggle').getAttribute('aria-expanded'),'true');assert.equal(get('chartOptions').hidden,true);
+  assert.match(get('method').textContent,/Анализ/);assert.match(get('smoothingStatus').textContent,/сглаживания/);assert.equal(get('analysisSettings').hidden,false);
+  get('chartLayoutToggle').events.click();
+  assert.equal(get('chartOptions').hidden,false);assert.equal(get('analysisHelp').hidden,true);assert.equal(get('analysisHelpToggle').getAttribute('aria-expanded'),'false');
+  get('chartLayoutToggle').events.click();assert.equal(get('chartOptions').hidden,true);assert.equal(get('chartLayoutToggle').getAttribute('aria-expanded'),'false');
+  // Скрытие — в шапке карты; возврат — у оси графиков. Фокус следует за действием.
+  let focused;
+  for(const id of ['hideMap','showMap'])get(id).focus=()=>{focused=id;};
+  assert.equal(get('hideMap').textContent,'Скрыть карту');assert.equal(get('showMap').hidden,true);
+  get('hideMap').events.click();
+  assert.equal(get('mapPanel').hidden,true);assert.equal(get('showMap').textContent,'Показать карту');assert.equal(get('showMap').hidden,false);assert.equal(focused,'showMap');
+  get('showMap').events.click();assert.equal(get('mapPanel').hidden,false);assert.equal(get('showMap').hidden,true);assert.equal(focused,'hideMap');
+  // Слежение за курсором — значок с aria-pressed, настройка сохраняется.
+  assert.equal(get('followCursor').getAttribute('aria-pressed'),'true');
+  get('followCursor').events.click();assert.equal(get('followCursor').getAttribute('aria-pressed'),'false');assert.deepEqual(ui.saves.at(-1),{follow_cursor:false});
+  // Ось X: повторное нажатие активного сегмента ничего не сбрасывает.
+  get('cursor').events.input({target:{value:'300'}});await settle();
+  get('axisMetres').events.click();await settle();assert.equal(get('cursor').value,300);
+  // D (three:1) несовместим: прочерк вместо фразы, пояснение — в подсказке.
+  get('addLap').events.click();await settle();get('addLap').events.click();await settle();
+  get('cursor').events.input({target:{value:'500'}});await settle();
+  assert.equal(get('cursorSpeedD').textContent,'—');assert.equal(get('cursorTimeD').textContent,'');assert.equal(get('cursorDeltaD').textContent,'');
+  assert.equal(get('cursorLapD').title,'Нет совпадающей точки трассы');assert.equal(get('cursorLapD').dataset.unmatched,'');
+  assert.match(get('cursorLapC').title,/^прод\. .* g · попер\. .* g$/);assert.equal(get('cursorLapC').dataset.unmatched,undefined);
+  // RPM покрыт не полностью (99%) только у C: подпись видна, текст продублирован в подсказке заголовка.
+  assert.equal(get('rpmStatus').hidden,false);assert.match(get('rpmTitle').title,/99.0%/);
+  get('removeC').events.click();await settle();
+  // Без C RPM нет ни у одного круга: график скрыт, подпись остаётся объяснением.
+  assert.equal(get('rpmPanel').hidden,true);
+});
+// Порядок A–D задаётся при открытии (из списка сессий — по времени круга); круг, добавленный уже
+// в просмотрщике, встаёт в конец, даже если он быстрее A, и букв остальных не меняет.
+test('a lap added inside the viewer goes last even when faster than A; A–D order is kept',async()=>{
+  const {get,settle}=bootViewer({defaults:['two:1','three:1']});await settle();
+  assert.deepEqual(shownLaps(get),['two:1','three:1']);
+  get('addLap').events.click();await settle();
+  const shown=shownLaps(get);
+  assert.deepEqual(shown.slice(0,2),['two:1','three:1']);assert.equal(shown.length,3);
+  pickSession(get,'C','one');await settle();
+  assert.deepEqual(shownLaps(get),['two:1','three:1','one:1'],'one:1 (0:10.000) is faster than A but stays C');
+  assert.equal(get('chipDeltaC').textContent,'−1.000');
 });

@@ -34,14 +34,89 @@
     return result.version.sector_names.map((name,index)=>({name,ms:lap?.sector_ms?.[index]??null,
       best:!!(active&&result.summary?.sources?.[index]?.lap_ids?.includes(lapId)),reason:lap?.reason_code||lap?.reason||''}));
   }
+  // Совпадает с серверной проверкой уникальности: регистр и лишние пробелы не важны.
+  const trackKey=name=>String(name||'').trim().split(/\s+/).join(' ').toLocaleLowerCase();
+  function trackForName(tracks, name) {const key=trackKey(name);return key?tracks.find(track=>trackKey(track.name)===key)||null:null;}
+  function duplicateTrackIds(tracks) {
+    const seen=new Map(), result=new Set();
+    for(const track of tracks){const key=trackKey(track.name);if(seen.has(key)){result.add(seen.get(key));result.add(track.id);}else seen.set(key,track.id);}
+    return result;
+  }
   function latestSectorSetupSession(sessions) {
     const latest=[...sessions].sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''))[0];
     return latest?.status==='ready'&&latest.full_lap_count>0&&!latest.sector_binding?.configuration_id?latest:null;
   }
-  const helpers={pointAt,gateGeometry,nearestPosition,defaultGates,sectorCells,latestSectorSetupSession};
+  // Карточки списка «Трассы»: каждая трасса из сессий библиотеки (по названию, без учёта регистра и
+  // лишних пробелов) и каждая локальная трасса с конфигурациями, даже без сессий. Сначала — трассы
+  // с самыми свежими сессиями, затем трассы без сессий по названию. У тёзок в local_tracks сессии
+  // достаются первой из них.
+  function trackCards(tracks, sessions) {
+    const sessionName=session=>session.track_display||session.track||'';
+    const cards=new Map(), byRecent=[...sessions].sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
+    for(const session of byRecent) {
+      const key=trackKey(sessionName(session));
+      if(!cards.has(key))cards.set(key,{key,name:sessionName(session),track:null,configurations:[],sessions:[],outline:[]});
+      const card=cards.get(key);card.sessions.push(session);
+      if(!card.outline.length&&Array.isArray(session.track_outline)&&session.track_outline.length>=2)card.outline=session.track_outline;
+    }
+    const result=[...cards.values()], extra=[];
+    // Порядок API (название, id) стабилен: сессии достаются одной и той же из тёзок.
+    for(const track of tracks) {
+      const card=cards.get(trackKey(track.name));
+      if(card&&!card.track){card.track=track;card.name=track.name;card.configurations=track.configurations;continue;}
+      extra.push({key:'track:'+track.id,name:track.name,track,configurations:track.configurations,sessions:[],outline:[]});
+    }
+    return [...result,...extra.sort((a,b)=>String(a.name).localeCompare(String(b.name))||a.key.localeCompare(b.key))];
+  }
+  // Плашка пересчёта сессий конфигурации: доля — завершённые задания плюс ход идущих; задание,
+  // которого уже нет в очереди, считается завершённым. Ошибки перечисляются, плашка с ними не прячется сама.
+  function recalcToastModel(ids, jobs) {
+    const byId=new Map(jobs.map(job=>[job.id,job])), total=ids.length;
+    const rows=ids.map(id=>byId.get(id)||{id,status:'completed',progress:1});
+    const active=rows.filter(job=>['queued','running','cancelling'].includes(job.status));
+    const failed=rows.filter(job=>['failed','interrupted','cancelled'].includes(job.status));
+    const done=rows.length-active.length-failed.length;
+    const fraction=total?(done+failed.length+active.reduce((sum,job)=>sum+Math.max(0,Math.min(1,Number(job.progress)||0)),0))/total:1;
+    return {state:active.length?'running':failed.length?'warning':'done',total,done,failed,fraction};
+  }
+  // Адрес новой разметки трассы (сразу черновик). Уникальный `new` гарантирует hashchange, даже если черновик уже открыт.
+  function createTrackHash(name, sourceId, now) {
+    return '#tracks&new='+now+(name!=null?'&track='+encodeURIComponent(name):'')+(sourceId?'&source='+encodeURIComponent(sourceId):'');
+  }
+  // Куда уходит «Отмена» редактора разметки: правки отброшены, редактор закрыт. И у сохранённой
+  // конфигурации, и у несохранённого черновика — назад к сессии, из которой пришли, иначе к списку
+  // трасс без выбора. Черновик открывается сразу, без промежуточной формы, поэтому отмена не может
+  // вести на адрес создания: он снова открыл бы черновик. Адрес всегда отличается от текущего:
+  // раньше «Отмена» перерисовывала тот же редактор, и при неизменённой конфигурации ничего не происходило.
+  function cancelEditorHash({hash='', sourceId='', now=Date.now()}={}) {
+    const target=sourceId?'#session='+encodeURIComponent(sourceId):'#tracks';
+    return target===hash?'#tracks&new='+now:target;
+  }
+  const sessionKey=session=>session.id||session.session_id;
+  const sessionTrack=session=>session?.track_display||session?.track||'';
+  // Опорная сессия нового черновика: сессия-источник, если она готова и относится к этой трассе
+  // (или трасса не задана), иначе последняя готовая сессия трассы с полными кругами. Пустая
+  // строка — подставить нечего, тогда показывается форма выбора с пояснением.
+  function draftReferenceSession(sessions, trackName, sourceId='') {
+    const ready=sessions.filter(session=>session.status==='ready'&&(trackName==null||trackKey(sessionTrack(session))===trackKey(trackName)))
+      .sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
+    const own=sourceId&&ready.find(session=>sessionKey(session)===sourceId);
+    if(own)return sourceId;
+    const latest=ready.find(session=>session.full_lap_count>0);
+    return latest?sessionKey(latest):'';
+  }
+  // Имя новой конфигурации по умолчанию не повторяет уже существующие у трассы: «Основная конфигурация 2» и т. д.
+  function uniqueConfigurationName(base, names=[]) {
+    const taken=new Set(names.map(trackKey));
+    if(!taken.has(trackKey(base)))return base;
+    let number=2;while(taken.has(trackKey(base+' '+number)))number++;
+    return base+' '+number;
+  }
+  const helpers={pointAt,gateGeometry,nearestPosition,defaultGates,sectorCells,latestSectorSetupSession,trackForName,duplicateTrackIds,trackCards,recalcToastModel,createTrackHash,cancelEditorHash,draftReferenceSession,uniqueConfigurationName};
   if(typeof module!=='undefined'&&module.exports)module.exports=helpers;
   if(typeof document==='undefined')return;
-  function create({api,t,duration,getSessions,onResults,report}) {
+  function create({api,t,duration,getSessions,onResults,report,nudge}) {
+    nudge=nudge||((target,message,status)=>{if(status)status.textContent=message;target?.focus();});
     const $=id=>document.getElementById(id), node=(tag,value='',cls='')=>{const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;return el;};
     const button=(label,handler,cls='')=>{const el=node('button',t(label),cls);el.type='button';el.onclick=handler;return el;};
     const svg=(tag,attrs={},content)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);if(content!==undefined)el.textContent=content;return el;};
@@ -53,6 +128,8 @@
     const startupKey='phasta-sector-startup-checked';
     let startupChecked=false, startupSession=null, startupTimer=null;
     try{startupChecked=global.sessionStorage.getItem(startupKey)==='yes';}catch(_){}
+    const brakingKey='phasta-sector-braking';
+    try{showBraking=global.localStorage.getItem(brakingKey)!=='off';}catch(_){}
     function dismissStartupPrompt(){clearTimeout(startupTimer);startupSession=null;$('sectorStartupPrompt').hidden=true;}
     function armStartupTimer(){clearTimeout(startupTimer);startupTimer=setTimeout(dismissStartupPrompt,45000);}
     function renderStartupPrompt(){
@@ -75,15 +152,18 @@
       if(startupSession){renderStartupPrompt();armStartupTimer();}
     }
     let calculationJobs=[], calculationSignature='', starting=new Set(), handledJobs=new Set(), calculationErrors=new Map();
-    let sessionId='', result=null, sessionEpoch=0, editorEpoch=0, tracks=[], draft=null, configuration=null, dirty=false, sourceId='', activeGate=0, busy=false;
+    let recalcBatch=null, recalcHideTimer=0, braking={key:'',data:null}, showBraking=true, createTrack=null, notice='', sessionId='', result=null, sessionEpoch=0, editorEpoch=0, tracks=[], draft=null, configuration=null, dirty=false, sourceId='', activeGate=0, busy=false, fetchedSessions=[], draftMoreOpen=false;
+    // Список сессий приложения; если «Трассы» открыты по адресу до первого опроса библиотеки — свой запрос.
+    const allSessions=()=>{const rows=getSessions();return rows.length?rows:fetchedSessions;};
     const reasonKeys={raw_gps_unavailable:'Исходные GPS-данные недоступны. Повтори анализ записи.',partial_lap:'Неполный круг',invalid_boundaries:'Некорректные официальные границы круга',missing_boundary:'Нет достоверных соседних GPS-отсчётов на границе круга',invalid_gps:'Недостоверный GPS-отсчёт внутри круга или у его границы',gps_time:'Дубликат или обратный ход времени GPS',gps_gap:'Разрыв GPS превышает допустимый интервал записи',gps_jump:'Скачок GPS: скорость перемещения превышает допустимую',start_mismatch:'Официальный старт/финиш несовместим с разметкой',geometry_mismatch:'Траектория несовместима с конфигурацией трассы',reverse_direction:'Обратное направление движения',missing_gate:'Нет пересечения границы в нужном участке трассы',ambiguous_gate:'Неоднозначное или повторное пересечение границы',reverse_gate:'Пересечение границы против направления движения',gate_order:'Нарушен порядок прохождения границ'};
     function reason(value) {return t(reasonKeys[value]||value||'Недостаточно данных');}
     function configureURL(id, configId=''){return '#tracks&source='+encodeURIComponent(id)+(configId?'&configuration='+encodeURIComponent(configId):'');}
-    function resetSession(id) {sessionId=id;sessionEpoch++;result=null;$('sessionSectors').replaceChildren(node('p',t('Загрузка секторов…'),'small muted'));return sessionEpoch;}
+    // Пока секторы загружаются, их действий и уведомлений нет: чтение быстрое и не запускает расчёт.
+    function resetSession(id) {sessionId=id;sessionEpoch++;result=null;$('sessionSectors').replaceChildren();renderActions('none');return sessionEpoch;}
     async function loadSession(id) {
       const token=resetSession(id);
       try {const data=await api('sessions/'+id+'/sectors');if(token!==sessionEpoch)return;result=data;renderSession();onResults();}
-      catch(error){if(token!==sessionEpoch)return;$('sessionSectors').replaceChildren(node('p',error.message,'warning'),link('Настроить сектора',configureURL(id),'button'));}
+      catch(error){if(token!==sessionEpoch)return;$('sessionSectors').replaceChildren(node('p',error.message,'warning'));renderActions('setup');onResults();}
     }
     async function updateSession(patch) {
       const id=sessionId, token=++sessionEpoch;
@@ -104,6 +184,7 @@
       finally{starting.delete(id);if(id===sessionId)renderSession();}
     }
     async function syncJobs(jobs) {
+      if(recalcBatch)renderRecalcToast(jobs);
       const next=jobs.filter(job=>job.kind==='sectors'),signature=JSON.stringify(next);
       if(signature===calculationSignature)return;
       calculationSignature=signature;calculationJobs=next;
@@ -114,53 +195,66 @@
       }
       if(result)renderSession();
     }
-    function renderCalculation(host,actions) {
+    function renderCalculation(host,offer) {
       const job=currentJob(), running=starting.has(sessionId)||jobActive(job);
-      const recalculate=button('Пересчитать сектора',startCalculation,'primary');
-      recalculate.id='recalculateSectors';recalculate.disabled=!!running;actions.append(recalculate);
       const progress=node('div','','sector-calculation');progress.id='sectorCalculationStatus';progress.setAttribute('role','status');
-      if(running) {
-        const fraction=Math.max(0,Math.min(1,job?.progress||0)),bar=node('progress');bar.max=1;bar.value=fraction;bar.id='sectorCalculationProgress';bar.setAttribute('aria-label',t('Ход пересчёта секторов'));
-        const message=starting.has(sessionId)||job?.status==='queued'?t('Пересчёт в очереди…'):t('Пересчёт секторов: {percent}%',{percent:Math.round(fraction*100)});
-        progress.append(node('p',message,'small'),bar);
-        if(job?.total_laps)progress.append(node('p',t('Обработано кругов: {done} из {total}',{done:job.completed_laps,total:job.total_laps}),'small muted'));
-      }else if(calculationErrors.has(sessionId))progress.append(node('p',calculationErrors.get(sessionId),'warning'));
-      else if(job&&['failed','cancelled','interrupted'].includes(job.status)) {
+      // Пересчёт предлагается только при неготовых секторах: компактное уведомление над таблицей, не зелёная кнопка.
+      if(offer||running) {
+        const fraction=Math.max(0,Math.min(1,job?.progress||0));
+        const line=node('p','','sector-notice'), recalculate=button('Пересчитать сектора',startCalculation,'sector-notice-action');
+        recalculate.id='recalculateSectors';recalculate.disabled=!!running;
+        const message=!running?t('Разметка или запись изменились'):starting.has(sessionId)||job?.status==='queued'?t('Пересчёт в очереди…'):t('Пересчёт секторов: {percent}%',{percent:Math.round(fraction*100)});
+        line.append(node('span',message),recalculate);progress.append(line);
+        if(running) {
+          const bar=node('progress');bar.max=1;bar.value=fraction;bar.id='sectorCalculationProgress';bar.setAttribute('aria-label',t('Ход пересчёта секторов'));progress.append(bar);
+          if(job?.total_laps)progress.append(node('p',t('Обработано кругов: {done} из {total}',{done:job.completed_laps,total:job.total_laps}),'small muted'));
+        }
+      }
+      if(!running&&calculationErrors.has(sessionId))progress.append(node('p',calculationErrors.get(sessionId),'warning'));
+      else if(!running&&job&&['failed','cancelled','interrupted'].includes(job.status)) {
         progress.append(node('p',t(job.status==='failed'?'Не удалось пересчитать сектора. Повтори попытку.':'Пересчёт прерван. Можно запустить снова.'),'warning'));
         if(job.error?.message)progress.append(node('p',t(job.error.message),'small muted'));
-      }else if(job?.status==='completed'&&result.status==='ready'&&job.result?.version_id===result.version.id)progress.append(node('p',t('Пересчёт завершён'),'small muted'));
-      host.append(progress);return running;
+      }
+      if(progress.childNodes.length)host.append(progress);
+      return running;
+    }
+    function menuItem(label,handler,disabled=false) {const el=button(label,handler);el.setAttribute('role','menuitem');el.tabIndex=-1;el.disabled=disabled;return el;}
+    function menuLink(label,href) {const el=link(label,href);el.setAttribute('role','menuitem');el.tabIndex=-1;return el;}
+    let menuSignature='';
+    // Действия секторов — в шапке блока «Круги»: без разметки — тихая ссылка «Настроить сектора»,
+    // с разметкой — меню «Секторы ⚙». Меню перерисовывается только при изменении содержимого, чтобы не сбить фокус.
+    function renderActions(mode,running=false) {
+      const setup=$('sectorSetup'), anchor=$('sectorMenuAnchor'), menu=$('sectorMenu');
+      setup.hidden=mode!=='setup';anchor.hidden=mode!=='menu';
+      if(mode==='setup'){setup.href=configureURL(sessionId);setup.title=result&&!result.version?t('Разметка не выбрана. Создай её или привяжи существующую конфигурацию.'):'';}
+      const ready=result?.status==='ready', signature=JSON.stringify([mode,sessionId,ready,running,result?.configuration?.id,result?.version?.id,result?.version?.number,global.LapScopeI18n?.language]);
+      if(signature===menuSignature)return;
+      menuSignature=signature;
+      if(mode!=='menu'){menu.hidden=true;menu.replaceChildren();return;}
+      const info=node('div',configName(result.configuration)+' · '+t('Версия {number}',{number:result.version.number}),'action-menu-info');
+      info.id='sectorMenuInfo';info.setAttribute('role','none');menu.setAttribute('aria-describedby',info.id);
+      const items=[menuLink('Разметка секторов…',configureURL(sessionId,result.configuration?.id))];
+      if(ready)items.push(menuItem('Круги для расчёта…',openSelection,running));
+      items.push(menuItem('Выбрать версию разметки…',openVersions));
+      menu.replaceChildren(...items,info);
     }
     function renderSession() {
       const host=$('sessionSectors');host.replaceChildren();
       if(!result)return;
-      const actions=node('div','','button-row'), head=node('div','','panel-head');
-      actions.append(link(result.version?'Секторы трассы':'Настроить сектора',configureURL(sessionId,result.configuration?.id),'button'));
-      if(!result.version) {head.append(node('h3',t('Секторы трассы')),actions);host.append(head,node('p',t('Разметка не выбрана. Создай её или привяжи существующую конфигурацию.'),'small muted'));return;}
-      const running=renderCalculation(host,actions);
-      if(result.status!=='ready') {
-        head.append(node('h3',t(running?'Пересчёт секторов':'Нужен пересчёт секторов')),actions);host.prepend(head);
-        host.append(node('p',configName(result.configuration)+' · '+t('Версия {number}',{number:result.version.number}),'small muted'),node('p',t(running?'Результаты появятся после завершения расчёта.':'Конфигурация или разметка изменена. Нажми «Пересчитать сектора», чтобы обновить времена.'),'small muted'));
-        if(result.status==='unavailable')host.append(node('p',reason(result.reason),'warning'));
-        host.append(button('Выбрать версию разметки',openVersions));
-        return;
-      }
-      const selection=button('Круги для расчёта',openSelection);selection.disabled=!!running;actions.append(selection);
-      const summary=result.summary||{}, copy=node('div','','sector-best-pair'),actual=node('div'),theoretical=node('div');
-      actual.append(node('span',t('Лучший круг сессии'),'small muted'),node('strong',duration(summary.official_best_ms),'sector-actual sector-best-time'));
-      theoretical.append(node('span',t('Теоретический лучший'),'small muted'),node('strong',summary.theoretical_best_ms==null?t('Недостаточно данных'):duration(summary.theoretical_best_ms),'sector-theoretical sector-best-time'));
-      copy.append(actual,theoretical);
-      head.append(copy,actions);host.prepend(head);
-      if(summary.best_lap_ms!=null)host.append(node('p',t(summary.best_lap_ms===summary.official_best_ms?'Разница: {gap} с':'Лучший круг в расчёте: {time} · Разница: {gap} с',{time:duration(summary.best_lap_ms),gap:(summary.gap_ms/1000).toFixed(3)}),'small'));
-      host.append(node('p',t('По {active} из {full} полных кругов этой сессии',{active:summary.active_count||0,full:summary.full_count||0})+' · '+t(result.excluded_lap_ids?.length?'Ручной выбор кругов':'Все пригодные круги'),'small muted'));
+      if(!result.version){renderActions('setup');return;}
+      // Лучший, теоретический лучший (с оговоркой о сумме лучших секторов во всплывающей подсказке) и разница —
+      // в строке показателей шапки сессии (web/app.js); источники видны по фиолетовым ячейкам таблицы.
+      // Здесь — только уведомления о расчёте и оговорки, когда они применимы.
+      const running=renderCalculation(host,result.status!=='ready');
+      renderActions('menu',running);
+      if(result.status==='unavailable')host.append(node('p',reason(result.reason),'warning'));
+      if(result.status!=='ready')return;
+      const summary=result.summary||{};
+      if(summary.theoretical_best_ms==null){const missing=node('p',t('Теоретический лучший: недостаточно данных'),'small muted');missing.id='sectorTheoreticalMissing';host.append(missing);}
+      if(summary.best_lap_ms!=null&&summary.best_lap_ms!==summary.official_best_ms)host.append(node('p',t('Лучший круг в расчёте: {time} · Разница: {gap} с',{time:duration(summary.best_lap_ms),gap:(summary.gap_ms/1000).toFixed(3)}),'small'));
+      if(result.excluded_lap_ids?.length)host.append(node('p',t('По {active} из {full} полных кругов этой сессии',{active:summary.active_count||0,full:summary.full_count||0})+' · '+t('Ручной выбор кругов'),'small muted'));
       if(summary.active_count===1)host.append(node('p',t('Один пригодный круг: теоретический лучший равен его времени.'),'small muted'));
       if(summary.official_best_lap_ids?.length&&!summary.official_best_lap_ids.some(id=>summary.active_lap_ids?.includes(id)))host.append(node('p',t('Официальный лучший круг сессии {time} не входит в расчёт.',{time:duration(summary.official_best_ms)}),'small sector-caution'));
-      if(result.status==='unavailable')host.append(node('p',reason(result.reason),'warning'));
-      const details=node('details','','sector-details');details.append(node('summary',t('Источники секторов и разметка')));
-      for(const source of summary.sources||[])details.append(node('p',source.name+' — '+duration(source.sector_ms)+' · '+t('Круги')+' '+source.laps.join(', '),'small num'));
-      details.append(node('p',configName(result.configuration)+' · '+t('Версия {number}',{number:result.version.number}),'small muted'));
-      details.append(button('Выбрать версию разметки',openVersions));
-      host.append(details,node('p',t('Сумма лучших секторов — не реально проеханный круг и не обещание достижимого времени.'),'small muted sector-explanation'));
     }
     function openSelection() {
       const dialog=$('sectorSelectionDialog'), list=$('sectorSelectionList'), excluded=new Set(result.excluded_lap_ids||[]);list.replaceChildren();
@@ -201,74 +295,205 @@
         const data=await api('tracks');if(token!==editorEpoch)return;tracks=data.tracks;renderCatalog();
         let configId=params.get('configuration')||'';
         if(!configId&&sourceId&&!params.has('new')){const sectors=await api('sessions/'+sourceId+'/sectors');if(token!==editorEpoch)return;configId=sectors.configuration?.id||'';}
-        if(configId)await selectConfiguration(configId,token);else showCreate(token);
-        if(token===editorEpoch)$('tracksStatus').textContent='';
-        if(!configId&&sourceId&&params.get('setup')==='1')await loadReference(sourceId,token);
+        const message=notice;notice='';
+        // Без разметки — сразу черновик: из сессии («Настроить сектора», в том числе `setup=1` из подсказки
+        // на старте) и из карточки трассы (`track`). `new` без трассы (после удаления, после отмены) — обзор.
+        if(configId){await selectConfiguration(configId,token);if(token===editorEpoch)$('tracksStatus').textContent=message;}
+        else if(params.has('track')||(sourceId&&!params.has('new'))){$('tracksStatus').textContent=message;await startDraft(token,params.has('track')?params.get('track'):undefined);}
+        else{showOverview();$('tracksStatus').textContent=message;}
       }catch(error){if(token===editorEpoch)$('tracksStatus').textContent=error.message;}
     }
+    // Новый черновик без формы настроек: трасса — из сессии-источника или карточки, опорная сессия —
+    // источник или последняя подходящая сессия трассы, опорный круг — лучший пригодный (выбирает backend),
+    // название конфигурации — по умолчанию. Если подставить нечего или опорный круг не строится —
+    // форма выбора опорной сессии с понятной причиной.
+    async function startDraft(token, trackName) {
+      if(!getSessions().length){fetchedSessions=(await api('sessions')).sessions||[];if(token!==editorEpoch)return;}
+      if(trackName===undefined&&sourceId){const session=allSessions().find(row=>sessionKey(row)===sourceId);trackName=session?sessionTrack(session):undefined;}
+      createTrack=trackName??null;draftMoreOpen=false;
+      // Сессия-источник, которой нет в списке, всё равно пробуется: backend сам скажет, если круга нет.
+      const id=trackName===undefined?sourceId:draftReferenceSession(allSessions(),trackName,sourceId);
+      if(!id){showCreate(token,trackName);$('tracksStatus').textContent=t('Для разметки нужна готовая сессия этой трассы с полным кругом.');return;}
+      $('trackEditor').replaceChildren(node('p',t('Подготовка опорного круга…'),'small muted'));renderCatalog();
+      const error=await loadReference(id,token);
+      if(error&&token===editorEpoch){showCreate(token,trackName);$('tracksStatus').textContent=error;}
+    }
+    const svgBox=(cls,label)=>svg('svg',{viewBox:'0 0 100 100',class:cls,role:'img','aria-label':label});
+    const scaled=points=>points.map(([x,y])=>`${6+x*88},${6+y*88}`).join(' ');
+    // Мини-схема трассы: линия лучшего круга сессии (Library.track_outline) или опорная линия разметки.
+    function trackThumb(card) {
+      const box=node('span','','track-card-thumb'), points=card.outline.length>=2?card.outline:(card.configurations.find(config=>config.preview)?.preview.sectors.flat()||[]);
+      if(points.length<2)return box;
+      const drawing=svgBox('',t('Схема трассы {track}',{track:card.name||t('Без названия трека')}));
+      drawing.append(svg('polyline',{points:scaled(points),fill:'none',stroke:'currentColor','stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'}));
+      drawing.append(svg('circle',{cx:6+points[0][0]*88,cy:6+points[0][1]*88,r:5,fill:'var(--a)'}));box.append(drawing);return box;
+    }
+    // Мини-схема конфигурации: те же цвета секторов, что на большой карте, и точки границ.
+    function layoutThumb(config) {
+      const box=node('span','','track-config-thumb'), preview=config.preview;
+      if(!preview?.sectors?.length)return box;
+      const drawing=svgBox('',t('Секторы конфигурации {name}',{name:config.name}));
+      preview.sectors.forEach((points,index)=>drawing.append(svg('polyline',{points:scaled(points),fill:'none',stroke:colors[index%colors.length],'stroke-width':6,'stroke-linecap':'round','stroke-linejoin':'round'})));
+      preview.sectors.slice(1).forEach(points=>drawing.append(svg('circle',{cx:6+points[0][0]*88,cy:6+points[0][1]*88,r:6,fill:'#fff',stroke:'#121113','stroke-width':2})));
+      box.append(drawing);return box;
+    }
     function renderCatalog() {
-      const host=$('trackConfigurationList');host.replaceChildren();
-      for(const track of tracks) {
-        const group=node('section','','track-config-group');group.append(node('h3',track.name));
-        for(const config of track.configurations){const item=link('', '#tracks'+(sourceId?'&source='+encodeURIComponent(sourceId):'')+'&configuration='+config.id,'track-config-link');item.append(node('strong',config.name),node('small',directionName(config.direction)+' · '+t('Версия {number}',{number:config.version_number}),'muted'));if(configuration?.id===config.id)item.setAttribute('aria-current','true');group.append(item);}host.append(group);
+      const host=$('trackConfigurationList'), duplicates=duplicateTrackIds(tracks), cards=trackCards(tracks,allSessions());host.replaceChildren();
+      if(!cards.length){host.append(node('p',t('Трасс пока нет. Импортируй запись или скачай её с прибора.'),'small muted'));return;}
+      for(const card of cards) {
+        const ready=card.sessions.filter(session=>session.status==='ready'), name=card.name||t('Без названия трека');
+        const group=node('section','','track-card');if(createTrack!==null&&!configuration&&trackKey(createTrack)===trackKey(card.name)&&!card.key.startsWith('track:'))group.classList.add('active');
+        const head=node('div','','track-card-head'), copy=node('div','','track-card-copy');
+        copy.append(node('h3',name),node('small',[t('сессий: {count}',{count:card.sessions.length}),card.configurations.length?t('конфигураций: {count}',{count:card.configurations.length}):''].filter(Boolean).join(' · '),'muted'));
+        head.append(trackThumb(card),copy);group.append(head);
+        if(card.track&&duplicates.has(card.track.id))group.append(node('p',t('Есть другая трасса с таким же названием.'),'small sector-caution track-duplicate'));
+        for(const config of card.configurations) {
+          const item=link('','#tracks'+(sourceId?'&source='+encodeURIComponent(sourceId):'')+'&configuration='+config.id,'track-config-link'), text=node('span','','track-config-copy');
+          text.append(node('strong',config.name),node('small',[directionName(config.direction),t('Версия {number}',{number:config.version_number}),t('сессий: {count}',{count:config.bound_session_count||0})].join(' · '),'muted'));
+          item.append(layoutThumb(config),text);if(configuration?.id===config.id)item.setAttribute('aria-current','true');group.append(item);
+        }
+        if(!card.configurations.length)group.append(node('p',t('Разметки секторов пока нет.'),'small muted track-card-empty'));
+        // Новая разметка — из карточки трассы: опорная запись выбирается только среди сессий этой трассы.
+        if(ready.length&&!card.key.startsWith('track:')) {
+          const add=button(card.configurations.length?'+ Конфигурация':'Создать разметку',()=>{location.hash=createTrackHash(card.name,sourceId,Date.now());},'track-add-configuration');
+          add.dataset.track=card.name;group.append(add);
+        }
+        host.append(group);
       }
-      if(!tracks.length)host.append(node('p',t('Локальных конфигураций пока нет.'),'small muted'));
-      host.append(button('Новая конфигурация',()=>{if(dirty){location.hash='#tracks&new='+Date.now()+(sourceId?'&source='+encodeURIComponent(sourceId):'');return;}configuration=null;showCreate(editorEpoch);},'track-new-configuration'));
     }
-    function sourceChoice(selectedId) {
-      const select=node('select');select.id='trackSourceSession';select.append(option(t('Выбери опорную сессию'),''));
-      for(const session of getSessions().filter(item=>item.status==='ready'))select.append(option([session.track_display||session.track,session.configuration,session.date,session.start_time,session.source_name].filter(Boolean).join(' · '),session.id||session.session_id));
-      select.value=selectedId;return select;
+    function sourceChoice(selectedId, trackName) {
+      const select=node('select');select.id='trackSourceSession';
+      const ready=allSessions().filter(item=>item.status==='ready'&&(trackName==null||trackKey(item.track_display||item.track)===trackKey(trackName)))
+        .sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
+      // Для своей трассы опорная — последняя сессия с полными кругами; общий список (без трассы) начинается с подсказки.
+      // Сессия-источник другой трассы (форма из карточки другой трассы) не выбирается: её нет в списке.
+      const own=ready.length&&!ready.some(item=>(item.id||item.session_id)===selectedId)?'':selectedId;
+      const latest=ready.find(item=>item.full_lap_count>0)||ready[0], preferred=own||(trackName!=null&&latest?latest.id||latest.session_id:'');
+      if(!preferred)select.append(option(t('Выбери опорную сессию'),''));
+      for(const session of ready)select.append(option([trackName==null?session.track_display||session.track:'',session.configuration,session.date,session.start_time,session.source_name].filter(Boolean).join(' · '),session.id||session.session_id));
+      select.value=preferred;return select;
     }
-    function refreshSources() {const select=$('trackSourceSession');if(!select||select.disabled)return;const value=select.value||sourceId, fresh=sourceChoice(value);select.replaceChildren(...fresh.children);select.value=value;if($('trackCreateDraft'))$('trackCreateDraft').disabled=!select.value;}
-    function showCreate(token) {
-      const host=$('trackEditor');host.replaceChildren();configuration=null;draft=null;dirty=false;renderCatalog();
-      host.append(node('h2',t('Новая конфигурация')),node('p',t('Выбери запись с полным кругом и достоверным GPS. Название само по себе не подтверждает совпадение трассы.'),'small muted'));
+    function refreshSources() {if(!$('tracksScreen').hidden&&!busy)renderCatalog();const select=$('trackSourceSession');if(!select||select.disabled)return;const value=select.value||sourceId, fresh=sourceChoice(value,createTrack??undefined);select.replaceChildren(...fresh.children);select.value=value;if($('trackSourceEmpty'))$('trackSourceEmpty').hidden=!!select.value||select.options.length>1;}
+    // Без выбранной конфигурации справа — короткая подсказка, а не форма с выбором из всех сессий.
+    function showOverview() {
+      const host=$('trackEditor');host.replaceChildren();configuration=null;draft=null;dirty=false;createTrack=null;renderCatalog();
+      host.append(node('h2',t('Секторы трасс'),'track-create-title'),node('p',t('Выбери конфигурацию слева, чтобы изменить разметку, или создай разметку в карточке трассы.'),'small muted track-create-hint'));
+    }
+    function showCreate(token, trackName) {
+      const host=$('trackEditor');host.replaceChildren();configuration=null;draft=null;dirty=false;
+      if(trackName===undefined&&sourceId){const session=allSessions().find(row=>(row.id||row.session_id)===sourceId);trackName=session?session.track_display||session.track||'':undefined;}
+      createTrack=trackName??null;renderCatalog();
+      host.append(node('h2',t('Новая конфигурация'),'track-create-title'));
+      if(trackName!=null)host.append(node('p',trackName||t('Без названия трека'),'track-create-track'));
+      host.append(node('p',t(trackName!=null?'Опорная линия строится по лучшему полному кругу выбранной записи. Нужны полный круг и достоверный GPS.':'Выбери запись с полным кругом и достоверным GPS. Название само по себе не подтверждает совпадение трассы.'),'small muted track-create-hint'));
+      // Форма создания — узкая колонка: поле выбора не растягивается на всю панель, кнопка и ссылка — одной строкой.
+      const form=node('div','','track-create');host.append(form);
       if(sourceId&&tracks.some(track=>track.configurations.length)) {
         const select=node('select');select.id='trackBindConfiguration';select.append(option(t('Выбрать существующую конфигурацию'),''));
         for(const track of tracks)for(const config of track.configurations)select.append(option(configName(config),config.id));
-        host.append(field('Существующая конфигурация',select));select.onchange=()=>{if(select.value)location.hash=configureURL(sourceId,select.value);};
+        form.append(field('Существующая конфигурация',select));select.onchange=()=>{if(select.value)location.hash=configureURL(sourceId,select.value);};
       }
-      const source=sourceChoice(sourceId), start=button('Создать черновик',()=>loadReference(source.value,token),'primary');start.id='trackCreateDraft';start.disabled=!source.value;source.onchange=()=>{start.disabled=!source.value;};host.append(field('Опорная сессия',source),start);
+      // Без опорной сессии кнопка ведёт к выбору; если готовых сессий нет, подсказывает сначала добавить запись.
+      const source=sourceChoice(sourceId,trackName), start=button('Создать черновик',()=>{
+        if(source.value){loadReference(source.value,token);return;}
+        if(source.options.length>1)nudge(source,t('Сначала выбери опорную сессию.'),$('tracksStatus'));
+        else nudge(empty,t('Для разметки нужна сессия с готовым анализом. Импортируй запись или скачай её с прибора.'),$('tracksStatus'));
+      },'primary');start.id='trackCreateDraft';
+      const empty=link('Перейти к импорту записей','#library','small');empty.id='trackSourceEmpty';empty.hidden=!!source.value||source.options.length>1;
+      const actions=node('div','','button-row track-create-actions');actions.append(start,empty);
+      form.append(field('Опорная сессия',source),actions);
     }
-    async function loadReference(id,token) {
-      if(!id)return;
+    // Опорный круг сессии → черновик. `keep` — трасса, название и направление, которые остаются при смене
+    // опорной сессии в самом редакторе. Возвращает текст ошибки или пустую строку.
+    async function loadReference(id,token,keep=null) {
+      if(!id)return '';
       if($('trackCreateDraft'))$('trackCreateDraft').disabled=true;
       if($('trackSourceSession'))$('trackSourceSession').disabled=true;
       $('tracksStatus').textContent=t('Подготовка опорного круга…');
-      try {const data=await api('sessions/'+id+'/sector-reference');if(token!==editorEpoch)return;
-        const session=getSessions().find(row=>(row.id||row.session_id)===id);
-        draft={...data,track_name:session?.track_display||session?.track||'',track_id:'',name:session?.configuration||t('Основная конфигурация'),direction:'as_recorded'};activeGate=0;dirty=true;renderEditor();$('tracksStatus').textContent='';
-      }catch(error){if(token===editorEpoch){$('tracksStatus').textContent=error.message;if($('trackCreateDraft'))$('trackCreateDraft').disabled=false;if($('trackSourceSession'))$('trackSourceSession').disabled=false;}}
+      try {const data=await api('sessions/'+id+'/sector-reference');if(token!==editorEpoch)return '';
+        const session=allSessions().find(row=>sessionKey(row)===id), trackName=sessionTrack(session), existing=trackForName(tracks,trackName);
+        if(createTrack===null&&session)createTrack=trackName;
+        // Трасса с тем же названием выбирается сразу: новая — только по явному выбору.
+        const defaults={track_name:existing?.name||trackName,track_id:existing?.id||'',direction:'as_recorded',
+          name:uniqueConfigurationName(session?.configuration||t('Основная конфигурация'),(existing?.configurations||[]).map(config=>config.name))};
+        // Нетронутый черновик не считается несохранённой правкой: его можно снова открыть тем же действием.
+        draft={...data,...(keep||defaults),session_id:id};activeGate=0;dirty=!!keep;renderEditor();$('tracksStatus').textContent='';return '';
+      }catch(error){
+        if(token!==editorEpoch)return '';
+        $('tracksStatus').textContent=error.message;if($('trackCreateDraft'))$('trackCreateDraft').disabled=false;
+        const select=$('trackSourceSession');if(select){select.disabled=false;if(draft?.session_id)select.value=draft.session_id;}
+        return error.message;
+      }
     }
     async function selectConfiguration(id,token) {
       const data=await api('track-configurations/'+id);if(token!==editorEpoch)return;
-      configuration=data.configuration;draft={...structuredClone(data.version),track_name:configuration.track_name,name:configuration.name,direction:configuration.direction};dirty=false;activeGate=0;renderCatalog();renderEditor();
+      configuration=data.configuration;createTrack=null;draft={...structuredClone(data.version),track_name:configuration.track_name,name:configuration.name,direction:configuration.direction};dirty=false;activeGate=0;renderCatalog();renderEditor();
     }
     function renderEditor() {
       if(!draft)return;
       const host=$('trackEditor');host.replaceChildren();
       const title=node('div','','panel-head');title.append(node('h2',configuration?configName(configuration):t('Новая конфигурация')),node('span',configuration?t('Версия {number}',{number:draft.number}):t('Несохранённый черновик'),'small muted'));host.append(title);
       if(!configuration) {
-        const fields=node('div','','track-config-fields'), track=node('input'), name=node('input'), direction=node('select'), chooseTrack=node('select');
-        track.id='trackDraftName';track.maxLength=160;track.value=draft.track_name;name.id='trackDraftConfiguration';name.maxLength=160;name.value=draft.name;
+        // Черновик открывается сразу, без формы настроек: всё подставлено. На виду — трасса, опорный круг и
+        // название конфигурации; выбор трассы, направление и опорная сессия — в свёрнутом блоке ниже.
+        const session=allSessions().find(row=>sessionKey(row)===draft.session_id), trackLabel=node('p',draft.track_name||t('Без названия трека'),'track-create-track');
+        trackLabel.id='trackDraftTrack';host.append(trackLabel);
+        const lap=String(draft.source_lap_id||'').split(':').pop(), when=session?[session.date,session.start_time].filter(Boolean).join(' ')||session.source_name||'':'';
+        if(lap)host.append(node('p',t(when?'Опорный круг — лучший пригодный: круг {lap}, сессия {session}.':'Опорный круг — лучший пригодный: круг {lap}.',{lap,session:when}),'small muted track-draft-reference'));
+        const name=node('input');name.id='trackDraftConfiguration';name.maxLength=160;name.required=true;name.value=draft.name;name.oninput=()=>{draft.name=name.value;dirty=true;};
+        const nameField=field('Название конфигурации',name);nameField.classList.add('track-draft-name');host.append(nameField);
+        // У трассы уже есть разметка — ссылки на неё: из сессии её можно применить вместо создания новой.
+        const known=tracks.find(item=>item.id===draft.track_id)||trackForName(tracks,draft.track_name);
+        if(known?.configurations?.length) {
+          const hint=node('p','','small muted track-draft-existing');hint.id='trackDraftExisting';
+          hint.append(node('span',t(sourceId?'Вместо новой разметки можно применить к этой сессии существующую:':'У этой трассы уже есть разметка:')+' '));
+          known.configurations.forEach((config,index)=>{const item=node('a',config.name);item.href=sourceId?configureURL(sourceId,config.id):'#tracks&configuration='+config.id;if(index)hint.append(node('span',', '));hint.append(item);});
+          host.append(hint);
+        }
+        const more=node('details','','track-draft-more');more.open=draftMoreOpen;more.ontoggle=()=>{draftMoreOpen=more.open;};
+        more.append(node('summary',t('Трасса, направление и опорная сессия')));
+        const fields=node('div','','track-config-fields'), track=node('input'), direction=node('select'), chooseTrack=node('select');
+        track.id='trackDraftName';track.maxLength=160;track.value=draft.track_name;
         chooseTrack.append(option(t('Новая трасса'),''));for(const item of tracks)chooseTrack.append(option(item.name,item.id));chooseTrack.value=draft.track_id||'';track.disabled=!!chooseTrack.value;
-        chooseTrack.onchange=()=>{draft.track_id=chooseTrack.value;track.disabled=!!chooseTrack.value;if(chooseTrack.value){draft.track_name=tracks.find(row=>row.id===chooseTrack.value).name;track.value=draft.track_name;}dirty=true;};
-        track.oninput=()=>{draft.track_name=track.value;dirty=true;};name.oninput=()=>{draft.name=name.value;dirty=true;};
+        chooseTrack.onchange=()=>{draft.track_id=chooseTrack.value;track.disabled=!!chooseTrack.value;if(chooseTrack.value){draft.track_name=tracks.find(row=>row.id===chooseTrack.value).name;track.value=draft.track_name;}trackLabel.textContent=draft.track_name||t('Без названия трека');dirty=true;};
+        track.oninput=()=>{draft.track_name=track.value;trackLabel.textContent=draft.track_name||t('Без названия трека');dirty=true;};
         for(const value of ['as_recorded','clockwise','counterclockwise'])direction.append(option(directionName(value),value));direction.value=draft.direction;direction.onchange=()=>{draft.direction=direction.value;dirty=true;};
-        fields.append(field('Трасса',chooseTrack),field('Название трассы',track),field('Название конфигурации',name),field('Направление',direction));host.append(fields);
+        const source=sourceChoice(draft.session_id,createTrack??undefined);
+        source.onchange=()=>{if(source.value&&source.value!==draft.session_id)loadReference(source.value,editorEpoch,{track_name:draft.track_name,track_id:draft.track_id,name:draft.name,direction:draft.direction});};
+        fields.append(field('Трасса',chooseTrack),field('Название трассы',track),field('Направление',direction),field('Опорная сессия',source));
+        more.append(fields,node('p',t('Другая опорная сессия заменит линию трассы и вернёт границы к равным частям.'),'small muted'));host.append(more);
       }
       host.append(node('p',t('Старт/финиш зафиксирован по записи. Перетащи границы по траектории или используй точные настройки ниже.'),'small muted'));
       const layout=node('div','','track-editor-layout'), map=node('div','','sector-map');map.id='sectorMap';const tools=node('div','','sector-gate-tools');tools.id='sectorGateTools';layout.append(map,tools);host.append(layout);
       const count=node('select');count.id='sectorCount';for(let number=2;number<=6;number++)count.append(option(String(number),number));count.value=draft.gates.length+1;
       count.onchange=()=>{draft.gates=defaultGates(draft.reference,Number(count.value),draft.gates[0]?.width_m||24);draft.sector_names=Array.from({length:Number(count.value)},(_,i)=>'S'+(i+1));activeGate=0;dirty=true;renderMap();renderGateTools();};
       host.append(field('Количество секторов',count));
-      const scope=configuration?t('Новая версия потребует пересчёта в {count} привязанных сессиях. Закреплённые версии сохранятся.',{count:configuration.following_session_count??configuration.bound_session_count??0}):t(sourceId?'После сохранения разметка будет применена к этой сессии.':'Разметка сохранится локально. Сессии можно привязать позже.');
+      const scope=configuration?t('Новая версия потребует пересчёта в {count} привязанных сессиях. Закреплённые версии сохранятся.',{count:configuration.following_session_count??configuration.bound_session_count??0}):t(bindsSource()?'После сохранения разметка будет применена к этой сессии.':'Разметка сохранится локально. Сессии можно привязать позже.');
       host.append(node('p',scope,'small muted'),node('p',t('Равные части — только предложение. Результаты изменятся после сохранения.'),'small muted'));
       const actions=node('div','','button-row'), save=button('Сохранить разметку',saveDraft,'primary');save.id='saveTrackSectors';save.disabled=busy;
-      const cancel=button('Отмена',()=>{dirty=false;if(configuration)selectConfiguration(configuration.id,++editorEpoch).catch(report);else showCreate(++editorEpoch);});cancel.id='trackCancelDraft';actions.append(save,cancel);
+      const cancel=button('Отмена',cancelEditor);cancel.id='trackCancelDraft';actions.append(save,cancel);
       if(sourceId&&configuration){const bind=button('Применить к этой сессии',bindConfiguration);bind.id='trackBindSession';actions.append(bind);}if(sourceId&&configuration)actions.append(link('К сессии и пересчёту',returnLink(),'button'));host.append(actions);
-      const status=node('p','','warning');status.id='trackEditorStatus';status.setAttribute('role','status');host.append(status);renderMap();renderGateTools();
+      if(configuration) {
+        // Перенос в другую трассу и объединение конфигураций из интерфейса убраны (API остаётся): здесь только удаление.
+        const manage=node('details','','track-manage'), row=node('div','','button-row');manage.append(node('summary',t('Управление конфигурацией')));
+        const remove=button('Удалить конфигурацию',openDelete);remove.id='trackDeleteConfiguration';
+        row.append(remove);manage.append(row);host.append(manage);
+      }
+      const status=node('p','','warning');status.id='trackEditorStatus';status.setAttribute('role','status');host.append(status);renderMap();renderGateTools();loadBraking();
+    }
+    // «Отмена» — выход из редактора через адрес (см. cancelEditorHash): маршрутизатор откроет нужный экран,
+    // а replace не оставляет в истории адрес отменённого черновика (по «Назад» он открылся бы снова).
+    function cancelEditor() {
+      if(busy)return;
+      dirty=false;editorEpoch++;
+      location.replace(cancelEditorHash({hash:location.hash,sourceId,now:Date.now()}));
+    }
+    // Новая разметка привязывается к сессии-источнику, только если та относится к трассе черновика
+    // (карточка другой трассы, открытая из сессии, её не трогает).
+    function bindsSource() {
+      if(!sourceId||configuration)return false;
+      const session=allSessions().find(row=>sessionKey(row)===sourceId);
+      return !session||createTrack==null||trackKey(sessionTrack(session))===trackKey(createTrack);
     }
     function renderGateTools() {
       const host=$('sectorGateTools');host.replaceChildren();
@@ -280,6 +505,31 @@
       }
       host.append(node('p',t('Границы должны идти по порядку и оставаться достаточно далеко друг от друга. Проверка выполняется при сохранении.'),'small muted'));
       const legend=node('div','','sector-map-legend');draft.sector_names.forEach((name,index)=>{const label=node('span',name);label.style.color=colors[index];legend.append(label);});host.append(legend,node('p',t('GPS-траектория · работает офлайн'),'small muted'));
+      const toggle=node('div');toggle.id='sectorBrakingToggle';host.append(toggle);renderBrakingToggle();
+    }
+    // Маркеры торможения лучшего круга трассы — только ориентиры для границ: не сохраняются и на времена не влияют.
+    async function loadBraking() {
+      const reference=draft?.reference;if(!reference)return;
+      const key=JSON.stringify([trackKey(draft.track_name),reference.origin,reference.points.length,reference.length_m]);
+      if(braking.key===key)return;
+      braking={key,data:null};renderBrakingToggle();
+      try {
+        const data=await api('tracks/braking-markers',{track_name:draft.track_name||'',reference:{origin:reference.origin,points:reference.points}});
+        if(braking.key!==key||!draft)return;
+        braking.data=data;renderMap();renderBrakingToggle();
+      }catch(_){if(braking.key===key){braking.data={lap:null,markers:[]};renderBrakingToggle();}}
+    }
+    function renderBrakingToggle() {
+      const host=$('sectorBrakingToggle');if(!host)return;host.replaceChildren();host.className='sector-braking';
+      const data=braking.data;
+      if(!data){host.append(node('p',t('Ищем торможения лучшего круга…'),'small muted'));return;}
+      if(!data.lap){host.append(node('p',t('Нет круга этой трассы, совпадающего с опорной линией, — маркеров торможения нет.'),'small muted'));return;}
+      const label=node('label','','check-label'), check=node('input'), copy=node('span');check.type='checkbox';check.id='sectorBrakingMarkers';check.checked=showBraking;
+      check.onchange=()=>{showBraking=check.checked;try{global.localStorage.setItem(brakingKey,showBraking?'on':'off');}catch(_){}renderMap();};
+      const mark=node('span','','sector-braking-mark');mark.setAttribute('aria-hidden','true');
+      copy.append(node('span',t('Торможения лучшего круга')),node('small',[data.lap.time,t('круг {number}',{number:data.lap.lap}),[data.lap.date,data.lap.start_time].filter(Boolean).join(' ')].filter(Boolean).join(' · '),'muted'));
+      label.append(check,mark,copy);host.append(label);
+      if(!data.markers.length)host.append(node('p',t('На этом круге торможений не найдено.'),'small muted'));
     }
     const colors=['#71d083','#91b8ed','#baa7ff','#efb778','#ea9aa4','#d7dc7f'];
     function renderMap() {
@@ -296,6 +546,17 @@
         drawing.append(svg('path',{d:`M ${p[0]-dx*8-dy*5} ${p[1]-dy*8+dx*5} L ${p[0]} ${p[1]} L ${p[0]-dx*8+dy*5} ${p[1]-dy*8-dx*5}`,fill:'none',stroke:colors[i],'stroke-width':2}));
         drawing.append(svg('text',{x:p[0]-dy*18,y:p[1]+dx*18,fill:colors[i],'text-anchor':'middle'},draft.sector_names[i]));
       }
+      if(showBraking&&braking.data?.markers?.length) {
+        const marks=svg('g',{class:'sector-braking-markers','aria-hidden':'true'});
+        for(const marker of braking.data.markers) {
+          // Как маркер круга A в анализе: треугольник слева по ходу движения, вершина касается края цветной
+          // линии сектора (полуширина 2 + обводка), основание — от линии. В SVG ось Y вниз: левая нормаль (dy, −dx).
+          const {center,tangent}=pointAt(reference,marker.position_m),p=project(center),dx=tangent[0],dy=-tangent[1],nx=dy,ny=-dx;
+          const tip=[p[0]+3*nx,p[1]+3*ny],base=[tip[0]+11*nx,tip[1]+11*ny];
+          marks.append(svg('path',{d:`M ${tip[0]} ${tip[1]} L ${base[0]+5.5*dx} ${base[1]+5.5*dy} L ${base[0]-5.5*dx} ${base[1]-5.5*dy} Z`,fill:'#ff747c',stroke:'#121113','stroke-width':2,'stroke-linejoin':'round'}));
+        }
+        drawing.append(marks);
+      }
       const start=project(reference.start);drawing.append(svg('circle',{cx:start[0],cy:start[1],r:6,fill:'#fff',stroke:'#121113','stroke-width':2}),svg('text',{x:start[0]+11,y:start[1]-11,fill:'#eee'},t('Старт/финиш')));
       draft.gates.forEach((gate,index)=>{
         const g=gateGeometry(reference,gate),a=project(g.a),b=project(g.b),center=project(g.center),group=svg('g',{'data-gate':index,tabindex:0,role:'button','aria-label':t('Граница {number}',{number:index+1})});
@@ -306,27 +567,93 @@
         group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();activeGate=index;renderGateTools();renderMap();$('sectorGate-position_m').focus();}};drawing.append(group);
       });host.replaceChildren(drawing);
     }
+    // Строка статуса редактора: ошибки и предупреждения — красным (`warning`), ход и успех — нейтрально.
+    function editorStatus(message,kind) {
+      const status=$('trackEditorStatus');if(!status)return;
+      status.className=kind==='success'?'editor-status success':kind==='progress'?'editor-status muted':'warning';status.textContent=message;
+    }
     async function saveDraft() {
       if(busy)return;
       const invalid=[...$('trackEditor').querySelectorAll('input')].find(input=>!input.checkValidity());if(invalid){invalid.reportValidity();return;}
-      setEditorBusy(true);$('saveTrackSectors').disabled=true;$('trackEditorStatus').textContent=t('Сохранение разметки…');
-      const token=editorEpoch, body={reference:draft.reference,gates:draft.gates.map(({position_m,width_m,angle_deg})=>({position_m,width_m,angle_deg})),sector_names:draft.sector_names};
+      setEditorBusy(true);$('saveTrackSectors').disabled=true;editorStatus(t('Сохранение разметки…'),'progress');
+      const token=editorEpoch, existing=!!configuration, body={reference:draft.reference,gates:draft.gates.map(({position_m,width_m,angle_deg})=>({position_m,width_m,angle_deg})),sector_names:draft.sector_names};
       try {
         let data;
         if(configuration)data=await api('track-configurations/'+configuration.id+'/versions',{...body,base_version_id:draft.id});
-        else data=await api('track-configurations',{...body,...(draft.track_id?{track_id:draft.track_id}:{track_name:draft.track_name}),name:draft.name,direction:draft.direction,...(sourceId?{session_id:sourceId}:{})});
+        else data=await api('track-configurations',{...body,...(draft.track_id?{track_id:draft.track_id}:{track_name:draft.track_name}),name:draft.name,direction:draft.direction,...(bindsSource()?{session_id:sourceId}:{})});
         if(token!==editorEpoch)return;
         dirty=false;configuration=data.configuration;draft={...structuredClone(data.version),track_name:configuration.track_name,name:configuration.name,direction:configuration.direction};
-        tracks=(await api('tracks')).tracks;if(token!==editorEpoch)return;renderCatalog();renderEditor();$('trackEditorStatus').textContent=t('Разметка сохранена. Запусти пересчёт на странице сессии.');
-      }catch(error){if(token===editorEpoch)$('trackEditorStatus').textContent=error.message;}finally{if(token===editorEpoch){setEditorBusy(false);$('saveTrackSectors').disabled=false;}}
+        tracks=(await api('tracks')).tracks;if(token!==editorEpoch)return;renderCatalog();renderEditor();
+        // Новая версия существующей конфигурации: сразу спросить про пересчёт сессий, следующих текущей версии.
+        if(existing&&configuration.following_session_count>0)renderRecalcPrompt(configuration,draft.number);
+        else editorStatus(t(existing?'Разметка сохранена.':'Разметка сохранена. Запусти пересчёт на странице сессии.'),'success');
+      }catch(error){if(token===editorEpoch)editorStatus(error.message);}finally{if(token===editorEpoch){setEditorBusy(false);$('saveTrackSectors').disabled=false;}}
+    }
+    // Плашка внизу справа поверх любого экрана: ход пересчёта всех сессий конфигурации по заданиям из опроса.
+    function startRecalcToast(config,jobs) {
+      clearTimeout(recalcHideTimer);
+      recalcBatch={ids:jobs.map(job=>job.id),name:configName(config),finished:false};
+      if(!recalcBatch.ids.length){hideRecalcToast();return;}
+      renderRecalcToast(jobs);
+    }
+    function hideRecalcToast(){clearTimeout(recalcHideTimer);recalcBatch=null;const toast=$('sectorRecalcToast');if(toast)toast.hidden=true;}
+    function renderRecalcToast(jobs) {
+      let toast=$('sectorRecalcToast');
+      if(!toast){toast=node('div','','recalc-toast');toast.id='sectorRecalcToast';toast.setAttribute('role','status');document.body.append(toast);}
+      const model=recalcToastModel(recalcBatch.ids,jobs), finished=model.state!=='running';
+      toast.className='recalc-toast '+model.state;
+      const head=node('div','','download-toast-head');
+      head.append(node('strong',t(model.state==='running'?'Пересчёт секторов в сессиях':model.state==='done'?'Секторы пересчитаны':'Пересчёт завершён с ошибками')));
+      if(finished){const close=button('×',hideRecalcToast,'download-toast-close');close.setAttribute('aria-label',t('Закрыть'));close.id='sectorRecalcToastClose';head.append(close);}
+      const parts=[head,node('p',recalcBatch.name,'small muted'),node('p',t('Сессий: {done} из {total}',{done:model.done,total:model.total}))];
+      if(!finished){const bar=node('progress');bar.max=1;bar.value=model.fraction;bar.setAttribute('aria-label',t('Ход пересчёта секторов'));parts.push(bar);}
+      for(const job of model.failed) {
+        const session=getSessions().find(row=>(row.id||row.session_id)===job.session_id), label=session?[session.track_display||session.track,session.date,session.start_time].filter(Boolean).join(' · '):job.session_id;
+        parts.push(node('p',t('Не удалось: {session}',{session:label})+(job.error?.message?' — '+t(job.error.message):''),'download-toast-error small'));
+      }
+      toast.replaceChildren(...parts);toast.hidden=false;
+      if(finished&&!recalcBatch.finished){recalcBatch.finished=true;if(model.state==='done')recalcHideTimer=setTimeout(hideRecalcToast,8000);}
+    }
+    function renderRecalcPrompt(config,number) {
+      const following=config.following_session_count||0, pinned=Math.max(0,(config.bound_session_count||0)-following);
+      const prompt=node('div','','sector-notice track-recalc-prompt');prompt.id='trackRecalcPrompt';prompt.setAttribute('role','status');
+      const recalc=button('Пересчитать сессии',async()=>{
+        recalc.disabled=later.disabled=true;
+        try{const data=await api('track-configurations/'+config.id+'/recalculate',{});
+          prompt.remove();startRecalcToast(config,data.jobs);}
+        catch(error){prompt.replaceChildren(node('span',error.message));}
+      },'primary'), later=button('Позже',()=>prompt.replaceChildren(node('span',t('Разметка сохранена. Пересчёт можно запустить позже на странице сессии.'))));
+      recalc.id='trackRecalcAll';later.id='trackRecalcLater';
+      const copy=node('span');copy.append(node('span',t('Версия {number} сохранена. Пересчитать секторы в сессиях этой конфигурации: {count}?',{number,count:following})));
+      if(pinned)copy.append(node('small',t('Сессии с закреплённой версией ({count}) не меняются.',{count:pinned}),'muted'));
+      prompt.append(copy,recalc,later);editorStatus('');$('saveTrackSectors').parentElement.after(prompt);
     }
     async function bindConfiguration() {
-      if(dirty){$('trackEditorStatus').textContent=t('Сначала сохрани или отмени изменения разметки.');return;}
+      if(dirty){editorStatus(t('Сначала сохрани или отмени изменения разметки.'));return;}
       if(busy)return;setEditorBusy(true);const token=editorEpoch;
-      try{await api('sessions/'+sourceId+'/sectors',{configuration_id:configuration.id,version_id:null},'PUT');if(token!==editorEpoch)return;location.hash=returnLink();}catch(error){if(token===editorEpoch)$('trackEditorStatus').textContent=error.message;}finally{if(token===editorEpoch)setEditorBusy(false);}
+      try{await api('sessions/'+sourceId+'/sectors',{configuration_id:configuration.id,version_id:null},'PUT');if(token!==editorEpoch)return;location.hash=returnLink();}catch(error){if(token===editorEpoch)editorStatus(error.message);}finally{if(token===editorEpoch)setEditorBusy(false);}
     }
-    for(const [buttonId,dialogId] of [['sectorCancelLaps','sectorSelectionDialog'],['sectorCancelVersion','sectorVersionDialog']])$(buttonId).onclick=()=>$(dialogId).close();
-    return {open,refreshSources,loadSession,syncJobs,checkStartup,resetSession,renderSession,headers,cells,configureURL,get dirty(){return dirty;},get busy(){return busy;},discard(){dirty=false;editorEpoch++;},refreshLanguage(){renderStartupPrompt();renderSession();if(draft){renderCatalog();renderEditor();}},reason};
+    function sourceHash(){return '#tracks'+(sourceId?'&source='+encodeURIComponent(sourceId):'');}
+    function openDelete() {
+      if(dirty){editorStatus(t('Сначала сохрани или отмени изменения разметки.'));return;}
+      if(busy||!configuration)return;
+      const current=configuration, bound=current.bound_session_count||0, dialog=$('trackManageDialog'), confirm=$('trackManageConfirm');
+      $('trackManageChoice').replaceChildren();$('trackManageStatus').textContent='';$('trackManageField').hidden=true;
+      $('trackManageTitle').textContent=t('Удалить конфигурацию?');$('trackManageLabel').textContent='';
+      $('trackManageText').textContent=t(bound?'Конфигурация «{name}» и все её версии будут удалены без возможности восстановления. Сессии ({count}) будут отвязаны: секторы в них пропадут до выбора другой разметки.':'Конфигурация «{name}» и все её версии будут удалены без возможности восстановления.',{name:configName(current),count:bound});
+      confirm.textContent=t('Удалить');confirm.disabled=false;
+      confirm.onclick=async()=>{
+        confirm.disabled=true;$('trackManageStatus').textContent='';
+        try{await api('track-configurations/'+current.id,{unbind_sessions:bound>0},'DELETE');}
+        catch(error){$('trackManageStatus').textContent=error.message;confirm.disabled=false;return;}
+        dialog.close();notice=t('Конфигурация удалена.');location.hash=sourceHash()+'&new='+Date.now();confirm.disabled=false;
+      };
+      dialog.showModal();
+    }
+    for(const [buttonId,dialogId] of [['sectorCancelLaps','sectorSelectionDialog'],['sectorCancelVersion','sectorVersionDialog'],['trackManageCancel','trackManageDialog']])$(buttonId).onclick=()=>$(dialogId).close();
+    // Последний ответ секторного API текущей сессии — для шапки страницы сессии (теоретический лучший); чтение не запускает расчёт.
+    const sectors=()=>result?{sessionId,status:result.status,summary:result.summary||null,excludedLapIds:result.excluded_lap_ids||[],configurationId:result.configuration?.id||''}:null;
+    return {open,refreshSources,loadSession,syncJobs,checkStartup,resetSession,renderSession,headers,cells,configureURL,get sectors(){return sectors();},get dirty(){return dirty;},get busy(){return busy;},discard(){dirty=false;editorEpoch++;},refreshLanguage(){renderStartupPrompt();renderSession();if(draft){renderCatalog();renderEditor();}},reason};
   }
   global.PhastaTracks={...helpers,create};
 })(typeof window!=='undefined'?window:globalThis);

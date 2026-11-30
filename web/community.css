@@ -17,6 +17,12 @@
 #communityDialog .button-row { align-items: flex-end; flex-wrap: wrap }
 .community-card .button-row { margin-top: 8px }
 .community-account { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px }
+.community-sign-in { display: flex; flex-wrap: wrap; gap: 8px }
+/* Кнопка по правилам Apple (HIG «Sign in with Apple»): чёрная, логотип + «Sign in with Apple»,
+   не меньше и не ниже кнопки Google. Логотип — системный символ U+F8FF шрифта macOS. */
+.apple-sign-in { display: inline-flex; align-items: center; gap: 5px; background: #000; color: #fff; border-color: #000 }
+.apple-sign-in:hover:not(:disabled) { background: #1d1d1f; border-color: #1d1d1f }
+.apple-sign-in .apple-logo { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.1em; line-height: 1 }
 #communityStatus { overflow-wrap: anywhere }
 #communityCircuitStatus { overflow-wrap: anywhere }
 #communityCircuitStatus:empty { display: none }
@@ -27,3 +33,32 @@
 #communityPreviewLaps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px }
 #communityPreviewLaps li { font-variant-numeric: tabular-nums; white-space: nowrap }
 #communityPreviewCircuit { margin: 0 0 5px }
+
+.community-account { flex-wrap: wrap }
+#communityDeleteConfirm { margin-block: 14px; padding: 12px; border: 1px solid var(--line) }
+#communityDeletionStatus, #communitySupport { overflow-wrap: anywhere }
+
+#communityDialog .community-card .field { flex: 1 0 190px }
+#communityDialog details { margin-top: 16px }
+#communityDialog summary { cursor: pointer }
+
+/* Карточка публикации: поле круга и кнопки на одной базовой линии. */
+.community-card { position: relative }
+.community-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
+.community-card-head > div { min-width: 0 }
+.community-card-head time { display: block }
+#communityDialog .community-card > .button-row { justify-content: flex-start; align-items: flex-end; gap: 10px }
+#communityDialog .community-card > .button-row .field { margin: 0 }
+#communityDialog .community-card select,
+#communityDialog .community-card button:not(.community-report-toggle) { height: 36px; padding-block: 0 }
+.community-card > p { margin: 8px 0 0 }
+
+/* Жалоба/блокировка обязательны (Apple 1.2), но второстепенны: маленькая кнопка и панель. */
+#communityDialog .community-report-toggle { flex: none; border: 0; background: none; padding: 2px 0; font-size: 11px; color: var(--muted) }
+#communityDialog .community-report-toggle:hover,
+#communityDialog .community-report-toggle[aria-expanded="true"] { color: #eeeef0 }
+.community-report-popover { position: absolute; top: 34px; right: 0; z-index: 5; width: min(360px, 100%); padding: 12px;
+  background: var(--soft); border: 1px solid #49474e; border-radius: 8px; box-shadow: 0 8px 24px #000a }
+#communityDialog .community-report-popover .field { margin: 0 0 10px }
+#communityDialog .community-report-popover .button-row { justify-content: flex-end; align-items: center; gap: 8px }
+#communityDialog .community-report-popover button { font-size: 12px; height: 30px; padding: 0 10px }

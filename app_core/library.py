@@ -11,14 +11,14 @@ import threading
 import time
 import uuid
 
-from .viewer_settings import (TRAJECTORY_COLORS, valid_chart_layout, valid_map_split, valid_smoothing,
+from .viewer_settings import (CHART_LINE_WIDTH_DEFAULT, SMOOTHING_DEFAULT, TRAJECTORY_COLORS, current_chart_line_width, current_smoothing, current_trajectory_colors, valid_chart_layout, valid_chart_line_width, valid_map_split, valid_smoothing,
                               valid_trajectory_colors, valid_trajectory_width)
 from .paths import ANALYSIS_VERSION
 from .track_sectors import TrackSectors, SCHEMA as TRACK_SECTORS_SCHEMA
 from .session_info import recording_start_time, recording_sort_key
 
 EXTENSIONS = {'.xrz', '.hrz', '.xrk'}
-ARRAYS = {'time_ms', 'speed_kmh', 'latitude_deg', 'longitude_deg', 'rpm'}
+ARRAYS = {'time_ms', 'speed_kmh', 'latitude_deg', 'longitude_deg', 'rpm', 'temperatures'}
 ATTRIBUTE_LIMITS = {'kart_type': 16, 'kart_id': 64, 'kart_number': 40, 'tire_id': 64,
                     'weather': 160, 'notes': 5000, 'track_name': 160, 'configuration': 160,
                     'driver_name': 160, 'vehicle_name': 160, 'event_name': 160}
@@ -36,12 +36,20 @@ def manifest_for(source, digest):
     if source.suffix.lower() == '.xrk':
         candidates += [source.parent.parent / (source.stem + ext + '.json') for ext in ('.xrz', '.hrz')]
     for path in candidates:
-        if path.is_file():
-            manifest = json.loads(path.read_text(encoding='utf-8'))
-            known = [manifest.get(k, {}).get('sha256') for k in ('original', 'xrk')]
-            if digest not in known:
-                raise ValueError('SHA-256 не совпадает с манифестом ' + path.name)
-            return manifest
+        try:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding='utf-8')
+        except PermissionError:
+            # A selected recording may be readable while Sandbox denies an
+            # optional sibling/parent sidecar. Only lack of access is optional:
+            # malformed or mismatched readable manifests must still fail.
+            continue
+        manifest = json.loads(text)
+        known = [manifest.get(k, {}).get('sha256') for k in ('original', 'xrk')]
+        if digest not in known:
+            raise ValueError('SHA-256 не совпадает с манифестом ' + path.name)
+        return manifest
     return {}
 
 
@@ -95,11 +103,16 @@ class Library(TrackSectors):
     def settings(self, update=None):
         with self.lock, self.db:
             row = self.db.execute('SELECT data FROM settings WHERE id=1').fetchone()
-            data = {'offsets': {}, 'arcgis_offsets': {}, 'language': 'ru',
-                    'smoothing': 1, 'driving_zones': False, 'follow_cursor': True, 'chart_layout': [], 'map_split': None,
-                    'trajectory_colors': TRAJECTORY_COLORS.copy(), 'trajectory_width': 2}
+            data = {'offsets': {}, 'arcgis_offsets': {}, 'language': 'en',
+                    'smoothing': SMOOTHING_DEFAULT, 'driving_zones': True, 'follow_cursor': True, 'chart_layout': [], 'map_split': None,
+                    'trajectory_colors': TRAJECTORY_COLORS.copy(), 'trajectory_width': 2,
+                    'chart_line_width': CHART_LINE_WIDTH_DEFAULT, 'device_permissions_notice': False}
             if row:
                 data.update(json.loads(row[0]))
+                data['smoothing'] = current_smoothing(data)
+                data['chart_line_width'] = current_chart_line_width(data)
+                if valid_trajectory_colors(data.get('trajectory_colors')):
+                    data['trajectory_colors'] = current_trajectory_colors(data['trajectory_colors'])
             if update is not None:
                 # Validate the complete patch before writing: a bad preference must
                 # never partially change the language or discard map settings.
@@ -113,6 +126,8 @@ class Library(TrackSectors):
                     raise ValueError('Отображение торможения и разгона: true или false')
                 if 'follow_cursor' in update and type(update['follow_cursor']) is not bool:
                     raise ValueError('Слежение за курсором: true или false')
+                if 'device_permissions_notice' in update and type(update['device_permissions_notice']) is not bool:
+                    raise ValueError('Предупреждение о разрешениях: true или false')
                 if 'chart_layout' in update and not valid_chart_layout(update['chart_layout']):
                     raise ValueError('Некорректный список графиков')
                 if 'map_split' in update and not valid_map_split(update['map_split']):
@@ -121,7 +136,12 @@ class Library(TrackSectors):
                     raise ValueError('Укажите четыре цвета траекторий в формате #RRGGBB')
                 if 'trajectory_width' in update and not valid_trajectory_width(update['trajectory_width']):
                     raise ValueError('Толщина траектории: от 0,5 до 6 с шагом 0,5')
+                if 'chart_line_width' in update and not valid_chart_line_width(update['chart_line_width']):
+                    raise ValueError('Толщина линий графиков: от 0,5 до 5 с шагом 0,5')
                 data.update(update)
+                # Метка: сглаживание записано уже при новом значении по умолчанию и дальше не заменяется.
+                data['smoothing_default'] = SMOOTHING_DEFAULT
+                data['chart_line_width_default'] = CHART_LINE_WIDTH_DEFAULT
                 self.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(data, ensure_ascii=False),))
             return data
 
@@ -368,6 +388,72 @@ class Library(TrackSectors):
         finally:
             temporary.unlink(missing_ok=True)
 
+    def install_prepared(self, source, sha, analysis, files, analysis_version, summary, attributes):
+        """Готовая сессия из пакета (демо): оригинал + уже посчитанный анализ, без воркера.
+
+        Если сессия с таким SHA уже есть, возвращается она без изменений."""
+        source, analysis = Path(source), Path(analysis)
+        if not re.fullmatch(r'[a-f0-9]{64}', sha) or not re.fullmatch(r'[A-Za-z0-9._-]+', analysis_version):
+            raise ValueError('Некорректный пакет сессии')
+        relative_files = [Path(name) for name in files]
+        if not relative_files or any(path.is_absolute() or '..' in path.parts for path in relative_files):
+            raise ValueError('Некорректный пакет сессии')
+        with self.lock:
+            known = self.db.execute('SELECT * FROM sessions WHERE id=?', (sha,)).fetchone()
+            if known:
+                return dict(known)
+            initial_attributes = self._validate_attributes({key: '' for key in ATTRIBUTE_LIMITS}, attributes)
+            original = self.paths.staging / ('original-' + uuid.uuid4().hex + '.part')
+            derived = self.paths.staging / ('prepared-' + uuid.uuid4().hex)
+            folder = self.paths.originals / sha
+            parent = self.paths.derived / sha
+            placed = []
+            try:
+                digest = hashlib.sha256()
+                with source.open('rb') as src, original.open('xb') as dst:
+                    while block := src.read(1024 * 1024):
+                        digest.update(block)
+                        dst.write(block)
+                    dst.flush()
+                    os.fsync(dst.fileno())
+                if digest.hexdigest() != sha:
+                    raise ValueError('SHA-256 записи не совпадает с пакетом')
+                for name in relative_files:
+                    target = derived / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(analysis / name, target)
+                # Путь к оригиналу в пакете пустой: подставить место в этой библиотеке.
+                summary = {**summary, 'source': str(folder / source.name)}
+                if (derived / 'summary.json').is_file():
+                    stored = json.loads((derived / 'summary.json').read_text(encoding='utf-8'))
+                    write_json(derived / 'summary.json', {**stored, 'source': summary['source']})
+                folder.mkdir(exist_ok=True)
+                parent.mkdir(exist_ok=True)
+                destination = folder / source.name
+                os.replace(original, destination)
+                placed.append(folder)
+                output = parent / (analysis_version + '-' + uuid.uuid4().hex[:8])
+                os.replace(derived, output)
+                placed.append(parent)
+                write_json(self.paths.manifests / (sha + '.json'), {})
+                placed.append(self.paths.manifests / (sha + '.json'))
+                with self.db:
+                    self.db.execute('INSERT INTO sessions(id,source_name,original,status,created,derived,summary) VALUES (?,?,?,?,?,?,?)',
+                                    (sha, source.name, str(destination.relative_to(self.paths.root)), 'ready', time.time(),
+                                     str(output.relative_to(self.paths.root)), json.dumps(summary, ensure_ascii=False)))
+                    self._write_attributes(sha, initial_attributes)
+            except BaseException:
+                for path in placed:
+                    if path.is_dir():
+                        shutil.rmtree(path, ignore_errors=True)
+                    else:
+                        path.unlink(missing_ok=True)
+                raise
+            finally:
+                original.unlink(missing_ok=True)
+                shutil.rmtree(derived, ignore_errors=True)
+            return self.row(sha)
+
     def original_file(self, session_id):
         """Open only the indexed immutable file in this session's managed folder."""
         with self.lock:
@@ -408,6 +494,16 @@ class Library(TrackSectors):
         data = json.loads((self.derived(session_id) / 'viewer-metadata.json').read_text())
         info = self.describe(self.row(session_id))
         data.update({key: info[key] for key in ('attributes', 'imported_at', 'start_time', 'recording_sort_key', 'driver_display', 'vehicle_display', 'event_display', 'track_display', 'configuration', 'track_outline')})
+        # Read cached raw-GPS sector results only; opening a viewer never computes them.
+        sectors = self.session_sectors(session_id)
+        if sectors['status'] == 'ready':
+            results = {lap['lap_id']: lap for lap in sectors['laps'] if lap['eligible']}
+            for lap in data['laps']:
+                result = results.get(lap['id'])
+                if result:
+                    crossings = result['crossing_ms']
+                    lap['sector_boundaries_ms'] = [value - crossings[0] for value in crossings]
+                    lap['sector_names'] = sectors['version']['sector_names']
         return data
 
     def sample(self, lap_id):
@@ -416,9 +512,18 @@ class Library(TrackSectors):
             raise KeyError('Круг не найден')
         return json.loads((self.derived(session_id) / 'laps' / (str(int(number)) + '.json')).read_text())
 
-    def payload(self, session_id):
+    def common_start_source(self, session_id):
+        from .common_start import read_source
+        return read_source(self.derived(session_id))
+
+    def payload(self, session_id, *, common_start=False):
         data = self.metadata(session_id)
-        data['laps'] = [self.sample(lap['id']) for lap in data['laps']]
+        data['laps'] = [{**lap, **self.sample(lap['id'])} for lap in data['laps']]
+        if common_start:
+            try:
+                data['common_start_source'] = self.common_start_source(session_id)
+            except FileNotFoundError:
+                pass  # Older/sample-only libraries remain exportable.
         return data
 
     def close(self):

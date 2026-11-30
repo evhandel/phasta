@@ -1,0 +1,4 @@
+{
+  "bundle_id": "io.github.evhandel.phasta",
+  "sandbox_audit_bundle_id": "org.local.lapscope.sandbox-audit"
+}

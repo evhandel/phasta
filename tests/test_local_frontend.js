@@ -18,6 +18,23 @@ test('device downloads match the original name and byte count and respect confli
   assert.ok(!deviceFileInfo(row, [{...local, source_size:501}]).downloaded);
   assert.ok(!deviceFileInfo(row, [{...local, listing:{...row,date:'26/10/2026'}}]).downloaded);
 });
+
+test('device list keeps a fixed square preview, shared columns and its own scroll area', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/app.css'), 'utf8');
+  const rule = selector => {
+    const start = css.indexOf(selector + ' {');
+    assert.ok(start >= 0, selector);
+    return css.slice(start, css.indexOf('}', start));
+  };
+  const thumb = rule('.device-choice>.track-thumb');
+  assert.match(thumb, /width:(\d+)px; height:\1px/);
+  assert.match(rule('#deviceSessions'), /overflow-y:auto/);
+  assert.match(rule('#deviceSessions'), /grid-template-columns:17px (\d+)px minmax\(0,1fr\) auto auto/);
+  assert.match(rule('.device-choice'), /grid-template-columns:subgrid/);
+  assert.match(rule('#deviceRecords'), /max-height:/);
+  // Прежнее правило растягивало любой span строки, включая превью схемы.
+  assert.doesNotMatch(css, /\.device-choice span\{flex:1/);
+});
 const {matches, viewerURL, trackKey, groupSessions, duration, lapProgress, dateLabel} = require('../web/app.js');
 
 test('track groups keep configurations separate and order by latest recording, not import date', () => {

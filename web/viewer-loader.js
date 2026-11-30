@@ -2,12 +2,18 @@
 (function (global) {
   'use strict';
   const tr = (ru,en) => global.LapScopeI18n?.language === 'en' ? en : ru;
-  const arrays = ['time_ms', 'speed_kmh', 'latitude_deg', 'longitude_deg', 'rpm'];
+  const arrays = ['time_ms', 'speed_kmh', 'latitude_deg', 'longitude_deg', 'rpm', 'temperatures'];
   async function api(path, options = {}) {
-    const response = await fetch('/api/v1/' + path, {credentials: 'same-origin', ...options});
-    const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error?.message || result.message || 'Ошибка ' + response.status), {status:response.status});
-    return result;
+    try {
+      const response = await fetch('/api/v1/' + path, {credentials: 'same-origin', ...options});
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(new Error(result.error?.message || result.message || 'Ошибка ' + response.status), {status:response.status});
+      return result;
+    } catch (error) {
+      // Для «Сообщить о проблеме»: путь без query, отмены загрузки кругов не считаются ошибкой.
+      if (error?.name !== 'AbortError') global.PhastaDiagnostics?.buffer.record('api', String(path).split('?')[0] + ': ' + (error?.message || error));
+      throw error;
+    }
   }
   function pairLoader(request) {
     let controller, generation = 0;
@@ -26,6 +32,19 @@
       for (const lap of laps) Object.assign(data.laps.find(value => value.id === lap.id), lap);
     };
   }
+  function sourceLoader(request) {
+    let controller;
+    return async function (data, ids, enabled) {
+      controller?.abort(); controller = new AbortController();
+      if (!enabled) return;
+      const signal = controller.signal;
+      const owners = new Set(ids.map(id => data.laps.find(l => l.id === id)?.session_id));
+      await Promise.all(data.sessions.filter(s => owners.has(s.session_id) && !s.external && !s.common_start_source).map(async session => {
+        try { session.common_start_source = await request('sessions/' + encodeURIComponent(session.session_id) + '/common-start-source', {signal}); }
+        catch (error) { if (error.status !== 404) throw error; } // Old/sample-only libraries get a precise unavailable explanation.
+      }));
+    };
+  }
   function defaultComparison(laps, a, sessionId) {
     const owner = lap => lap.session_id || lap.id?.split(':')[0];
     const ordered = laps.filter(lap => lap.eligible && owner(lap) === sessionId)
@@ -33,14 +52,37 @@
     const candidate = ordered[owner(a || {}) === sessionId && ordered.length > 1 ? 1 : 0];
     return candidate?.id === a?.id ? ordered.find(lap => lap.id !== a.id) || candidate : candidate;
   }
-  function combine(sessions) {
+  const MAX_LAPS = 4;
+  // Уведомление о сессиях, отмеченных в библиотеке, но не попавших в сравнение.
+  function selectionNotice(withoutLap, overLimit) {
+    const notes = [];
+    if (withoutLap === 1) notes.push(tr('В одной из выбранных сессий нет пригодного полного круга — она не попала в сравнение.', 'One selected session has no eligible complete lap and was left out of the comparison.'));
+    else if (withoutLap > 1) notes.push(tr(`Сессий без пригодного полного круга: ${withoutLap} — они не попали в сравнение.`, `${withoutLap} selected sessions have no eligible complete lap and were left out of the comparison.`));
+    if (overLimit) notes.push(tr(`Сравнить можно до ${MAX_LAPS} кругов: показаны лучшие круги первых ${MAX_LAPS} сессий, ещё ${overLimit} — нет.`, `Up to ${MAX_LAPS} laps can be compared: showing the best laps of the first ${MAX_LAPS} sessions, ${overLimit} more not shown.`));
+    return notes.join(' ');
+  }
+  // bestPerSession — сравнение отмеченных в библиотеке сессий: по умолчанию лучший пригодный
+  // круг каждой из первых четырёх отмеченных сессий, упорядоченный по времени (A — самый быстрый,
+  // B — следующий и т. д.). Круги, добавленные потом в просмотрщике, этот порядок не меняют. Для трассы целиком
+  // (scope=track, «+ Круг» по трассе) остаётся пара A/B: сессий трассы может быть сколько угодно.
+  function combine(sessions, {bestPerSession = false} = {}) {
     const laps = sessions.flatMap(session => session.laps.map(lap => ({...lap, external: session.external === true, session_id: session.session_id, id: lap.id || session.session_id + ':' + lap.lap})));
     const good = laps.filter(lap => lap.eligible).sort((a, b) => a.duration_ms - b.duration_ms);
     const a = good.find(lap => lap.session_id === sessions[0].session_id) || good[0];
     const target = sessions.find(session => session.session_id !== a?.session_id && good.some(lap => lap.session_id === session.session_id))?.session_id || a?.session_id;
     const b = defaultComparison(good, a, target) || a;
-    return {...sessions[0], sessions: sessions.map(({laps, ...metadata}) => metadata), laps,
-      defaults: [a?.id || null, b?.id || null], eligible_count: good.length,
+    let defaults = [a?.id || null, b?.id || null], notice = '';
+    if (bestPerSession && sessions.length > 1) {
+      const bests = sessions.map(session => good.filter(lap => lap.session_id === session.session_id)
+        .sort((x, y) => x.duration_ms - y.duration_ms || (x.lap || 0) - (y.lap || 0))[0]).filter(Boolean);
+      // Меньше двух сессий с кругами — прежняя пара (два круга одной сессии), но с пояснением.
+      if (bests.length > 1) defaults = bests.slice(0, MAX_LAPS)
+        .sort((x, y) => x.duration_ms - y.duration_ms || (x.lap || 0) - (y.lap || 0)).map(lap => lap.id);
+      notice = selectionNotice(sessions.length - bests.length, Math.max(0, bests.length - MAX_LAPS));
+    }
+    const {common_start_source: _source, ...reference} = sessions[0];
+    return {...reference, sessions: sessions.map(({laps, ...metadata}) => metadata), laps,
+      defaults, eligible_count: good.length, ...(notice ? {selection_notice: notice} : {}),
       full_lap_count: sessions.reduce((sum, session) => sum + session.full_lap_count, 0)};
   }
   function sameTrack(a, b) {
@@ -62,7 +104,10 @@
   function applySelection(data, params) {
     const good = data.laps.filter(lap => lap.eligible);
     const requestedA = params.get('lapA'), requestedB = params.get('lapB');
-    const extras = [params.get('lapC'), params.get('lapD')].filter(Boolean);
+    // Без lapA…lapD в адресе (сравнение из библиотеки) C/D берутся из defaults: лучшие круги
+    // третьей и четвёртой сессий. Явный адрес круга задаёт выбор целиком.
+    const explicit = ['lapA', 'lapB', 'lapC', 'lapD'].some(key => params.has(key));
+    const extras = explicit ? [params.get('lapC'), params.get('lapD')].filter(Boolean) : (data.defaults || []).slice(2, MAX_LAPS).filter(Boolean);
     const find = id => good.find(lap => lap.id === id);
     if (requestedA && !find(requestedA)) throw new Error(tr('Выбранный круг A недоступен для анализа. Вернись к сессии и выбери другой круг.','Lap A is unavailable for analysis. Return to the session and choose another lap.'));
     if (requestedB && !find(requestedB)) throw new Error(tr('Выбранный круг B недоступен для сравнения. Вернись к сессии и выбери другой круг.','Lap B is unavailable for comparison. Return to the session and choose another lap.'));
@@ -72,6 +117,8 @@
     const target = owner(find(data.defaults[1])) || owner(a);
     const b = requestedB ? find(requestedB) : defaultComparison(good, a, target) || a;
     return {...data, defaults:[a?.id || null, b?.id || null, ...extras],
+      initial_chart: /^temperature_[a-f0-9]{16}$/.test(params.get('chart') || '') ? params.get('chart') : null,
+      initial_common_start: params.get('commonStart') === '1',
       initial_view: params.get('view') === 'single' ? 'single' : 'compare', initial_axis:params.get('axis') === 'ghost' ? 'ghost' : 'analysis'};
   }
   async function viewerSessions(params, request) {
@@ -88,14 +135,14 @@
     if (params.get('scope') === 'track') return trackSessions(await metadata(ids[0]), request);
     return Promise.all(ids.map(metadata));
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = {pairLoader, combine, applySelection, defaultComparison, trackSessions, viewerSessions};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {MAX_LAPS, pairLoader, sourceLoader, combine, applySelection, defaultComparison, trackSessions, viewerSessions};
   if (typeof document === 'undefined') return;
   async function boot() {
     const params = new URLSearchParams(location.search);
     const ids = [...new Set(params.getAll('session'))];
     if (!ids.length) throw new Error(tr('Выбери заезды в библиотеке.','Select sessions in the library.'));
     document.getElementById('backLink').href = '/#session=' + encodeURIComponent(ids[0]);
-    document.getElementById('backLink').textContent = tr('← К сессии','← Back to session');
+    document.getElementById('backLink').textContent = tr('← Сессия','← Session');
     const settings = await api('settings');
     global.LapScopeI18n?.setLanguage(settings.language);
     const sessions = await viewerSessions(params, api);
@@ -103,7 +150,7 @@
     const trackScope = !external && params.get('scope') === 'track';
     global.LapScopeI18n?.setLanguage(settings.language);
     global.LapScopeI18n?.apply(document);
-    document.getElementById('backLink').textContent = tr('← К сессии','← Back to session');
+    document.getElementById('backLink').textContent = tr('← Сессия','← Session');
     let saves = Promise.resolve();
     function saveSettings(patch) {
       const body = JSON.stringify(patch);
@@ -112,13 +159,19 @@
     }
     global.LapScopeApp = {settings, trackScope, externalSelection: external && {
       publication:params.get('externalPublication'), lap:params.get('externalLap'), localId:ids[0]
-    }, loadTrack: external ? null : async reference => combine(await trackSessions(reference, api)), loadPair: pairLoader(api), saveFollowCursor(enabled) {
+    }, loadTrack: external ? null : async reference => combine(await trackSessions(reference, api)), loadPair: pairLoader(api), loadCommonStart: sourceLoader(api), saveFollowCursor(enabled) {
       settings.follow_cursor = enabled;
       return saveSettings({follow_cursor: enabled});
     }, saveChartLayout(layout, map) {
       settings.chart_layout = layout;
       settings.map_split = {...map};
       return saveSettings({chart_layout: layout, map_split: settings.map_split});
+    }, saveDrivingZones(enabled) {
+      settings.driving_zones = enabled;
+      return saveSettings({driving_zones: enabled});
+    }, saveChartLineWidth(width) {
+      settings.chart_line_width = width;
+      return saveSettings({chart_line_width: width});
     }, saveTrajectory(patch) {
       Object.assign(settings, patch);
       return saveSettings(patch);
@@ -126,7 +179,7 @@
       settings.arcgis_offsets ||= {}; settings.arcgis_offsets[id] = {...offset};
       return saveSettings({arcgis_offsets: settings.arcgis_offsets});
     }};
-    document.getElementById('comparison-data').textContent = JSON.stringify(applySelection(combine(sessions), params));
+    document.getElementById('comparison-data').textContent = JSON.stringify(applySelection(combine(sessions, {bestPerSession: !trackScope && !external}), params));
     const script = document.createElement('script'); script.src = '/assets/comparison.js'; document.body.append(script);
   }
   boot().catch(error => { document.getElementById('warning').textContent = error.message; document.getElementById('workspace').hidden = true; });

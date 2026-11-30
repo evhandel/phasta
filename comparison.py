@@ -5,12 +5,13 @@ import json
 
 import numpy as np
 from rpm import sample_rpm
-from app_core.viewer_settings import TRAJECTORY_COLORS, valid_trajectory_colors, valid_trajectory_width, valid_chart_layout, valid_map_split, valid_smoothing
+from temperatures import sample_temperature
+from app_core.viewer_settings import CHART_LINE_WIDTH_DEFAULT, SMOOTHING_DEFAULT, TRAJECTORY_COLORS, current_trajectory_colors, valid_trajectory_colors, valid_trajectory_width, valid_chart_layout, valid_chart_line_width, valid_map_split, valid_smoothing
 from app_core.session_info import recording_start_time, recording_sort_key
 from app_core.viewer_page import WEB, render_app_viewer
 
 GRID_POINTS = 1001
-PAIR_LIMITS = {"relative_length": 0.03, "p95_m": 20.0, "max_m": 50.0}
+PAIR_LIMITS = {"absolute_length_m": 20.0, "relative_length": 0.03, "p95_m": 20.0, "max_m": 50.0}
 METHOD = "Анализ по общим поперечным сечениям трассы; призраки по одинаковому времени после старта. Точность ограничена GPS."
 
 
@@ -80,23 +81,40 @@ def pair_metrics(a, b):
     separation = np.hypot(north, east)
     metrics = {"relative_length": abs(a["length_m"] - b["length_m"]) / max(a["length_m"], b["length_m"]),
                "p95_m": float(np.percentile(separation, 95)), "max_m": float(np.max(separation))}
-    metrics["eligible"] = all(metrics[k] <= v for k, v in PAIR_LIMITS.items())
+    metrics["length_difference_m"] = abs(a["length_m"] - b["length_m"])
+    metrics["length_limit_m"] = max(PAIR_LIMITS["absolute_length_m"], PAIR_LIMITS["relative_length"] * max(a["length_m"], b["length_m"]))
+    metrics["eligible"] = (metrics["length_difference_m"] <= metrics["length_limit_m"]
+                           and metrics["p95_m"] <= PAIR_LIMITS["p95_m"] and metrics["max_m"] <= PAIR_LIMITS["max_m"])
     return metrics
 
 
-def build_payload(summary, gps, rpm=None):
+def build_payload(summary, gps, rpm=None, on_progress=None, *, temperatures=None):
     laps = []
-    for lap in summary["laps"]:
+    for index, lap in enumerate(summary["laps"]):
         try:
             laps.append(prepare_lap(gps, lap, summary["quality"]["gap_threshold_ms"]))
         except ValueError as exc:
             laps.append({**lap, "eligible": False, "reason": str(exc)})
+        if on_progress:
+            on_progress(.8 * (index + 1) / len(summary["laps"]))
     rpm_info = summary.get("rpm", {"available": False, "reason": "Датчик оборотов не подключён"})
-    for lap in laps:
+    for index, lap in enumerate(laps):
         if lap["eligible"] and rpm is not None and rpm_info["available"]:
             values = sample_rpm(rpm, np.array(lap["time_ms"]) + lap["start_ms"], rpm_info["gap_threshold_ms"])
             lap["rpm"] = [float(v) if np.isfinite(v) else None for v in values]
             lap["rpm_coverage"] = float(np.isfinite(values).mean())
+        if lap["eligible"]:
+            for key, channel in (temperatures or {}).items():
+                info = summary.get("temperatures", {}).get(key, {})
+                if not info.get("available"):
+                    continue
+                values = sample_temperature(channel, np.array(lap["time_ms"]) + lap["start_ms"], info["gap_threshold_ms"])
+                if np.count_nonzero(np.isfinite(values)) < 2:
+                    continue
+                lap.setdefault("temperatures", {})[key] = [float(v) if np.isfinite(v) else None for v in values]
+                lap.setdefault("temperature_coverage", {})[key] = float(np.isfinite(values).mean())
+        if on_progress:
+            on_progress(.8 + .2 * (index + 1) / len(laps))
     good = sorted((lap for lap in laps if lap["eligible"]), key=lambda v: (v["duration_ms"], v["lap"]))
     defaults = [good[0]["lap"], good[min(1, len(good) - 1)]["lap"]] if good else [None, None]
     official = summary.get("best_full_lap")
@@ -119,6 +137,7 @@ def build_payload(summary, gps, rpm=None):
             "attributes": attributes, "configuration": summary.get("configuration", ""), "method": METHOD, "grid_points": GRID_POINTS,
             "limits": PAIR_LIMITS, "gap_threshold_ms": summary["quality"]["gap_threshold_ms"],
             "laps": laps, "defaults": defaults, "warning": warning, "rpm": rpm_info,
+            "temperatures": summary.get("temperatures", {}),
             "eligible_count": len(good), "full_lap_count": summary["full_lap_count"]}
 
 
@@ -164,15 +183,17 @@ def location_payload(payloads, reference_id):
     b = next((l for l in good if a and l["session_id"] != a["session_id"] and pair_metrics(a, l)["eligible"]), None)
     if b is None:
         b = next((l for l in good if a and l["id"] != a["id"] and pair_metrics(a, l)["eligible"]), a)
-    return {**reference, "version": 2, "laps": laps,
-            "sessions": [{**{k: p[k] for k in ("session_id", "date", "source_name", "eligible_count", "warning", "gap_threshold_ms", "rpm")},
+    return {**{key: value for key, value in reference.items() if key != "common_start_source"}, "version": 2, "laps": laps,
+            "sessions": [{"common_start_source": p.get("common_start_source"), "temperatures": p.get("temperatures", {}), **{k: p[k] for k in ("session_id", "date", "source_name", "eligible_count", "warning", "gap_threshold_ms", "rpm")},
                           "start_time": p.get("start_time", ""), "recording_sort_key": p.get("recording_sort_key", ""), "attributes": p.get("attributes", p.get("attrs", {})), "driver_display": p.get("driver_display", ""), "vehicle_display": p.get("vehicle_display", ""), "event_display": p.get("event_display", ""), "track_display": p.get("track_display", ""), "track": p.get("track", ""), "configuration": p.get("configuration", "")} for p in payloads],
             "defaults": [a["id"], b["id"]] if a else [None, None],
             "eligible_count": len(good), "full_lap_count": sum(p["full_lap_count"] for p in payloads)}
 
 
-def write_comparison(summary, gps, output, rpm=None):
-    payload = build_payload(summary, gps, rpm)
+def write_comparison(summary, gps, output, rpm=None, on_progress=None, *, temperatures=None):
+    payload = build_payload(summary, gps, rpm, on_progress=on_progress, temperatures=temperatures)
+    from app_core.common_start import build_source
+    payload["common_start_source"] = build_source(summary, gps, rpm, temperatures)
     write_payload(payload, output)
     return {"eligible_laps": payload["eligible_count"], "full_laps": payload["full_lap_count"],
             "defaults": payload["defaults"], "method": METHOD,
@@ -195,12 +216,13 @@ def render_payload(payload, map_config=None, display_settings=None, *, back_to_i
     map_config = map_config or {}
     preferences = display_settings if isinstance(display_settings, dict) else {}
     payload = {**payload, 'display_settings': {
-        'language': 'en' if preferences.get('language') == 'en' else 'ru',
-        'smoothing': preferences['smoothing'] if valid_smoothing(preferences.get('smoothing')) else 1,
-        'driving_zones': preferences.get('driving_zones') is True,
+        'language': 'ru' if preferences.get('language') == 'ru' else 'en',
+        'smoothing': preferences['smoothing'] if valid_smoothing(preferences.get('smoothing')) else SMOOTHING_DEFAULT,
+        'driving_zones': preferences.get('driving_zones') is not False,
         'follow_cursor': preferences.get('follow_cursor') is not False,
-        'trajectory_colors': preferences['trajectory_colors'] if valid_trajectory_colors(preferences.get('trajectory_colors')) else list(TRAJECTORY_COLORS),
-        'trajectory_width': preferences['trajectory_width'] if valid_trajectory_width(preferences.get('trajectory_width')) else 2}}
+        'trajectory_colors': current_trajectory_colors(preferences['trajectory_colors']) if valid_trajectory_colors(preferences.get('trajectory_colors')) else list(TRAJECTORY_COLORS),
+        'trajectory_width': preferences['trajectory_width'] if valid_trajectory_width(preferences.get('trajectory_width')) else 2,
+        'chart_line_width': preferences['chart_line_width'] if valid_chart_line_width(preferences.get('chart_line_width')) else CHART_LINE_WIDTH_DEFAULT}}
     layout = preferences.get('chart_layout')
     if layout and valid_chart_layout(layout):
         payload['display_settings']['chart_layout'] = layout
@@ -213,13 +235,14 @@ def render_payload(payload, map_config=None, display_settings=None, *, back_to_i
                     "CSS": standalone_styles(),
                     "MASTHEAD": '<div class="masthead"><div class="masthead-inner"><span class="brand"><span class="brand-mark" aria-hidden="true"></span>Phasta</span></div></div>',
                     "JS": (WEB / "comparison.js").read_text(encoding="utf-8"),
+                    "COMMON_START_JS": (WEB / "common-start.js").read_text(encoding="utf-8"),
                     "MAP_CONFIG": safe_json(map_config),
                     "I18N_JS": (WEB / "i18n.js").read_text(encoding="utf-8"),
                     "VIEWER_I18N_JS": (WEB / "i18n-viewer.js").read_text(encoding="utf-8"),
                     "TILES_JS": (WEB / "map-tiles.js").read_text(encoding="utf-8")}
     # Single pass: data containing template tokens cannot become HTML/code.
     import re
-    document = re.sub(r"@@(TITLE|PAYLOAD|CSS|JS|MAP_CONFIG|TILES_JS|I18N_JS|VIEWER_I18N_JS|MASTHEAD)@@", lambda m: replacements[m[1]], template)
+    document = re.sub(r"@@(TITLE|PAYLOAD|CSS|JS|COMMON_START_JS|MAP_CONFIG|TILES_JS|I18N_JS|VIEWER_I18N_JS|MASTHEAD)@@", lambda m: replacements[m[1]], template)
     return document
 
 

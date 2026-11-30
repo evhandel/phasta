@@ -186,7 +186,9 @@ class Client:
         self.log.event("frame", tag=tag.decode("ascii"), size=size)
         return body
 
-    def transfer(self, request, output, expected_size=None, progress=False):
+    def transfer(self, request, output, expected_size=None, progress=False, on_bytes=None):
+        # on_bytes(received, total) вызывается после заголовка и каждого проверенного
+        # блока; только чтение, в прибор уходят те же подтверждения смещений.
         self.send(request)
         h1 = self.receive()
         if len(h1) != 64 or h1[8:12] != request[20:24]:
@@ -203,6 +205,8 @@ class Client:
         offset = 0
         digest = hashlib.sha256()
         last_report = 0
+        if on_bytes:
+            on_bytes(0, total)
         while offset < total:
             self.send(frame(b"STCP", struct.pack("<I", offset)))
             chunk = self.receive()
@@ -217,6 +221,8 @@ class Client:
             output.write(payload)
             digest.update(payload)
             offset += len(payload)
+            if on_bytes:
+                on_bytes(offset, total)
             if progress and (time.monotonic() - last_report > 0.5 or offset == total):
                 print(f"\r  {offset:,} / {total:,} байт ({100 * offset / total:.0f}%)", end="", flush=True)
                 last_report = time.monotonic()
@@ -440,7 +446,10 @@ class DiscoveryTrace:
             self.rx.extend(data[:max(0, 512 - len(self.rx))])
 
 
-def probe_candidate(host, source_ip, timeout):
+def probe_candidate(host, source_ip, timeout, errors=None):
+    """errors — необязательный список: в него добавляется errno каждой неудачной
+    попытки TCP connect (None для таймаута). По нему приложение отличает запрет
+    macOS «Локальная сеть» (мгновенный EHOSTUNREACH на всех адресах) от «не найдено»."""
     trace = DiscoveryTrace()
     try:
         with Client(host, trace, timeout=timeout, keepalive=False, source_ip=source_ip):
@@ -449,6 +458,8 @@ def probe_candidate(host, source_ip, timeout):
         if trace.connected:
             return {"host": host, "status": "tcp_open_unconfirmed", "error": str(exc),
                     "reply_hex": trace.rx.hex()}
+        if errors is not None:
+            errors.append(getattr(exc, "errno", None))
         return None
 
 

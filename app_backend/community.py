@@ -6,25 +6,63 @@ import json
 import os
 import re
 import sqlite3
+import secrets
+import threading
 from contextlib import closing
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request
 from uuid import UUID, uuid4
 
+from app_core.paths import resources
+from app_core.community_config import validate_public_config
 from app_core.community_auth import CommunityError, DriverAuth, open_request
 from app_core.lap_exchange import MAX_PACKAGE_BYTES, encode_lap, external_session
 
+# Historical constant names and domain retained for existing clients/cache keys.
+# The historical staging host is the single production deployment.
 STAGING = "https://phasta-api-staging.up.railway.app"
 STAGING_AUTH0_DOMAIN = "dev-e4jaljp35ei04tn3.us.auth0.com"
 STAGING_NATIVE_CLIENT = "hkK047Zrgr6jqUBpghajgtc5reH1UEPx"
-# Public circuits seeded by the staging migration, available on a new Mac offline.
+# Public circuits seeded by the server catalog migration (phasta-cloud), available
+# on a new Mac offline. Keep in sync with the server seeds.
 STAGING_CIRCUITS = (
     ("pomposa", "Pomposa", "pomposa-k2", "K2"),
     ("rim", "RIM", "rim-sport", "sport"),
     ("rus", "RUS", "rus-right", "right"),
 )
 
+
+SERVER_ERRORS = {
+    "Account is suspended from the community": "Аккаунт заблокирован в сообществе.",
+    "Account deletion is in progress or this login has been revoked": "Аккаунт удаляется или этот сеанс входа отозван.",
+    "Account deletion provider is not configured": "Удаление аккаунта ещё не настроено на сервере.",
+    "Account deletion is not configured": "Удаление аккаунта ещё не настроено на сервере.",
+    "Account deletion already requested on another device": "Удаление уже запрошено на другом устройстве.",
+    "Daily report limit reached": "Достигнут дневной лимит жалоб.",
+    "Block limit reached": "Достигнут лимит блокировок.",
+    "Publication limit reached (100 active or recent drafts)": "Достигнут лимит публикаций: 100 активных или созданных за сутки.",
+    "Cloud service temporarily unavailable": "Облачный сервис временно недоступен.",
+    "Identity provider temporarily unavailable": "Провайдер входа временно недоступен.",
+    "This login has been revoked": "Сеанс входа отозван. Войдите повторно.",
+    "A valid driver access token is required": "Сеанс входа истёк. Войдите повторно.",
+    "Publication not found": "Публикация больше не доступна.",
+    "Published lap not found": "Опубликованный круг больше не доступен.",
+    "Only the publication owner can change it": "Изменить публикацию может только её автор.",
+    "Publication has been withdrawn": "Публикация снята.",
+    "Cannot block yourself": "Нельзя заблокировать свой аккаунт.",
+    "Invalid deletion receipt": "Неверная квитанция удаления.",
+    "Deletion receipt not found": "Квитанция удаления не найдена.",
+    "Unknown circuit configuration": "Этой конфигурации нет в каталоге.",
+    "Request ID already used with a different selection": "Этот запрос уже использован с другим выбором кругов.",
+    "Object cleanup temporarily unavailable": "Очистка хранилища пока не завершена. Повторите позже.",
+    "Upload all selected laps before completing the draft": "Загрузите все выбранные круги и повторите публикацию.",
+    "Lap package does not match the manifest": "Пакет круга не соответствует описанию загрузки.",
+    "Invalid lap package": "Некорректный пакет круга.",
+    "Lap number does not match the manifest": "Номер круга не соответствует описанию загрузки.",
+    "Unexpected lap package size": "Некорректный размер пакета круга.",
+    "Request too large": "Запрос превышает допустимый размер."
+}
 
 def valid_catalog(data):
     def named(item):
@@ -36,8 +74,8 @@ def valid_catalog(data):
     )
 
 
-def request(method, url, *, body=None, token=None, binary=False, limit=4*1024*1024, timeout=30):
-    headers = {}
+def request(method, url, *, body=None, token=None, binary=False, limit=4*1024*1024, timeout=30, headers=None):
+    headers = dict(headers or {})
     if token:
         headers["Authorization"] = "Bearer " + token
     if body is not None:
@@ -55,34 +93,54 @@ def request(method, url, *, body=None, token=None, binary=False, limit=4*1024*10
             except ValueError:
                 pass
         exc.close()
-        raise CommunityError(detail if isinstance(detail, str) else
+        raise CommunityError(SERVER_ERRORS.get(detail, detail) if isinstance(detail, str) else
                              f"Сервис обмена вернул ошибку {exc.code}.", exc.code) from None
     except (OSError, URLError):
         raise CommunityError("Сервис обмена недоступен. Проверьте подключение и повторите попытку.") from None
     if len(raw) > limit:
         raise CommunityError("Ответ сервиса превышает допустимый размер.", 502)
-    return raw if binary else json.loads(raw) if raw else {}
+    try:
+        return raw if binary else json.loads(raw) if raw else {}
+    except (ValueError, UnicodeError):
+        raise CommunityError("Сервис вернул некорректный ответ.", 502) from None
 
 
 class Community:
-    def __init__(self, library, *, base=STAGING, auth=None):
+    def __init__(self, library, *, base=None, auth=None, native_browser=None, keychain=None):
         self.library = library
-        self.base = base.rstrip("/")
+        path = library.paths.root / "community.json"
+        bundled = resources() / "community-public.json"
+        settings = validate_public_config(json.loads(bundled.read_text())) if bundled.is_file() else {}
+        if path.exists():
+            settings.update(validate_public_config(json.loads(path.read_text())))
+        self.base = (base or os.environ.get("PHASTA_API_URL") or settings.get("api_url") or STAGING).rstrip("/")
+        parts = urlsplit(self.base)
+        if (parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname == "127.0.0.1")) or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("Некорректный адрес сервиса сообщества")
+        self.deletion_lock = threading.RLock()
+        self.deletion_file = library.paths.root / "community-deletion.json"
         if auth is None:
-            path = library.paths.root / "community.json"
-            settings = json.loads(path.read_text()) if path.exists() else {}
-            auth = DriverAuth.from_domain(os.environ.get("AUTH0_DOMAIN", settings.get("domain", STAGING_AUTH0_DOMAIN)),
-                                  os.environ.get("AUTH0_CLIENT_ID", settings.get("client_id", STAGING_NATIVE_CLIENT)))
+            staging = self.base == STAGING
+            auth = DriverAuth.from_domain(os.environ.get("AUTH0_DOMAIN", settings.get("domain", STAGING_AUTH0_DOMAIN if staging else "")),
+                                  os.environ.get("AUTH0_CLIENT_ID", settings.get("client_id", STAGING_NATIVE_CLIENT if staging else "")),
+                                  apple_enabled=settings.get("apple_enabled", False),
+                                  audience=settings.get("audience", "https://api.phasta.local"),
+                                  native_browser=native_browser if settings.get("native_auth") is True else None,
+                                  keychain=keychain)
         self.auth = auth
         self.pending_db = library.paths.root / "community-requests.sqlite"
 
     def remote(self, method, path, **kwargs):
-        return request(method, self.base + "/v1/" + path, **kwargs)
+        try:
+            return request(method, self.base + "/v1/" + path, **kwargs)
+        except CommunityError as exc:
+            if exc.status == 401 and kwargs.get("token"):
+                self.auth.invalidate_access()
+            raise
 
     def tracks(self):
-        if self.base != STAGING:
-            return self.remote("GET", "tracks")
-        cache = self.library.paths.cache / "community-tracks.sqlite"
+        suffix = "" if self.base == STAGING else "-" + hashlib.sha256(self.base.encode()).hexdigest()[:16]
+        cache = self.library.paths.cache / ("community-tracks" + suffix + ".sqlite")
         try:
             data = self.remote("GET", "tracks", timeout=6)
             if not valid_catalog(data):
@@ -162,28 +220,78 @@ class Community:
             db.execute("UPDATE requests SET publication=? WHERE signature=?", (publication, signature))
         return {"id": publication, "published": True}
 
+    def deletion_status(self):
+        with self.deletion_lock:
+            if not self.deletion_file.exists():
+                return {"state": "none"}
+            saved = json.loads(self.deletion_file.read_text())
+            if saved["base"] != self.base:
+                raise CommunityError("Удаление запрошено на другом сервере. Верните прежнюю настройку сервиса.", 409)
+            try:
+                result = self.remote("GET", "account/deletions/" + saved["request_id"],
+                                     headers={"X-Deletion-Receipt": saved["receipt"]})
+            except CommunityError as exc:
+                if exc.status == 404:
+                    # Request may not have reached the server. Never infer completion.
+                    return {"state": "unconfirmed"}
+                raise
+            if result.get("state") in ("pending", "complete"):
+                self.auth.logout()
+            if result.get("state") == "complete":
+                if self.pending_db.exists():
+                    with sqlite3.connect(self.pending_db) as db:
+                        db.execute("DELETE FROM requests")
+                self.deletion_file.unlink()
+            return result
+
+    def delete_account(self):
+        with self.deletion_lock:
+            if self.deletion_file.exists():
+                result = self.deletion_status()
+                if result["state"] != "unconfirmed":
+                    return result
+            token = self.auth.token()
+            if not self.deletion_file.exists():
+                saved = {"base": self.base, "request_id": str(uuid4()), "receipt": secrets.token_urlsafe(32)}
+                # Persist recovery capability BEFORE sending an irreversible request.
+                fd = os.open(self.deletion_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as file:
+                    json.dump(saved, file)
+                    file.flush()
+                    os.fsync(file.fileno())
+            saved = json.loads(self.deletion_file.read_text())
+            result = self.remote("DELETE", "account", body={key:saved[key] for key in ("request_id", "receipt")}, token=token)
+            if result.get("state") in ("pending", "complete"):
+                self.auth.logout()
+            return self.deletion_status()
+
     def route(self, method, path, query, body):
         params = parse_qs(query)
         if method == "GET" and path == "auth":
-            return self.auth.status()
+            return {**self.auth.status(), "deletion_pending": self.deletion_file.exists()}
+        if method == "GET" and path == "policy":
+            return self.remote("GET", "policy", timeout=6)
+        if method == "DELETE" and path == "account":
+            if body.get("confirmed") is not True:
+                raise ValueError("Подтвердите удаление аккаунта")
+            return self.delete_account()
+        if method == "GET" and path == "account/deletion":
+            return self.deletion_status()
+        if method == "DELETE" and path == "blocks":
+            return self.remote(method, "blocks", token=self.auth.token())
+        match = re.fullmatch(r"publications/([a-f0-9-]+)/(?P<action>reports|block)", path)
+        if method == "POST" and match:
+            publication = str(UUID(match[1]))
+            return self.remote(method, f"publications/{publication}/{match['action']}", body=body, token=self.auth.token())
         if method == "POST" and path == "login":
-            return self.auth.login()
+            return self.auth.login(body.get("provider", "google"))
         if method == "POST" and path == "logout":
             return self.auth.logout()
         if method == "GET" and path == "tracks":
             return self.tracks()
         if method == "GET" and path == "publications":
             target = "publications?" + urlencode({"configuration_id": params["configuration_id"][0]})
-            try:
-                token = self.auth.token(False)
-            except CommunityError:
-                token = None
-            try:
-                return self.remote(method, target, token=token)
-            except CommunityError as exc:
-                if exc.status == 401:
-                    return self.remote(method, target)
-                raise
+            return self.remote(method, target, token=self.auth.token(False))
         if method == "POST" and path == "publish":
             return self.publish(body)
         if method == "DELETE" and path.startswith("publications/"):
@@ -196,7 +304,7 @@ class Community:
         if method == "GET" and path == "external":
             publication = str(UUID(params["publication_id"][0]))
             lap = int(params["lap"][0])
-            item = self.remote(method, f"publications/{publication}/laps/{lap}")
+            item = self.remote(method, f"publications/{publication}/laps/{lap}", token=self.auth.token(False))
             blob = self.signed("GET", item["url"])
             if not hmac.compare_digest(hashlib.sha256(blob).hexdigest(), item["sha256"]):
                 raise CommunityError("Контрольная сумма пакета не совпала.", 502)

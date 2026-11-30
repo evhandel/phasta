@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import numpy as np
@@ -22,6 +23,19 @@ def gps_table(name, unit, times, values):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_parser_byte_progress_is_forwarded(self):
+        values = []
+        def parser(path, progress=None):
+            for done in (8, 16, 24):
+                progress(done, 32)
+            return 'log'
+        with tempfile.TemporaryDirectory() as directory, patch.object(t, 'aim_xrk', side_effect=parser):
+            log, _ = t.read_log(Path('recording.xrk'), Path(directory), on_progress=values.append)
+        self.assertEqual(log, 'log')
+        self.assertEqual(values, sorted(values))
+        self.assertGreater(len(set(values)), 4)
+        self.assertEqual(values[-1], 1)
+
     def test_speed_units_and_exact_time_alignment(self):
         channels = {
             "GPS Latitude": gps_table("GPS Latitude", "deg", [0, 40], [41, 41]),
@@ -92,7 +106,10 @@ class CapturedSessionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for name, (count, duration, number) in expected.items():
                 with self.subTest(file=name):
-                    log, _ = t.read_log(paths[name], Path(directory))
+                    progress = []
+                    log, _ = t.read_log(paths[name], Path(directory), on_progress=progress.append)
+                    self.assertEqual(progress, sorted(progress))
+                    self.assertEqual(progress[-1], 1)
                     gps = t.extract_gps(log)
                     flags = t.quality_flags(gps)
                     laps, best, checks = t.laps_and_validation(log.laps, {

@@ -22,4 +22,22 @@ function layoutContext(context) {
   return context;
 }
 
-module.exports = {LayoutElement, layoutContext};
+// Чипы кругов: открыть поповер буквы, выбрать в нём сессию или круг; круги на экране — из data-lap чипов.
+function openChip(get, side) {
+  const popover = get('lapPopover');
+  if (!(popover.hidden === false && popover.dataset.lane === side.toLowerCase())) get('lapChip' + side).events.click();
+  return popover;
+}
+function pickLap(get, side, id) {
+  openChip(get, side);
+  const option = get('lapPopoverLaps').children.find(node => node.dataset.lap === id);
+  if (!option) throw new Error(`lap ${id} is not offered for ${side}`);
+  option.events.click();
+}
+function pickSession(get, side, sessionId) {
+  openChip(get, side);
+  get('lapPopoverSession').change(sessionId);
+}
+const shownLaps = get => ['A', 'B', 'C', 'D'].map(side => get('lapChip' + side).dataset.lap).filter(Boolean);
+
+module.exports = {LayoutElement, layoutContext, openChip, pickLap, pickSession, shownLaps};

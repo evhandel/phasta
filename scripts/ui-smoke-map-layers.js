@@ -1,7 +1,7 @@
 // Real WKWebView UI; mocked ArcGIS responses, no paid tile requests.
 const $=id=>document.getElementById(id),assert=(ok,message)=>{if(!ok)throw Error(message);};
 const wait=async(f,label)=>{const end=Date.now()+20000;while(!f()){if(Date.now()>end)throw Error(label);await new Promise(r=>setTimeout(r,50));}};
-await wait(()=>window.LapScopeApp&&!$('workspace').hidden&&$('reference').value,'viewer ready');
+await wait(()=>window.LapScopeApp&&!$('workspace').hidden&&$('lapChipA').dataset.lap,'viewer ready');
 const change=value=>{$('mapMode').value=value;$('mapMode').dispatchEvent(new Event('change'));};
 const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 assert(document.body.classList.contains('native-app'),'App selection scope missing');
@@ -21,7 +21,7 @@ Object.defineProperty(HTMLImageElement.prototype,'src',{configurable:true,get:or
   }else originalSrc.set.call(this,value);
 }});
 try {
-  change('satellite');await wait(()=>$('mapStatus').textContent.includes('ArcGIS Satellite')&&!$('mapAttribution').hidden&&$('mapTiles').children.length,'ArcGIS loaded');await frame();
+  change('satellite');await wait(()=>!$('mapStatus').classList.contains('warning')&&!$('mapAttribution').hidden&&$('mapTiles').children.length,'ArcGIS loaded');await frame();
   assert(requested>0&&requested<30,'Unexpected tile coverage');
   assert(!$('mapCanvas').hidden&&!$('mapTiles').hidden&&!$('mapAttribution').hidden,'Overlay or attribution hidden');
   assert($('mapCredits').textContent.includes('Esri'),'Attribution absent');

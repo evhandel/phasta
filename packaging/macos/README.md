@@ -8,6 +8,8 @@ The build freezes the backend with `backend.spec`, compiles the AppKit/WKWebView
 shell in `macos/Phasta/`, signs nested code, and verifies the completed bundle.
 The runtime and dependencies are included; users do not need Python or Node.
 The default signature is local ad-hoc, without notarization.
+`version.json` holds the marketing version and the last build number uploaded
+to App Store Connect; `PrivacyInfo.xcprivacy` is copied to `Contents/Resources`.
 
 See [clean checkout setup](../../README.md),
 [release and acceptance commands](../../docs/MACOS_RELEASE.md), and

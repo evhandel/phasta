@@ -15,7 +15,8 @@ if (document.querySelectorAll('#sessions tr').length !== 0 || document.querySele
 search.value = ''; search.dispatchEvent(new Event('input'));
 if (document.querySelectorAll('#sessions tr').length !== before) throw new Error('Search reset did not restore rows');
 document.querySelector('#clearSelection').click();
-if (!document.querySelector('#compare').disabled) throw new Error('Clear selection failed');
+const libraryHash = location.hash; document.querySelector('#compare').click();
+if (location.hash !== libraryHash || !document.querySelector('#sessions input.needs-attention')) throw new Error('Compare without selection must point to session checkboxes');
 const response = await fetch('/api/v1/sessions'); const library = await response.json();
 const session = library.sessions.find(session => session.status === 'ready');
 const id = session.id || session.session_id;

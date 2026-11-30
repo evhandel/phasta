@@ -1,4 +1,4 @@
-const {LayoutElement, layoutContext} = require('./viewer-dom.js');
+const {LayoutElement, layoutContext, openChip, pickLap, pickSession, shownLaps} = require('./viewer-dom.js');
 /* DOM-free regression tests for the exact functions embedded in compare.html. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -38,7 +38,7 @@ test('pair selection, swap, viewport clamp/reset, cursor sample', () => {
 test('quality rejects different lengths/locations, same pair passes', () => {
   const limits = {relative_length: .03, p95_m: 20, max_m: 50};
   assert.equal(c.metrics(lap(), lap(), limits).eligible, true);
-  assert.equal(c.metrics(lap(), lap(10000, 104), limits).eligible, false);
+  assert.equal(c.metrics(lap(), lap(10000, 121), limits).eligible, false);
   const b = lap(); b.latitude_deg = b.latitude_deg.map(v => v + .01);
   assert.equal(c.metrics(lap(), b, limits).eligible, false);
 });
@@ -88,27 +88,29 @@ test('session dropdowns, lap choices, swap and reference imagery offset are wire
   const calls={}, storedKeys=[];
   class Satellite { constructor() {} setOffset(offset,lat) {calls.offset=offset;} setPair(a,b) {calls.pair=[a.id,b.id];} }
   const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},
-    MyChronTiles:{Layer:Satellite,normalizeOffset:value=>value||{east:0,north:0}},
+    getComputedStyle:()=>({getPropertyValue:()=>''}),MyChronTiles:{Layer:Satellite,normalizeOffset:value=>value||{east:0,north:0}},
     localStorage:{getItem:key=>{storedKeys.push(key); return JSON.stringify({east:key.endsWith('two')?2:1,north:0});}},
     addEventListener:()=>{}, requestAnimationFrame:()=>{}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
-  assert.equal(get('reference').value,'one:1'); assert.equal(get('comparison').value,'two:1');
-  for(const id of ['sessionA','sessionB']) {
-    assert.deepEqual(get(id).children.map(option=>option.textContent),[
-      'today · Test · Лучший круг 0:09.543 · one', 'today · Test · Лучший круг 0:11.000 · two', 'today · Test · Лучший круг — · bad']);
-  }
-  assert.equal(get('sessionA').children[2].disabled,true);
-  get('sessionA').change('two');
-  assert.equal(get('reference').value,'two:1');
-  assert.deepEqual(get('reference').children.map(o=>o.value),['two:1','two:2']);
+  assert.deepEqual(shownLaps(get),['one:1','two:1']);
+  // Поповер чипа: короткие подписи сессий (без трассы и файла), полная подпись — в подсказке.
+  openChip(get,'A');
+  assert.equal(get('lapPopover').hidden,false);assert.equal(get('lapChipA').getAttribute('aria-expanded'),'true');
+  assert.deepEqual(get('lapPopoverSession').children.map(option=>option.textContent),['today','today','today']);
+  assert.deepEqual(get('lapPopoverSession').children.map(option=>option.title),[
+    'today · Test · Лучший круг 0:09.543 · one', 'today · Test · Лучший круг 0:11.000 · two', 'today · Test · Лучший круг — · bad']);
+  assert.equal(get('lapPopoverSession').children[2].disabled,true);
+  assert.equal(get('lapPopoverReference').hidden,true,'A has no make-reference action');
+  pickSession(get,'A','two');
+  // Лучший круг сессии two уже показан как B — круги меняются местами, без повтора.
+  assert.deepEqual(shownLaps(get),['two:1','one:1']);
+  assert.deepEqual(get('lapPopoverLaps').children.map(o=>o.dataset.lap),['two:1','two:2']);
   assert.equal(calls.offset.east,2);
-  get('reference').change('two:2');
-  get('sessionB').change('one');
-  get('swap').events.click();
-  assert.equal(get('reference').value,'one:1'); assert.equal(get('comparison').value,'two:2');
-  assert.equal(get('sessionA').value,'one'); assert.equal(get('comparison').value,'two:2');
-  assert.equal(calls.offset.east,1);
-  assert.deepEqual(storedKeys,['lapscope.viewer.followCursor','lapscope.viewer.trajectory','lapscope.viewer.chartLayout','lapscope.viewer.chartLayout.map','phasta.arcgis.alignment.v1:one','phasta.arcgis.alignment.v1:two','phasta.arcgis.alignment.v1:one']);
+  pickLap(get,'A','two:2');
+  pickSession(get,'B','one');assert.deepEqual(shownLaps(get),['two:2','one:1']);
+  get('lapPopoverReference').events.click();
+  assert.deepEqual(shownLaps(get),['one:1','two:2']);assert.equal(get('lapPopover').hidden,true);
+  assert.deepEqual(storedKeys,['lapscope.viewer.followCursor','lapscope.viewer.trajectory','lapscope.viewer.chartLayout','lapscope.viewer.chartLayout.map','lapscope.viewer.chartLayout.lineWidth','lapscope.viewer.markers','phasta.arcgis.alignment.v1:one','phasta.arcgis.alignment.v1:two','phasta.arcgis.alignment.v1:one']);
 });
 test('RPM sampling preserves zero, gaps and recorded steps without inventing a signal', () => {
   assert.equal(c.sampleRpm(undefined, .5), null);
@@ -149,17 +151,23 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
     laps:[make('with',1,[1000,null,3000]),make('with',2,[1000,2000,3000]),make('without',1)],defaults:['with:1','without:1'],eligible_count:3,full_lap_count:3,limits:{relative_length:.03,p95_m:20,max_m:50}};
   get('comparison-data').textContent=JSON.stringify(data);get('map-config').textContent='{}';
   class Satellite {setOffset() {} setPair() {}}
-  const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},localStorage:{getItem:()=>null},addEventListener:()=>{},requestAnimationFrame:fn=>{frame=fn;}};
+  const context={document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},getComputedStyle:()=>({getPropertyValue:()=>''}),MyChronTiles:{Layer:Satellite,normalizeOffset:v=>v||{east:0,north:0}},localStorage:{getItem:()=>null},addEventListener:()=>{},requestAnimationFrame:fn=>{frame=fn;}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
   const draw=()=>{const fn=frame;frame=null;fn();};
-  get('comparisonMode').change('analysis');draw();
+  draw();
+  assert.equal(get('axisMetres').getAttribute('aria-pressed'),'true');assert.equal(get('axisSeconds').getAttribute('aria-pressed'),'false');
   assert.equal(get('rpmPanel').hidden,false);
-  assert.match(get('rpmReadingA').textContent,/об\/мин/);
-  assert.equal(get('rpmReadingB').textContent,'RPM — нет данных');
+  // Деления оси Y RPM — круглые (шаг 500), подписи без дробных хвостов.
+  assert.deepEqual([...new Set(paths.filter(p=>p[0]==='fillText'&&p[3]===44).map(p=>p[2]))],['1000','1500','2000','2500','3000']);
+  // Partial coverage keeps the caption visible; the chart title carries the same text as a tooltip.
+  assert.equal(get('rpmStatus').hidden,false);assert.match(get('rpmTitle').title,/A: RPM · 20 Гц · покрытие круга 66.7%/);
+  // В строке курсора единица RPM только у A; круг без RPM — прочерк с пояснением в подсказке.
+  assert.match(get('cursorRpmA').textContent,/^\d[\d\s\u00a0\u202f]* об\/мин$/);
+  assert.equal(get('cursorRpmB').textContent,'—');assert.equal(get('cursorRpmB').title,'RPM — нет данных');
   assert.ok(paths.some(p=>p[0]==='moveTo' && p[1]==='#71d083'));
-  assert.ok(!paths.some(p=>p[0]==='lineTo' && ['#71d083','#f07474'].includes(p[1])),'No line bridges null and no missing B curve at zero');
+  assert.ok(!paths.some(p=>p[0]==='lineTo' && ['#71d083','#6fa8ff'].includes(p[1])),'No line bridges null and no missing B curve at zero');
   get('cursor').events.input({target:{value:'500'}});draw();
-  assert.equal(get('rpmReadingA').textContent,'RPM — нет данных');
+  assert.equal(get('cursorRpmA').textContent,'— об/мин');assert.equal(get('cursorRpmA').title,'RPM — нет данных');
   assert.equal(get('reset').hidden,true);
   const plot=get('rpmPlot');
   plot.events.pointerdown({button:0,clientX:150,pointerId:1});
@@ -169,7 +177,7 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
   get('rpmVisible').checked=false;
   get('rpmVisible').events.change({target:get('rpmVisible')});draw();
   assert.equal(get('rpmPanel').hidden,true);
-  assert.equal(get('rpmReadingA').hidden,false);
+  assert.equal(get('cursorRpmA').hidden,false);
   get('rpmVisible').checked=true;
   get('rpmVisible').events.change({target:get('rpmVisible')});draw();
   assert.equal(get('rpmPanel').hidden,false);
@@ -178,19 +186,24 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
   assert.equal(get('reset').hidden,false);
   get('reset').events.click();draw();
   assert.equal(get('reset').hidden,true);
-  get('reference').change('with:2');draw();
+  assert.equal(get('section').hidden,true);
+  pickLap(get,'A','with:2');draw();
   assert.ok(paths.some(p=>p[0]==='lineTo' && p[1]==='#71d083'));
-  get('sessionA').change('without');draw();
-  assert.equal(get('rpmPanel').hidden,true);assert.equal(get('rpmReadingA').hidden,true);
+  // Лучший круг сессии without уже показан как B: A и B меняются местами, RPM остаётся у B.
+  pickSession(get,'A','without');draw();
+  assert.deepEqual(shownLaps(get),['without:1','with:2']);assert.equal(get('rpmPanel').hidden,false);
   // A and B coincide in the last session. Their comparison lines still use A/B colours.
-  get('sessionB').change('without');mapColors.clear();draw();
-  assert.ok(mapColors.has('#71d083') && mapColors.has('#f07474'));
-  get('viewMode').change('single');mapColors.clear();draw();
+  pickSession(get,'B','without');mapColors.clear();draw();
+  assert.deepEqual(shownLaps(get),['without:1','without:1']);
+  assert.equal(get('rpmPanel').hidden,true);assert.equal(get('cursorRpmA').hidden,true);
+  assert.ok(mapColors.has('#71d083') && mapColors.has('#6fa8ff'));
+  // Убрать B — анализ одного круга: линия окрашена по скорости; «+ Круг» возвращает сравнение.
+  get('removeB').events.click();mapColors.clear();draw();
   assert.ok(mapColors.has(c.mapSpeedScale([36,36]).runs[0].color));
-  assert.ok(!mapColors.has('#f07474'));
+  assert.ok(!mapColors.has('#6fa8ff'));
   assert.equal(get('mapSpeedLegend').hidden,false);
-  get('viewMode').change('compare');mapColors.clear();draw();
-  assert.ok(mapColors.has('#71d083') && mapColors.has('#f07474'));
+  get('addLap').events.click();mapColors.clear();draw();
+  assert.ok(mapColors.has('#71d083') && mapColors.has('#6fa8ff'));
   assert.equal(get('mapSpeedLegend').hidden,true);
 });
 
@@ -205,4 +218,36 @@ test('camera follows the selected lap within the map without changing zoom', () 
   assert.ok(follow(150,150).x>camera.x, '50 px from the edge is already inside the follow margin');
   assert.equal(follow(0, -600), camera, 'prioritize A when both cannot fit');
   assert.ok(follow(-300, -295).x < camera.x);
+});
+test('default chart order: delta, speed, RPM, temperatures, then acceleration', () => {
+  const ids = rows => rows.map(row => row.id);
+  const order = ['delta', 'speed', 'rpm', 'longitudinal', 'lateral'];
+  assert.deepEqual(ids(c.chartPreferences(undefined)), order);
+  // A layout saved in the previous default order moves to the new one, keeping preferences.
+  const previous = c.chartPreferences([{id:'delta',visible:true},{id:'speed',visible:true,height:300},
+    {id:'longitudinal',visible:false},{id:'lateral',visible:true},{id:'rpm',visible:true,height:150}]);
+  assert.deepEqual(ids(previous), order);
+  assert.equal(previous.find(row => row.id === 'speed').height, 300);
+  assert.equal(previous.find(row => row.id === 'longitudinal').visible, false);
+  // A user's own order stays as it was.
+  const custom = ['rpm', 'lateral', 'speed', 'delta', 'longitudinal'];
+  assert.deepEqual(ids(c.chartPreferences(custom.map(id => ({id, visible:true})))), custom);
+  const t1 = 'temperature_' + 'a'.repeat(16), t2 = 'temperature_' + 'b'.repeat(16);
+  assert.deepEqual(ids(c.defaultChartOrder(['lateral', t1, 'rpm', 'longitudinal', 'speed', 'delta'].map(id => ({id})))),
+    ['delta', 'speed', 'rpm', t1, 'longitudinal', 'lateral']);
+  // A temperature appearing later lands after RPM and earlier temperatures, before acceleration.
+  const rows = order.map(id => ({id}));
+  c.insertChartRow(rows, {id:t1}); c.insertChartRow(rows, {id:t2});
+  assert.deepEqual(ids(rows), ['delta', 'speed', 'rpm', t1, t2, 'longitudinal', 'lateral']);
+});
+
+test('sector chart positions use reference crossing times on distance and shared-time axes',()=>{
+  const lap={duration_ms:10000,time_ms:[0,2000,10000],sector_boundaries_ms:[0,1000,6000,10000],sector_names:['S1','S2','S3']};
+  assert.deepEqual(c.sectorSpans(lap,'analysis',12000),[
+    {name:'S1',start:0,end:.25},{name:'S2',start:.25,end:.75},{name:'S3',start:.75,end:1}]);
+  assert.deepEqual(c.sectorSpans(lap,'ghost',20000),[
+    {name:'S1',start:0,end:.05},{name:'S2',start:.05,end:.3},{name:'S3',start:.3,end:.5}]);
+  for(const patch of [{sector_boundaries_ms:undefined},{sector_boundaries_ms:[0,6000,1000,10000]},
+    {sector_boundaries_ms:[0,1000,6000,9999]},{sector_names:['S1']}])
+    assert.deepEqual(c.sectorSpans({...lap,...patch},'analysis',12000),[]);
 });

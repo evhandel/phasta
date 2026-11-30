@@ -70,13 +70,13 @@ class SessionDetailsTests(unittest.TestCase):
         source.write_bytes(b'new metadata recording')
         service = AnalysisService(self.library)
         details = {'driver_name': 'Pilot', 'vehicle_name': 'Car', 'event_name': 'Race'}
-        def worker(request, cancel):
+        def worker(request, cancel, on_progress=None):
             row = next(row for row in self.library.sessions() if row['source_name'] == source.name)
             self.assertEqual({key: row['attributes'][key] for key in details}, details)
             raise RuntimeError('decoder failure')
         with patch.object(service, 'worker', side_effect=worker):
             with self.assertRaisesRegex(RuntimeError, 'decoder failure'):
-                service.import_paths([source], Cancellation(), lambda *args: None, attributes=details)
+                service.import_paths([source], Cancellation(), lambda *args, **progress: None, attributes=details)
         row = next(row for row in self.library.sessions() if row['source_name'] == source.name)
         self.library.ingest(source, Cancellation(), attributes={'driver_name': 'Overwrite'})
         self.assertEqual(self.library.attributes(row['id'])['driver_name'], 'Pilot')

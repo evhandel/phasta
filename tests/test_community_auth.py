@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from app_core.community_auth import AUDIENCE, CALLBACK, CommunityError, DriverAuth, open_request
+from app_core.community_auth import AUDIENCE, CALLBACK, CommunityError, DriverAuth, callback_page, open_request
 
 
 class MemoryKeychain:
@@ -43,7 +43,14 @@ class Provider(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        fields = {k: v[0] for k,v in parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).items()}
+        raw = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        if self.path == "/oauth/revoke":
+            self.server.revoked = getattr(self.server, "revoked", []) + [(self.headers.get("Content-Type"), json.loads(raw))]
+            self.send_response(getattr(self.server, "revoke_status", 200))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        fields = {k: v[0] for k,v in parse_qs(raw).items()}
         accepted = False
         if fields["grant_type"] == "authorization_code":
             challenge = base64.urlsafe_b64encode(hashlib.sha256(fields["code_verifier"].encode()).digest()).decode().rstrip("=")
@@ -111,8 +118,57 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(store.refresh, "r2")
         restored.logout()
         self.assertIsNone(store.read())
+        self.assertEqual(provider.revoked, [("application/json", {"client_id": "native", "token": "r2"})])
         with self.assertRaises(CommunityError):
             restored.token()
+
+    def start_provider(self, revoke_status=200):
+        provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        provider.revoke_status = revoke_status
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        self.addCleanup(provider.server_close)
+        self.addCleanup(provider.shutdown)
+        return provider
+
+    def test_logout_revokes_refresh_token_and_ignores_provider_errors(self):
+        for status in (200, 400, 401, 503):
+            with self.subTest(status=status):
+                provider = self.start_provider(status)
+                store = MemoryKeychain()
+                store.write("secret-refresh")
+                driver = DriverAuth(f"http://127.0.0.1:{provider.server_port}", "native", store)
+                driver.access, driver.expiry = "A", time.monotonic() + 3600
+                with self.assertNoLogs(level="DEBUG"):
+                    self.assertEqual(driver.logout(), {"authenticated": False})
+                self.assertIsNone(store.read())
+                self.assertIsNone(driver.access)
+                self.assertEqual(provider.revoked, [("application/json", {"client_id": "native", "token": "secret-refresh"})])
+                self.assertEqual(driver.revoke("secret-refresh"), status == 200)
+
+    def test_logout_is_local_when_provider_is_unreachable(self):
+        with TCPServer(("127.0.0.1", 0), BaseRequestHandler) as closed:
+            port = closed.server_address[1]  # порт освобождается при выходе из with
+        store = MemoryKeychain()
+        store.write("secret-refresh")
+        driver = DriverAuth(f"http://127.0.0.1:{port}", "native", store)
+        started = time.monotonic()
+        with self.assertNoLogs(level="DEBUG"):
+            self.assertEqual(driver.logout(), {"authenticated": False})
+        self.assertLess(time.monotonic() - started, 6)
+        self.assertIsNone(store.read())
+        self.assertFalse(driver.status()["authenticated"])
+
+    def test_logout_without_refresh_or_keychain_does_not_call_provider(self):
+        class BrokenKeychain(MemoryKeychain):
+            def read(self):
+                raise CommunityError("Связка ключей macOS не ответила.")
+        provider = self.start_provider()
+        issuer = f"http://127.0.0.1:{provider.server_port}"
+        for store in (MemoryKeychain(), BrokenKeychain()):
+            store.refresh = None if type(store) is MemoryKeychain else "kept"
+            DriverAuth(issuer, "native", store).logout()
+            self.assertIsNone(store.refresh)
+        self.assertFalse(hasattr(provider, "revoked"))
 
     def test_unconfigured_guest(self):
         auth = DriverAuth.from_domain("", "")
@@ -120,3 +176,9 @@ class AuthTests(unittest.TestCase):
         self.assertIsNone(auth.token(False))
         with self.assertRaises(CommunityError):
             auth.login()
+
+    def test_callback_page_defaults_to_english(self):
+        self.assertIn("return to Phasta", callback_page(True))
+        self.assertIn("return to Phasta", callback_page(True, "en-US,en;q=0.9,ru;q=0.8"))
+        self.assertIn("вернуться в Phasta", callback_page(True, "ru-RU,ru;q=0.9,en;q=0.8"))
+        self.assertEqual("Invalid sign-in callback.", callback_page(False, "de-DE"))

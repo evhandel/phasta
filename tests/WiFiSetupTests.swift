@@ -3,6 +3,7 @@
 import Foundation
 import CoreWLAN
 import CoreLocation
+import Network
 
 @main
 enum WiFiSetupTests {
@@ -42,6 +43,11 @@ enum WiFiSetupTests {
         assert(ordered.map { $0.id } == ["mychron", "aim", "office", "unrelated", "hidden"])
         assert(ordered.count == rows.count) // Never filter other visible networks.
         assert(ordered.first(where: { $0.current })?.id == "office")
+        // Окно показывает только имена: у текущей сети «✓ », без сигнала и защиты; сети без имени скрыты.
+        assert(rows[0].listTitle == "✓ Office" && rows[1].listTitle == "AiM123")
+        assert(!rows[1].listTitle.contains("dBm") && !rows[1].listTitle.contains("WPA"))
+        assert(WiFiNetworkInfo.visible(ordered).map { $0.id } == ["mychron", "aim", "office", "unrelated"])
+        assert(WiFiNetworkInfo.visible([WiFiNetworkInfo(id: "e", name: "", rssi: -10, security: .open, current: false)]).isEmpty)
 
         let nearby = WiFiNetworkInfo.ordered([
             WiFiNetworkInfo(id: "aim-1", name: "AiM-123", rssi: -70, security: .open, current: false),
@@ -50,6 +56,47 @@ enum WiFiSetupTests {
         ])
         assert(Set(nearby.map { $0.name! }) == Set(["AiM-123", "AiM-456", "AiM-789"]))
         assert(nearby.filter { $0.current }.map { $0.name! } == ["AiM-789"])
+
+        // Выделение после сканирования: AiM выделяется автоматически, но не подключается.
+        func net(_ id: String, _ name: String?, _ rssi: Int, _ security: WiFiSecurityKind = .wpa2Personal, current: Bool = false) -> WiFiNetworkInfo {
+            WiFiNetworkInfo(id: id, name: name, rssi: rssi, security: security, current: current)
+        }
+        let scan1 = WiFiNetworkInfo.ordered([
+            net("office", "Office", -20, current: true), net("weak", "AiM-111", -75), net("strong", "aim_222", -45), net("other", "Cafe", -30, .open)
+        ])
+        assert(WiFiSelection.index(in: scan1, userChoice: nil).map { scan1[$0].id } == "strong") // несколько AiM — самая сильная
+        assert(WiFiSelection.index(in: [net("x", "Office", -20), net("h", nil, -30)], userChoice: nil) == nil) // нет AiM — нет выделения
+        assert(WiFiSelection.index(in: [], userChoice: nil) == nil && WiFiSelection.index(in: [], userChoice: "AiM-111") == nil)
+        let lower = [net("l", "mychron6-77", -60)]
+        assert(WiFiSelection.index(in: lower, userChoice: nil) == 0) // регистр не важен
+        // Enterprise-сеть с именем AiM не выделяется (подключиться из окна нельзя).
+        let enterpriseAiM = WiFiNetworkInfo.ordered([net("e", "AiM-ent", -20, .enterprise), net("ok", "AiM-ok", -70)])
+        assert(WiFiSelection.index(in: enterpriseAiM, userChoice: nil).map { enterpriseAiM[$0].id } == "ok")
+        // Mac уже в сети AiM — выделяется она, а не более сильный соседний прибор.
+        let onAiM = WiFiNetworkInfo.ordered([net("near", "AiM-near", -30), net("mine", "AiM-mine", -60, current: true)])
+        assert(WiFiSelection.index(in: onAiM, userChoice: nil).map { onAiM[$0].id } == "mine")
+        // Ручной выбор переживает пересканирование (новые ID и порядок), даже если рядом есть AiM.
+        let rescan = WiFiNetworkInfo.ordered([net("n1", "aim_222", -40), net("n2", "Cafe", -35, .open), net("n3", "AiM-111", -70)])
+        assert(WiFiSelection.index(in: rescan, userChoice: "Cafe").map { rescan[$0].name } == "Cafe")
+        assert(WiFiSelection.index(in: rescan, userChoice: "AiM-111").map { rescan[$0].name } == "AiM-111")
+        assert(WiFiSelection.index(in: rescan, userChoice: "Gone") == nil) // выбранная сеть пропала — без подмены на AiM
+
+        // Кнопка «Подключиться»: по умолчанию (Return, синяя) только при выбранной подключаемой сети.
+        typealias S = WiFiSelection
+        assert(S.connectButton(network: nil, available: true, passwordEntered: false) == (false, false))
+        assert(S.connectButton(network: net("o", "Open", -40, .open), available: true, passwordEntered: false) == (true, true))
+        assert(S.connectButton(network: net("p", "AiM-1", -40), available: true, passwordEntered: false) == (false, true))
+        assert(S.connectButton(network: net("p", "AiM-1", -40), available: true, passwordEntered: true) == (true, true))
+        assert(S.connectButton(network: net("p", "AiM-1", -40), available: false, passwordEntered: true) == (false, false)) // идёт сканирование/подключение
+        assert(S.connectButton(network: net("c", "AiM-1", -40, current: true), available: true, passwordEntered: true) == (false, false))
+        assert(S.connectButton(network: net("e", "Corp", -40, .enterprise), available: true, passwordEntered: true) == (false, false))
+        assert(S.connectButton(network: net("h", nil, -40, .open), available: true, passwordEntered: false) == (false, false))
+        // Двойной клик = «Подключиться»; без пароля — сначала поле пароля.
+        assert(S.doubleClick(network: net("o", "Open", -40, .open), passwordEntered: false) == .connect)
+        assert(S.doubleClick(network: net("p", "AiM-1", -40), passwordEntered: false) == .enterPassword)
+        assert(S.doubleClick(network: net("p", "AiM-1", -40), passwordEntered: true) == .connect)
+        assert(S.doubleClick(network: net("c", "AiM-1", -40, current: true), passwordEntered: true) == .none)
+        assert(S.doubleClick(network: net("e", "Corp", -40, .enterprise), passwordEntered: true) == .none)
 
         let sensitiveDetails = [NSLocalizedDescriptionKey: "credential-must-not-appear"]
         assert(WiFiSetupFailure.classify(NSError(domain: CWErrorDomain, code: -3930, userInfo: sensitiveDetails)) == .permission)
@@ -68,6 +115,27 @@ enum WiFiSetupTests {
         let reopened = generation.next()
         assert(generation.accepts(reopened) && !generation.accepts(beforeClose))
 
-        print("WiFiSetup: permission, security, ordering, errors and generation tests passed; no radio or location access.")
+        // Проба «Локальной сети»: только классификация и выбор адреса, без соединений.
+        typealias Probe = LocalNetworkProbeLogic
+        assert(Probe.classify(.ready, reason: nil) == .granted)
+        assert(Probe.classify(.waiting(.posix(.EHOSTUNREACH)), reason: .localNetworkDenied) == .waiting)
+        assert(Probe.classify(.waiting(.dns(-65570)), reason: nil) == .waiting) // kDNSServiceErr_PolicyDenied
+        assert(Probe.classify(.waiting(.posix(.ENETDOWN)), reason: .notAvailable) == .unavailable)
+        assert(Probe.classify(.failed(.dns(-65570)), reason: nil) == .waiting)
+        assert(Probe.classify(.failed(.posix(.ECONNREFUSED)), reason: nil) == .unavailable)
+        for state: NWConnection.State in [.setup, .preparing, .cancelled] { assert(Probe.classify(state, reason: nil) == nil) }
+        let mask24: UInt32 = 0xffff_ff00, own: UInt32 = 0x0a00_0002 // 10.0.0.2/24
+        for random in [0, 1, 2, 253, 254, 255, UInt32.max, 123_456] as [UInt32] {
+            let target = Probe.target(address: own, netmask: mask24, random: random)!
+            assert(target & mask24 == own & mask24 && target != own)
+            assert(target & ~mask24 != 0 && target & ~mask24 != ~mask24) // Не адрес сети и не broadcast.
+        }
+        assert(Probe.target(address: own, netmask: 0xffff_fffe, random: 7) == nil)
+        assert(Probe.target(address: own, netmask: 0xffff_ffff, random: 7) == nil)
+        assert(Probe.target(address: own, netmask: 0, random: 7) == nil)
+        assert(Probe.dotted(0x0a00_0001) == "10.0.0.1")
+        assert(Probe.port == 9 && Probe.pendingDelay < 2)
+
+        print("WiFiSetup: permission, security, ordering, selection, connect button, errors, generation and local network probe tests passed; no radio, location or network access.")
     }
 }

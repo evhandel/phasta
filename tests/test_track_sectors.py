@@ -81,6 +81,7 @@ class TrackSectorsTests(unittest.TestCase):
                           'track_configurations', 'local_tracks']:
                 db.execute('DROP TABLE ' + table)
             db.execute('PRAGMA user_version=2')
+        db.close()  # with у sqlite3 только фиксирует транзакцию, не закрывает соединение
         self.library = Library(self.paths)
         self.assertEqual(self.library.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(self.library.attributes(self.sid)['notes'], 'preserve')
@@ -147,7 +148,7 @@ class TrackSectorsTests(unittest.TestCase):
 
     def test_invalid_selection_is_atomic_and_cross_configuration_version_rejected(self):
         first = self.create()
-        other = self.create(session_id=None)
+        other = self.create(track_name='Other track', session_id=None)
         for patch_value in [{'excluded_lap_ids': ['0' * 64 + ':1']}, {'excluded_lap_ids': None},
                             {'version_id': other['version']['id']}, {'configuration_id': []},
                             {'configuration_id': None, 'version_id': first['version']['id']}]:
@@ -260,6 +261,109 @@ class TrackSectorsTests(unittest.TestCase):
             resume.set()
             jobs.close()
 
+    def count(self, table):
+        return self.library.db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+
+    def test_duplicate_track_names_are_rejected_on_create_and_rename(self):
+        first = self.create()
+        with self.assertRaisesRegex(ValueError, 'уже есть'):
+            self.create(track_name='  local   TRACK ', session_id=None)
+        other = self.create(track_name='Other track', session_id=None)
+        with self.assertRaisesRegex(ValueError, 'уже есть'):
+            self.library.rename_track_configuration(other['configuration']['id'], {'track_name': 'LOCAL track'})
+        # Переименование собственной трассы с другим регистром не считается дублем.
+        renamed = self.library.rename_track_configuration(first['configuration']['id'], {'track_name': 'LOCAL TRACK'})
+        self.assertEqual(renamed['configuration']['track_name'], 'LOCAL TRACK')
+        self.assertEqual(len(self.library.tracks()['tracks']), 2)
+
+    def test_move_configuration_keeps_bindings_and_drops_empty_track(self):
+        target = self.create(track_name='Target', name='Main', session_id=None)
+        moved = self.create(track_name='Duplicate', name='Reverse')
+        result = self.library.move_track_configuration(moved['configuration']['id'],
+                                                      {'track_id': target['configuration']['track_id']})
+        self.assertEqual(result['configuration']['track_id'], target['configuration']['track_id'])
+        self.assertEqual(result['version']['id'], moved['version']['id'])
+        self.assertEqual([track['name'] for track in self.library.tracks()['tracks']], ['Target'])
+        self.assertEqual(self.library.sector_binding(self.sid)['configuration_id'], moved['configuration']['id'])
+        clash = self.create(track_name='Third', name='main', session_id=None)
+        with self.assertRaisesRegex(ValueError, 'уже есть конфигурация'):
+            self.library.move_track_configuration(clash['configuration']['id'],
+                                                  {'track_id': target['configuration']['track_id']})
+        for body in [{}, {'track_id': 'x'}, {'track_id': target['configuration']['track_id'], 'extra': 1}]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.library.move_track_configuration(clash['configuration']['id'], body)
+        with self.assertRaises(KeyError):
+            self.library.move_track_configuration(clash['configuration']['id'], {'track_id': '0' * 32})
+        self.assertEqual(len(self.library.tracks()['tracks']), 2)
+
+    def test_merge_rebinds_sessions_to_target_current_version_and_drops_source(self):
+        source = self.create(track_name='RIM Kart old')
+        pinned = self.save(source)
+        self.library.update_session_sectors(self.sid, {'version_id': pinned['version']['id'],
+                                                       'excluded_lap_ids': [self.sid + ':2']})
+        self.assertEqual(self.library.session_sectors(self.sid, calculate=True)['status'], 'ready')
+        self.assertEqual(self.count('sector_cache'), 1)
+        target = self.create(track_name='RIM Kart', session_id=None)
+        result = self.library.merge_track_configuration(source['configuration']['id'],
+                                                       {'target_id': target['configuration']['id']})
+        self.assertEqual(result['configuration']['id'], target['configuration']['id'])
+        self.assertEqual(result['merged_session_count'], 1)
+        self.assertEqual(result['deleted_track_id'], source['configuration']['track_id'])
+        self.assertEqual(result['configuration']['bound_session_count'], 1)
+        binding = self.library.sector_binding(self.sid)
+        self.assertEqual((binding['configuration_id'], binding['version_id']), (target['configuration']['id'], None))
+        self.assertEqual(binding['excluded_lap_ids'], [self.sid + ':2'])
+        self.assertEqual([track['name'] for track in self.library.tracks()['tracks']], ['RIM Kart'])
+        self.assertEqual(self.count('sector_cache'), 0)
+        self.assertEqual(self.count('sector_versions'), 1)
+        self.assertEqual(self.count('sector_sets'), 1)
+        self.assertEqual(self.library.session_sectors(self.sid)['status'], 'pending')
+        with self.assertRaises(KeyError):
+            self.library.track_configuration(source['configuration']['id'])
+
+    def test_merge_refuses_incompatible_reference_and_changes_nothing(self):
+        source = self.create()
+        reference = source['version']['reference']
+        reversed_reference = {**reference, 'points': reference['points'][::-1]}
+        shifted = {**reference, 'origin': [reference['origin'][0] + .001, reference['origin'][1]]}
+        for name, changed, reason in [('Reverse', reversed_reference, 'направление'),
+                                      ('Shifted', shifted, 'старт/финиш')]:
+            other = self.create(track_name=name, session_id=None, reference=changed)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, reason):
+                self.library.merge_track_configuration(source['configuration']['id'],
+                                                      {'target_id': other['configuration']['id']})
+            self.assertEqual(self.library.sector_binding(self.sid)['configuration_id'], source['configuration']['id'])
+        with self.assertRaises(ValueError):
+            self.library.merge_track_configuration(source['configuration']['id'],
+                                                  {'target_id': source['configuration']['id']})
+        with self.assertRaises(KeyError):
+            self.library.merge_track_configuration(source['configuration']['id'], {'target_id': '0' * 32})
+        self.assertEqual(len(self.library.tracks()['tracks']), 3)
+
+    def test_delete_requires_explicit_unbind_and_cleans_versions_and_cache(self):
+        bound = self.create()
+        spare = self.create(track_name=None, track_id=bound['configuration']['track_id'], name='Spare',
+                            session_id=None)
+        self.library.session_sectors(self.sid, calculate=True)
+        with self.assertRaisesRegex(ValueError, 'используется'):
+            self.library.delete_track_configuration(bound['configuration']['id'], {})
+        with self.assertRaises(ValueError):
+            self.library.delete_track_configuration(bound['configuration']['id'], {'unbind_sessions': 'yes'})
+        self.assertEqual(self.count('sector_cache'), 1)
+        result = self.library.delete_track_configuration(spare['configuration']['id'], {})
+        self.assertEqual((result['unbound_session_count'], result['deleted_track_id']), (0, None))
+        self.library.update_session_sectors(self.sid, {'excluded_lap_ids': [self.sid + ':1']})
+        result = self.library.delete_track_configuration(bound['configuration']['id'], {'unbind_sessions': True})
+        self.assertEqual(result['unbound_session_count'], 1)
+        self.assertEqual(result['deleted_track_id'], bound['configuration']['track_id'])
+        self.assertEqual(self.library.tracks(), {'tracks': []})
+        for table in ['sector_cache', 'sector_versions', 'sector_sets', 'track_configurations']:
+            self.assertEqual(self.count(table), 0, table)
+        binding = self.library.sector_binding(self.sid)
+        self.assertEqual((binding['configuration_id'], binding['version_id']), (None, None))
+        self.assertEqual(binding['excluded_lap_ids'], [self.sid + ':1'])
+        self.assertEqual(self.library.session_sectors(self.sid, calculate=True)['status'], 'unconfigured')
+
     def test_http_track_and_session_endpoints(self):
         jobs = Jobs(self.library)
         api = API(self.library, jobs, AnalysisService(self.library), 'track-test-token')
@@ -303,6 +407,20 @@ class TrackSectorsTests(unittest.TestCase):
             self.assertEqual(request('track-configurations/' + cid, 'PUT', {'name': 'Renamed'})[1]['configuration']['name'], 'Renamed')
             self.assertEqual(request('track-configurations/' + cid + '/versions', 'POST', {'base_version_id': 'old'})[0], 400)
             self.assertEqual(request('track-configurations', 'POST', {**body, 'session_id': []})[0], 400)
+            self.assertEqual(request('track-configurations', 'POST', {**body, 'session_id': None})[0], 400)
+            status, other = request('track-configurations', 'POST', {**body, 'track_name': 'Other', 'session_id': None})
+            self.assertEqual(status, 200, other)
+            oid = other['configuration']['id']
+            status, moved = request('track-configurations/' + oid + '/move', 'POST',
+                                    {'track_id': detail['configuration']['track_id']})
+            self.assertEqual((status, moved['configuration']['track_id']), (200, detail['configuration']['track_id']))
+            self.assertEqual(request('track-configurations/' + cid, 'DELETE', {})[0], 400)
+            status, merged = request('track-configurations/' + cid + '/merge', 'POST', {'target_id': oid})
+            self.assertEqual((status, merged['merged_session_count']), (200, 1), merged)
+            self.assertEqual(request('track-configurations/' + cid)[0], 404)
+            status, deleted = request('track-configurations/' + oid, 'DELETE', {'unbind_sessions': True})
+            self.assertEqual((status, deleted['unbound_session_count']), (200, 1), deleted)
+            self.assertEqual(request('tracks'), (200, {'tracks': []}))
         finally:
             api.server.shutdown()
             api.server.server_close()

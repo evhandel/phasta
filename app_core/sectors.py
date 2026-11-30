@@ -168,6 +168,28 @@ def _reference(reference):
     return result, points, progress
 
 
+def layout_preview(version, samples=96):
+    """Мини-схема разметки для списка трасс: опорная линия, разбитая на секторы.
+
+    Точки нормированы в квадрат 0…1 с сохранением пропорций (север сверху, как у
+    Library.track_outline), на всю линию — около `samples` точек пропорционально длине
+    секторов. Только для отрисовки: времена секторов отсюда не считаются."""
+    _, points, progress = _reference(version.get('reference'))
+    length = float(progress[-1])
+    bounds = [0.] + [float(gate['position_m']) for gate in version.get('gates') or []] + [length]
+    xmin, ymin = points.min(axis=0)
+    xmax, ymax = points.max(axis=0)
+    size = max(xmax - xmin, ymax - ymin) or 1.
+    cx, cy = (xmin + xmax) / 2, (ymin + ymax) / 2
+    sectors = []
+    for start, end in zip(bounds, bounds[1:]):
+        count = max(3, round(samples * (end - start) / length))
+        at = np.linspace(start, end, count)
+        xs, ys = np.interp(at, progress, points[:, 0]), np.interp(at, progress, points[:, 1])
+        sectors.append([[round(.5 + (x - cx) / size, 4), round(.5 - (y - cy) / size, 4)] for x, y in zip(xs, ys)])
+    return {'sectors': sectors, 'sector_names': list(version.get('sector_names') or [])}
+
+
 def default_gates(reference, count=3):
     if type(count) is not int or not 2 <= count <= 6:
         raise ValueError('Выберите от 2 до 6 секторов')
@@ -238,6 +260,25 @@ def _compatible(points, reference, ref_points, ref_progress):
     if np.percentile(separation, 95) > ROUTE_P95_M or np.max(separation) > ROUTE_MAX_M:
         raise SectorError('geometry_mismatch')
     return expected_progress
+
+
+def reference_mismatch(first, second):
+    """Код несовместимости двух опорных траекторий или None, если они совпадают.
+
+    Те же допуски, что и для круга против опорной линии: старт/финиш, длина,
+    направление и весь упорядоченный путь. Вторая траектория переводится
+    в метрическую систему первой через её собственную точку начала.
+    """
+    first, ref_points, ref_progress = _reference(first)
+    second, points, _ = _reference(second)
+    origin, other = first['origin'], second['origin']
+    lat = other[0] + np.degrees(points[:, 1] / EARTH_RADIUS_M)
+    lon = other[1] + np.degrees(points[:, 0] / (EARTH_RADIUS_M * math.cos(math.radians(other[0]))))
+    try:
+        _compatible(_project(lat, lon, origin), first, ref_points, ref_progress)
+    except SectorError as error:
+        return error.code
+    return None
 
 
 def _crossing(times, points, progress, gate, length):

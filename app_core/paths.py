@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 import sys
 
+# CLI compatibility only. The native shell supplies sandbox-aware directories.
 BUNDLE_ID = 'org.local.lapscope'
-ANALYSIS_VERSION = 'libxrk-0.13.0-preparation-1-format-1'
+ANALYSIS_VERSION = 'libxrk-0.13.0-preparation-2-format-1'
 
 
 def resources():
@@ -14,7 +15,9 @@ def resources():
 class Paths:
     def __init__(self, root=None):
         self.root = Path(root or os.environ.get('LAPSCOPE_DATA_DIR') or Path.home() / 'Library' / 'Application Support' / BUNDLE_ID).resolve()
-        self.cache = self.root / 'cache' if root or os.environ.get('LAPSCOPE_DATA_DIR') else Path.home() / 'Library' / 'Caches' / BUNDLE_ID
+        self.cache = (Path(os.environ['LAPSCOPE_CACHE_DIR']).resolve() if os.environ.get('LAPSCOPE_CACHE_DIR')
+                      else self.root / 'cache' if root or os.environ.get('LAPSCOPE_DATA_DIR')
+                      else Path.home() / 'Library' / 'Caches' / BUNDLE_ID)
         for name in ('originals', 'manifests', 'derived', 'staging', 'logs'):
             setattr(self, name, self.root / name)
         for path in (self.root, self.cache, self.originals, self.manifests, self.derived, self.staging, self.logs):

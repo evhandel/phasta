@@ -31,6 +31,16 @@ def summary(laps):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_progress_counts_ineligible_laps_and_preserves_payload(self):
+        gps, lap = fixture()
+        partial = {**lap, 'lap': 2, 'type': 'in'}
+        recording = summary([lap, partial])
+        values = []
+        result = c.build_payload(recording, gps, on_progress=values.append)
+        self.assertEqual(result, c.build_payload(recording, gps))
+        self.assertFalse(result['laps'][1]['eligible'])
+        self.assertEqual(values, [.4, .8, .9, 1])
+
     def test_boundary_interpolation_integral_and_exact_duration(self):
         gps, lap = fixture()
         result = c.prepare_lap(gps, lap)
@@ -100,7 +110,7 @@ class PreparationTests(unittest.TestCase):
         gps, lap = fixture(); snapshot = {k: v.copy() for k, v in gps.items()}
         a = c.prepare_lap(gps, lap)
         self.assertTrue(c.pair_metrics(a, a)["eligible"])
-        b = copy.deepcopy(a); b["length_m"] *= 1.04
+        b = copy.deepcopy(a); b["length_m"] += 21
         self.assertFalse(c.pair_metrics(a, b)["eligible"])
         b = copy.deepcopy(a); b["latitude_deg"] = [v + .01 for v in b["latitude_deg"]]
         self.assertFalse(c.pair_metrics(a, b)["eligible"])
@@ -143,7 +153,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual([l["id"] for l in result["laps"]], ["one:1", "two:1"])
         self.assertNotIn("id", a["laps"][0])
         self.assertEqual(result["eligible_count"], 2)
-        b["laps"][0]["length_m"] *= 2
+        b["laps"][0]["length_m"] += 21
         self.assertEqual(c.location_payload([a, b], "one")["defaults"], ["one:1", "one:1"])
         unknown["laps"][0]["reason"] = "Invalid"
         self.assertEqual(c.location_payload([unknown], "unknown")["defaults"], [None, None])
@@ -164,6 +174,10 @@ class PreparationTests(unittest.TestCase):
         settings = json.loads(text.split('<script id="comparison-data" type="application/json">')[1].split('</script>')[0])["display_settings"]
         self.assertEqual(settings["trajectory_colors"], colors)
         self.assertEqual(settings["trajectory_width"], 1.5)
+        legacy = ["#71d083", "#f07474", "#6ca8ff", "#aabbcc"]
+        text = c.render_payload(location, display_settings={"trajectory_colors": legacy})
+        settings = json.loads(text.split('<script id="comparison-data" type="application/json">')[1].split('</script>')[0])["display_settings"]
+        self.assertEqual(settings["trajectory_colors"], ["#71d083", "#6fa8ff", "#f0d267", "#aabbcc"])
 
     def test_cli_export_session_labels_include_decoded_pilot_and_source_metadata(self):
         gps, lap = fixture()

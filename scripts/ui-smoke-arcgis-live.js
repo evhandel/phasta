@@ -1,7 +1,7 @@
 // Explicit online acceptance: one visible viewport, then one zoom. No bulk download.
 const $=id=>document.getElementById(id),assert=(ok,label)=>{if(!ok)throw Error(label);};
 const wait=async(f,label)=>{const end=Date.now()+35000;while(!f()){if(Date.now()>end)throw Error(label+': '+$('mapStatus')?.textContent);await new Promise(r=>setTimeout(r,80));}};
-await wait(()=>window.LapScopeApp&&!$('workspace').hidden&&$('reference').value,'viewer ready');
+await wait(()=>window.LapScopeApp&&!$('workspace').hidden&&$('lapChipA').dataset.lap,'viewer ready');
 assert([...$('mapMode').options].map(o=>o.value).join(',')==='tracks,satellite','Legacy provider');
 assert(!$('mapTiles').children.length,'Unexpected automatic requests');
 $('mapMode').value='satellite';$('mapMode').dispatchEvent(new Event('change'));

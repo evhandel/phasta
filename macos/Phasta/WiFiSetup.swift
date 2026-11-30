@@ -4,7 +4,8 @@ import CoreWLAN
 import CoreLocation
 
 // This feature never requests coordinate updates. Core Location authorization is
-// needed by macOS 14+ for CoreWLAN SSIDs, and is requested only by the Scan action.
+// needed by macOS 14+ for CoreWLAN SSIDs. It is requested only from the Wi-Fi sheet,
+// which the user opens explicitly; the sheet starts scanning (and asks) on open.
 enum WiFiLocationAccess: Equatable {
     case allowed, undetermined, denied, restricted, servicesDisabled
     static func classify(enabled: Bool, status: CLAuthorizationStatus) -> Self {
@@ -59,6 +60,10 @@ struct WiFiNetworkInfo {
         guard let name = name else { return false }
         return name.range(of: "(^|[^a-z0-9])(aim|mychron)[a-z0-9_-]*", options: [.regularExpression, .caseInsensitive]) != nil
     }
+    /// Строка списка в окне Wi-Fi: только имя сети, у текущей — «✓ ». Уровень сигнала и защита не показываются.
+    var listTitle: String { (current ? "✓ " : "") + (name ?? "") }
+    /// В окне показываются только сети с именем: скрытые подключаются через системные настройки.
+    static func visible(_ rows: [Self]) -> [Self] { rows.filter { $0.name?.isEmpty == false } }
     static func ordered(_ rows: [Self]) -> [Self] {
         rows.sorted {
             if $0.deviceHint != $1.deviceHint { return $0.deviceHint }
@@ -129,6 +134,42 @@ final class CoreWLANRadioAdapter: WiFiRadioAdapter {
     }
 }
 
+/// Действие двойного клика по строке списка сетей.
+enum WiFiRowAction: Equatable {
+    case connect        // как нажатие «Подключиться»
+    case enterPassword  // нужен пароль: фокус в поле пароля, подключение — по Return/кнопке
+    case none           // текущая, Enterprise/неподдерживаемая или скрытая сеть: статус объясняет
+}
+
+/// Чистая логика выделения в списке и состояния кнопки «Подключиться» (тестируется без UI и радио).
+/// Выделение сети AiM — только подсказка: подключение всегда начинается действием пользователя.
+enum WiFiSelection {
+    /// Строка для выделения после сканирования. `rows` — уже упорядоченный список
+    /// (`WiFiNetworkInfo.ordered`). `userChoice` — имя сети, выбранной пользователем
+    /// вручную в этом окне: пересканирование не сбивает выбор; если сеть пропала — без выделения.
+    /// Без ручного выбора: текущая сеть AiM (чтобы Return не переключил на соседний прибор),
+    /// иначе первая подключаемая AiM по порядку списка, то есть самая сильная.
+    static func index(in rows: [WiFiNetworkInfo], userChoice: String?) -> Int? {
+        if let choice = userChoice { return rows.firstIndex { $0.name == choice } }
+        if let current = rows.firstIndex(where: { $0.current && $0.deviceHint }) { return current }
+        return rows.firstIndex { $0.deviceHint && $0.security.canJoin }
+    }
+    static func joinable(_ network: WiFiNetworkInfo?) -> Bool {
+        guard let network = network else { return false }
+        return network.name != nil && network.security.canJoin && !network.current
+    }
+    /// `isDefault` — кнопка по умолчанию (синяя, Return): выбрана сеть, к которой можно подключиться.
+    /// `enabled` — ещё и пароль введён, если он нужен. `available` — окно активно и не занято.
+    static func connectButton(network: WiFiNetworkInfo?, available: Bool, passwordEntered: Bool) -> (enabled: Bool, isDefault: Bool) {
+        let isDefault = available && joinable(network)
+        return (isDefault && (network?.security.needsPassword != true || passwordEntered), isDefault)
+    }
+    static func doubleClick(network: WiFiNetworkInfo, passwordEntered: Bool) -> WiFiRowAction {
+        guard joinable(network) else { return .none }
+        return network.security.needsPassword && !passwordEntered ? .enterPassword : .connect
+    }
+}
+
 // A late scan/association callback cannot update a closed or reopened sheet.
 struct WiFiOperationGeneration {
     private(set) var value = 0
@@ -151,81 +192,107 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
     private var language: String
     private let table = NSTableView()
     private let intro = NSTextField(wrappingLabelWithString: "")
-    private let passwordLabel = NSTextField(labelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let current = NSTextField(labelWithString: "")
     private let password = NSSecureTextField()
     private let scanButton = NSButton(title: "", target: nil, action: nil)
     private let connectButton = NSButton(title: "", target: nil, action: nil)
     private let closeButton = NSButton(title: "", target: nil, action: nil)
     private let settingsButton = NSButton(title: "", target: nil, action: nil)
     private var settingsForLocation = false
+    /// «Системные настройки…» видна только когда без них не обойтись (геолокация, сеть не для этого окна, ошибка).
+    private var settingsNeeded = false
+    /// Имя сети, выбранной пользователем вручную в этом показе окна (nil — выбора не было
+    /// или выделение снято). Пересканирование восстанавливает его вместо авто-выделения AiM.
+    private var userChoice: String?
+    /// Выделение меняется кодом (сканирование, авто-выбор AiM): это не выбор пользователя.
+    private var programmaticSelection = false
+    /// Вызывается после успешного подключения, когда окно уже закрыто (App.swift запускает
+    /// на странице тот же поиск прибора, что и кнопка «Найти прибор»).
+    var onConnected: (() -> Void)?
 
     init(language: String, radio: WiFiRadioAdapter = CoreWLANRadioAdapter()) {
         self.language = language; self.radio = radio
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 640),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 430),
                               styleMask: [.titled], backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = l("Подключение к Wi-Fi", "Connect to Wi-Fi")
         window.appearance = NSAppearance(named: .darkAqua)
         buildUI()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     private func l(_ ru: String, _ en: String) -> String { language == "en" ? en : ru }
 
+    private func localizeTexts() {
+        window?.title = l("Wi-Fi прибора", "Device Wi-Fi")
+        intro.stringValue = l("Выберите сеть своего MyChron.", "Choose your MyChron’s network.")
+        scanButton.title = l("Обновить", "Refresh"); connectButton.title = l("Подключиться", "Connect")
+        closeButton.title = l("Закрыть", "Close"); settingsButton.title = l("Системные настройки…", "System Settings…")
+        password.placeholderString = l("Пароль сети", "Network password")
+        password.setAccessibilityLabel(l("Пароль сети Wi-Fi", "Wi-Fi network password"))
+        table.setAccessibilityLabel(l("Доступные сети Wi-Fi", "Available Wi-Fi networks"))
+    }
+
     private func buildUI() {
         guard let content = window?.contentView else { return }
-        intro.stringValue = l(
-            "Если рядом несколько сетей AiM, выберите сеть своего прибора по имени. Подключение может отключить интернет. Имена AiM/MyChron — только подсказка: проверьте сеть по прибору.",
-            "If several AiM networks are nearby, choose your recorder’s network by name. Connecting may disconnect the internet. AiM/MyChron names are only hints: verify the network on your recorder.")
-        scanButton.title = l("Найти сети", "Scan Networks"); scanButton.target = self; scanButton.action = #selector(scanNetworks)
-        connectButton.title = l("Подключиться", "Connect"); connectButton.target = self; connectButton.action = #selector(connectNetwork)
-        closeButton.title = l("Закрыть", "Close"); closeButton.target = self; closeButton.action = #selector(closeSheet); closeButton.keyEquivalent = "\u{1b}"
-        settingsButton.title = l("Системные настройки…", "System Settings…"); settingsButton.target = self; settingsButton.action = #selector(openSettings)
-        password.placeholderString = l("Пароль выбранной сети", "Password for selected network"); password.delegate = self
-        password.setAccessibilityLabel(l("Пароль сети Wi-Fi", "Wi-Fi network password"))
-        for (id, title, width) in [("network", l("Сеть", "Network"), 285.0), ("signal", "RSSI", 75.0), ("security", l("Защита", "Security"), 210.0)] {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id)); column.title = title; column.width = width; table.addTableColumn(column)
-        }
-        table.dataSource = self; table.delegate = self; table.rowHeight = 27; table.allowsMultipleSelection = false; table.allowsEmptySelection = true
-        table.setAccessibilityLabel(l("Доступные сети Wi-Fi", "Available Wi-Fi networks"))
+        scanButton.target = self; scanButton.action = #selector(scanNetworks)
+        connectButton.target = self; connectButton.action = #selector(connectNetwork)
+        closeButton.target = self; closeButton.action = #selector(closeSheet); closeButton.keyEquivalent = "\u{1b}"
+        settingsButton.target = self; settingsButton.action = #selector(openSettings)
+        password.delegate = self
+        // Один столбец без заголовка: только имена сетей.
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("network")); column.resizingMask = .autoresizingMask; table.addTableColumn(column)
+        table.headerView = nil; table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.dataSource = self; table.delegate = self; table.rowHeight = 28; table.allowsMultipleSelection = false; table.allowsEmptySelection = true
+        // Двойной клик по строке = «Подключиться» (с запросом пароля, если он нужен).
+        table.target = self; table.doubleAction = #selector(doubleClickRow)
+        localizeTexts()
         let scroll = NSScrollView(); scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
-        passwordLabel.stringValue = l("Пароль", "Password")
-        let passwordRow = NSStackView(views: [passwordLabel, password]); passwordRow.spacing = 12
-        let buttons = NSStackView(views: [scanButton, connectButton, settingsButton, closeButton]); buttons.spacing = 8
-        let stack = NSStackView(views: [intro, current, scroll, passwordRow, status, buttons])
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14; stack.translatesAutoresizingMaskIntoConstraints = false
+        intro.font = .systemFont(ofSize: NSFont.systemFontSize + 1, weight: .medium)
+        status.textColor = .secondaryLabelColor
+        // Слева — «Обновить» и при необходимости «Системные настройки…», справа — «Закрыть» и «Подключиться».
+        let spacer = NSView(); spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let buttons = NSStackView(views: [scanButton, settingsButton, spacer, closeButton, connectButton]); buttons.spacing = 8
+        let stack = NSStackView(views: [intro, scroll, password, status, buttons])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12; stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
-            intro.widthAnchor.constraint(equalTo: stack.widthAnchor), scroll.widthAnchor.constraint(equalTo: stack.widthAnchor), scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 190),
-            passwordRow.widthAnchor.constraint(equalTo: stack.widthAnchor), password.widthAnchor.constraint(greaterThanOrEqualToConstant: 350),
-            status.widthAnchor.constraint(equalTo: stack.widthAnchor), status.heightAnchor.constraint(greaterThanOrEqualToConstant: 60)
+            intro.widthAnchor.constraint(equalTo: stack.widthAnchor), scroll.widthAnchor.constraint(equalTo: stack.widthAnchor), scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            password.widthAnchor.constraint(equalTo: stack.widthAnchor), status.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
     }
     func present(on parent: NSWindow, language: String) {
         guard !active, let window = window, parent.attachedSheet == nil else { return }
         self.language = language
-        window.title = l("Подключение к Wi-Fi", "Connect to Wi-Fi")
-        intro.stringValue = l("Если рядом несколько сетей AiM, выберите сеть своего прибора по имени. Подключение может отключить интернет. Имена AiM/MyChron — только подсказка: проверьте сеть по прибору.", "If several AiM networks are nearby, choose your recorder’s network by name. Connecting may disconnect the internet. AiM/MyChron names are only hints: verify the network on your recorder.")
-        scanButton.title = l("Найти сети", "Scan Networks"); connectButton.title = l("Подключиться", "Connect")
-        closeButton.title = l("Закрыть", "Close"); settingsButton.title = l("Системные настройки…", "System Settings…")
-        password.placeholderString = l("Пароль выбранной сети", "Password for selected network")
-        password.setAccessibilityLabel(l("Пароль сети Wi-Fi", "Wi-Fi network password"))
-        passwordLabel.stringValue = l("Пароль", "Password")
-        table.tableColumns[0].title = l("Сеть", "Network"); table.tableColumns[2].title = l("Защита", "Security")
-        table.setAccessibilityLabel(l("Доступные сети Wi-Fi", "Available Wi-Fi networks"))
-        active = true; busy = false; waitingForLocation = false; settingsForLocation = false
-        _ = generation.next(); clearPassword(); networks.removeAll(); table.reloadData()
-        current.stringValue = l("Текущая сеть: не проверена", "Current network: not checked")
-        status.stringValue = l("Нажмите «Найти сети». macOS может запросить геолокацию для показа имён сетей; координаты не запрашиваются.", "Click Scan Networks. macOS may request location access to show network names; coordinates are not requested.")
+        localizeTexts()
+        active = true; busy = false; waitingForLocation = false; settingsForLocation = false; settingsNeeded = false; userChoice = nil
+        _ = generation.next(); clearPassword(); setNetworks([]); setStatus("")
         updateControls()
         parent.beginSheet(window) { [weak self] _ in self?.clearPassword() }
+        // Сканирование стартует сразу; если macOS ещё не спрашивала про геолокацию (нужна для
+        // имён сетей), запрос показывается сейчас, а после «Разрешить» поиск продолжается сам.
+        scanNetworks()
+    }
+    /// Замена списка и выделения кодом: не считается выбором пользователя.
+    private func setNetworks(_ rows: [WiFiNetworkInfo], select index: Int? = nil) {
+        programmaticSelection = true
+        defer { programmaticSelection = false }
+        networks = rows; table.reloadData()
+        if let index = index, rows.indices.contains(index) {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false); table.scrollRowToVisible(index)
+        } else { table.deselectAll(nil) }
+        if index != nil { describeSelection(automatic: userChoice == nil) }
     }
     private func clearPassword() {
         // Also end field editing so the secure field editor drops the old value.
         window?.makeFirstResponder(nil); password.stringValue = ""
+    }
+    /// Строка статуса видна только с текстом: ход поиска/подключения и проблемы. `settings` — нужна ли
+    /// кнопка «Системные настройки…».
+    private func setStatus(_ text: String, settings: Bool = false) {
+        status.stringValue = text; status.isHidden = text.isEmpty
+        settingsNeeded = settings; settingsButton.isHidden = !settings
     }
     @objc private func closeSheet() {
         guard let window = window else { return }
@@ -246,7 +313,7 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
         case .allowed: performScan()
         case .undetermined:
             waitingForLocation = true; busy = true; updateControls()
-            status.stringValue = l("Ожидаем решение о доступе к геолокации для имён Wi-Fi сетей…", "Waiting for location permission for Wi-Fi network names…")
+            setStatus(l("Ждём разрешения на геолокацию…", "Waiting for location permission…"))
             locationManager.requestWhenInUseAuthorization()
         case let blocked: showLocationProblem(blocked)
         }
@@ -260,19 +327,18 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
     }
     private func showLocationProblem(_ problem: WiFiLocationAccess) {
         busy = false; settingsForLocation = true
-        current.stringValue = l("Текущая сеть: имя недоступно", "Current network: name unavailable")
+        setNetworks([])
         switch problem {
-        case .servicesDisabled: status.stringValue = l("Службы геолокации выключены в macOS. Включите их в «Конфиденциальность и безопасность → Службы геолокации» и повторите поиск.", "Location Services are disabled in macOS. Enable them in Privacy & Security → Location Services, then scan again.")
-        case .restricted: status.stringValue = l("Геолокация ограничена политикой macOS. Обратитесь к администратору или подключитесь через системные настройки Wi-Fi.", "Location access is restricted by macOS policy. Contact your administrator or connect through system Wi-Fi settings.")
-        default: status.stringValue = l("Phasta не разрешён доступ к геолокации, поэтому имена сетей недоступны. Разрешите доступ в настройках macOS или подключитесь через системные настройки Wi-Fi.", "Phasta is denied location access, so network names are unavailable. Allow access in macOS settings or connect through system Wi-Fi settings.")
+        case .servicesDisabled: setStatus(l("Службы геолокации выключены. Без них macOS не показывает имена сетей.", "Location Services are off, so macOS hides network names."), settings: true)
+        case .restricted: setStatus(l("Геолокация ограничена администратором. Подключитесь в Системных настройках.", "Location is restricted by your administrator. Connect in System Settings."), settings: true)
+        default: setStatus(l("Разрешите Phasta геолокацию — без неё macOS не показывает имена сетей.", "Allow Phasta to use Location — macOS hides network names without it."), settings: true)
         }
-        networks.removeAll(); table.reloadData(); clearPassword(); updateControls()
+        clearPassword(); updateControls()
     }
     private func performScan() {
-        busy = true; administratorRequired = false; networks.removeAll(); table.reloadData(); updateControls()
+        busy = true; administratorRequired = false; setNetworks([]); updateControls()
         let operation = generation.next()
-        current.stringValue = l("Текущая сеть: проверяем…", "Current network: checking…")
-        status.stringValue = l("Ищем доступные сети Wi-Fi…", "Scanning available Wi-Fi networks…")
+        setStatus(l("Ищем сети…", "Scanning…"))
         queue.async { [weak self] in
             guard let self = self else { return }
             let result = Result { try self.radio.scan() }
@@ -281,16 +347,24 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
                 self.busy = false
                 switch result {
                 case .success(let scan):
-                    self.networks = scan.networks; self.administratorRequired = scan.administratorRequired; self.table.reloadData(); self.table.deselectAll(nil)
-                    self.current.stringValue = self.l("Текущая сеть: ", "Current network: ") + (scan.currentName ?? self.l("не подключена или имя недоступно", "not connected or name unavailable"))
-                    self.status.stringValue = scan.networks.isEmpty ? self.l("Сети не найдены. Проверьте Wi-Fi прибора и повторите поиск.", "No networks found. Check the recorder Wi-Fi and scan again.") : self.l("Выберите сеть. ✓ — текущее подключение; ★ — имя похоже на AiM/MyChron.", "Select a network. ✓ marks the current connection; ★ marks an AiM/MyChron name hint.")
-                    if !scan.networks.isEmpty && scan.networks.allSatisfy({ $0.name == nil }) {
+                    self.administratorRequired = scan.administratorRequired
+                    let shown = WiFiNetworkInfo.visible(scan.networks)
+                    if !scan.networks.isEmpty && shown.isEmpty {
+                        // Сети есть, но macOS не отдала имён — обычно это доступ к геолокации.
                         self.settingsForLocation = true
-                        self.status.stringValue = self.l("macOS не вернула имена сетей. Они могут быть скрыты или ограничены геолокацией. Проверьте доступ Phasta в «Службах геолокации» либо подключитесь через системные настройки Wi-Fi.", "macOS returned no network names. They may be hidden or restricted by location privacy. Check Phasta in Location Services or connect through system Wi-Fi settings.")
+                        self.setStatus(self.l("macOS не показывает имена сетей. Проверьте доступ Phasta к геолокации.", "macOS hides the network names. Check Phasta’s Location access."), settings: true)
+                    } else {
+                        self.setStatus(shown.isEmpty ? self.l("Сети не найдены. Включите Wi-Fi на MyChron и нажмите «Обновить».", "No networks found. Turn on Wi-Fi on the MyChron and click Refresh.") : "")
                     }
-                    if scan.administratorRequired { self.status.stringValue += self.l(" Политика macOS требует администратора при смене сети. При отказе используйте системные настройки.", " macOS policy requires an administrator to change networks. If access is denied, use System Settings.") }
+                    // Выделение: ручной выбор пользователя сохраняется, иначе — сеть AiM (без подключения).
+                    let index = WiFiSelection.index(in: shown, userChoice: self.userChoice)
+                    self.setNetworks(shown, select: index)
+                    self.updateControls()
+                    // Авто-выделенной сети нужен пароль: фокус в поле, Return затем = «Подключиться».
+                    if index != nil, self.userChoice == nil, WiFiSelection.joinable(self.selected), self.selected?.security.needsPassword == true {
+                        self.window?.makeFirstResponder(self.password)
+                    }
                 case .failure(let error):
-                    self.current.stringValue = self.l("Текущая сеть: не проверена", "Current network: not checked")
                     self.showFailure(.classify(error))
                 }
                 self.updateControls()
@@ -300,38 +374,48 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
     func numberOfRows(in tableView: NSTableView) -> Int { networks.count }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let network = networks[row]
-        let text: String
-        switch tableColumn?.identifier.rawValue {
-        case "signal": text = "\(network.rssi) dBm"
-        case "security": text = network.security.title
-        default: text = (network.current ? "✓ " : "") + (network.deviceHint ? "★ " : "") + (network.name ?? l("Скрытое/недоступное имя", "Hidden/unavailable name"))
-        }
+        let text = network.listTitle
         let field = NSTextField(labelWithString: text); field.lineBreakMode = .byTruncatingTail
         if network.deviceHint { field.font = .boldSystemFont(ofSize: NSFont.systemFontSize) }
         field.toolTip = text; return field
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
-        clearPassword()
-        if let network = selected {
-            if !network.security.canJoin || network.name == nil {
-                status.stringValue = l("Эта сеть требует подключения через системные настройки Wi-Fi (Enterprise/802.1X, неподдерживаемая защита или скрытое имя).", "Use system Wi-Fi settings for this network (Enterprise/802.1X, unsupported security or hidden name).")
-            } else if network.current { status.stringValue = l("Эта сеть уже подключена. Закройте окно и запустите поиск MyChron.", "This network is already connected. Close this window and discover MyChron.") }
-            else {
-                settingsForLocation = false
-                status.stringValue = network.security.needsPassword ? l("Введите пароль выбранной сети и нажмите «Подключиться».", "Enter the selected network password and click Connect.") : l("Нажмите «Подключиться» для выбранной открытой сети.", "Click Connect for the selected open network.")
-                if administratorRequired { status.stringValue += l(" Политика macOS может потребовать администратора; при отказе используйте системные настройки.", " macOS policy may require an administrator; if denied, use System Settings.") }
-            }
-        }
-        updateControls()
+        // Изменения кодом (сканирование, авто-выбор AiM) описывает setNetworks.
+        guard !programmaticSelection else { return }
+        // Выбор пользователя (или снятие выделения) переживает пересканирование.
+        userChoice = selected?.name
+        clearPassword(); describeSelection(automatic: false); updateControls()
+    }
+    /// Статус для выделенной сети — только когда «Подключиться» недоступна. `automatic` — выделено
+    /// приложением по имени AiM/MyChron (выделение видно в списке, отдельного текста нет).
+    private func describeSelection(automatic: Bool) {
+        guard let network = selected else { return }
+        if !network.security.canJoin || network.name == nil {
+            setStatus(l("Эту сеть подключите в Системных настройках.", "Connect to this network in System Settings."), settings: true)
+        } else if network.current { setStatus(l("Уже подключено.", "Already connected.")) }
+        else { settingsForLocation = false; setStatus("") }
     }
     func controlTextDidChange(_ notification: Notification) { updateControls() }
     private func updateControls() {
         scanButton.isEnabled = active && !busy
         table.isEnabled = active && !busy
         let network = selected
-        password.isEnabled = active && !busy && network?.security.needsPassword == true && network?.current != true
-        connectButton.isEnabled = active && !busy && network?.name != nil && network?.security.canJoin == true && network?.current != true
-            && (network?.security.needsPassword != true || !password.stringValue.isEmpty)
+        let needsPassword = network?.security.needsPassword == true && network?.current != true && network?.security.canJoin == true
+        password.isHidden = !needsPassword; password.isEnabled = active && !busy && needsPassword
+        // Выбрана подключаемая сеть — «Подключиться» становится кнопкой по умолчанию (синяя, Return).
+        let state = WiFiSelection.connectButton(network: network, available: active && !busy, passwordEntered: !password.stringValue.isEmpty)
+        connectButton.isEnabled = state.enabled
+        connectButton.keyEquivalent = state.isDefault ? "\r" : ""
+    }
+    @objc private func doubleClickRow() {
+        let row = table.clickedRow
+        guard active, !busy, networks.indices.contains(row) else { return }
+        if table.selectedRow != row { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        switch WiFiSelection.doubleClick(network: networks[row], passwordEntered: !password.stringValue.isEmpty) {
+        case .connect: connectNetwork()
+        case .enterPassword: window?.makeFirstResponder(password) // статус уже просит ввести пароль
+        case .none: break // статус выбранной сети объясняет, почему подключение недоступно
+        }
     }
     @objc private func connectNetwork() {
         guard active, !busy, let network = selected, network.name != nil, network.security.canJoin,
@@ -340,7 +424,7 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
         let secret = network.security.needsPassword ? password.stringValue : nil
         clearPassword(); busy = true; settingsForLocation = false; updateControls()
         let operation = generation.next()
-        status.stringValue = l("macOS подключается к сети. Закрытие окна не отменяет начатое системное подключение.", "macOS is connecting. Closing this window does not cancel the system connection already started.")
+        setStatus(l("Подключаемся…", "Connecting…"))
         queue.async { [weak self] in
             guard let self = self else { return }
             let result = Result { try self.radio.associate(networkID: network.id, password: secret) }
@@ -349,10 +433,12 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
                 self.busy = false; self.clearPassword()
                 switch result {
                 case .success:
-                    self.current.stringValue = self.l("Подключена сеть: ", "Associated with: ") + (network.name ?? "")
-                    self.networks.removeAll(); self.table.reloadData()
-                    self.status.stringValue = self.l("macOS подключилась к сети. Получение IP-адреса может занять время; готовность MyChron ещё не проверена. Закройте окно и запустите поиск прибора.", "macOS associated with the network. Getting an IP address may take time; MyChron readiness has not been checked. Close this window and discover the recorder.")
-                case .failure(let error): self.showFailure(.classify(error))
+                    // Association ещё не означает IP-адрес и готовность MyChron: окно закрывается,
+                    // а страница ждёт адрес и запускает поиск прибора (см. onConnected).
+                    self.closeSheet()
+                    self.onConnected?()
+                    return
+                case .failure(let error): self.showFailure(.classify(error)) // окно остаётся открытым
                 }
                 self.updateControls()
             }
@@ -360,14 +446,14 @@ final class WiFiSetupController: NSWindowController, NSTableViewDataSource, NSTa
     }
     private func showFailure(_ error: WiFiSetupFailure) {
         switch error {
-        case .noInterface: status.stringValue = l("Wi-Fi адаптер не найден. Проверьте системные настройки сети.", "No Wi-Fi interface found. Check system network settings.")
-        case .radioOff: status.stringValue = l("Wi-Fi выключен. Включите его в macOS и повторите поиск.", "Wi-Fi is off. Turn it on in macOS and scan again.")
-        case .permission: status.stringValue = administratorRequired ? l("macOS требует права администратора для смены сети. Подключитесь через системные настройки Wi-Fi.", "macOS requires administrator rights to change networks. Connect through system Wi-Fi settings.") : l("macOS не разрешила операцию Wi-Fi. Проверьте доступ к геолокации и ограничения администратора; можно подключиться через системные настройки.", "macOS did not permit the Wi-Fi operation. Check location access and administrator restrictions, or connect through System Settings.")
-        case .authentication: status.stringValue = l("Сеть отклонила аутентификацию. Проверьте пароль и повторите попытку.", "The network rejected authentication. Check the password and try again.")
-        case .timeout: status.stringValue = l("Сеть не ответила вовремя. Проверьте прибор и повторите поиск.", "The network did not respond in time. Check the recorder and scan again.")
-        case .unsupported: status.stringValue = l("macOS не поддержала это подключение. Используйте системные настройки Wi-Fi.", "macOS could not support this connection. Use system Wi-Fi settings.")
-        case .staleNetwork: status.stringValue = l("Список сетей устарел. Повторите поиск.", "The network list is outdated. Scan again.")
-        case .system(let code): status.stringValue = l("Ошибка Wi-Fi macOS (код \(code)). Повторите поиск или подключитесь через системные настройки.", "macOS Wi-Fi error (code \(code)). Scan again or connect through System Settings.")
+        case .noInterface: setStatus(l("Wi-Fi адаптер не найден.", "No Wi-Fi interface found."), settings: true)
+        case .radioOff: setStatus(l("Wi-Fi выключен. Включите его и нажмите «Обновить».", "Wi-Fi is off. Turn it on and click Refresh."))
+        case .permission: setStatus(administratorRequired ? l("Для смены сети нужен администратор. Подключитесь в Системных настройках.", "Changing networks needs an administrator. Connect in System Settings.") : l("macOS не разрешила подключение. Подключитесь в Системных настройках.", "macOS did not allow the connection. Connect in System Settings."), settings: true)
+        case .authentication: setStatus(l("Неверный пароль.", "Wrong password."))
+        case .timeout: setStatus(l("Сеть не ответила. Проверьте MyChron и повторите.", "The network did not respond. Check the MyChron and try again."))
+        case .unsupported: setStatus(l("Эту сеть подключите в Системных настройках.", "Connect to this network in System Settings."), settings: true)
+        case .staleNetwork: setStatus(l("Список устарел. Нажмите «Обновить».", "The list is out of date. Click Refresh."))
+        case .system(let code): setStatus(l("Ошибка Wi-Fi (код \(code)). Повторите или подключитесь в Системных настройках.", "Wi-Fi error (code \(code)). Try again or connect in System Settings."), settings: true)
         }
     }
     @objc private func openSettings() {

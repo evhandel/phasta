@@ -60,7 +60,7 @@ h1, h2, h3 { font-family: var(--display); color: #e5e5e5; line-height: 1.15 }
 h1 { font-size: clamp(32px, 3.5vw, 46px); letter-spacing: -.035em; font-weight: 650; margin: 0 }
 h2 { font-size: 19px; letter-spacing: -.016em; font-weight: 600 }
 .eyebrow, .figure-label { font: 500 10px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .11em; color: var(--muted) }
-.panel, .stat, .readings>div, .catalog-editor, dialog {
+.panel, .stat, .catalog-editor, dialog {
   background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--edge);
 }
 dialog { border-color: #49474e }
@@ -88,8 +88,12 @@ dialog::backdrop { background: rgb(4 4 11 / 78%) }
 .app-nav a:hover, .app-nav a[aria-current=page] { color: var(--ink); background: var(--raised) }
 .app-nav a[aria-current=page]::after { content: ""; position: absolute; bottom: -1px; right: 13px; left: 13px; height: 2px; background: var(--a) }
 .nav-icon { width: 17px; height: 17px; flex: none }
-.local-indicator { margin-left: auto; white-space: nowrap; font: 11px var(--mono); color: var(--silver) }
-.local-dot { display: inline-block; width: 6px; height: 6px; vertical-align: middle; margin-right: 8px; border-radius: 50%; background: var(--a) }
+/* «Аккаунт» в шапке — тихая текстовая кнопка справа: без рамки и заливки, подсветка при наведении и фокусе. */
+#communityAccountEntry {
+  margin-left: auto; flex: none; padding: 6px 8px; border-color: transparent; background: transparent;
+  font: 500 12px var(--body); letter-spacing: .02em; color: var(--silver);
+}
+#communityAccountEntry:not(:disabled):hover { color: var(--ink); background: var(--raised); border-color: transparent }
 .library, body.analysis-page>main {
   width: 100%; max-width: none; margin: 0; padding: 32px var(--page-gutter) 40px;
 }
@@ -98,7 +102,13 @@ dialog::backdrop { background: rgb(4 4 11 / 78%) }
 .app-header .button-row { gap: 8px }
 .app-header button, .app-header .button { font-size: 13px; padding: 9px 14px }
 .app-header .muted { max-width: 68ch }
-.back-link { margin-bottom: 16px; color: var(--silver) }
+/* «← Сессии», «← К сессии», «← Сессия» в просмотрщике — одна и та же кнопка-ссылка. */
+.back-link, #backLink {
+  display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: max-content;
+  margin-bottom: 16px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.4;
+  color: var(--ink); background: var(--raised); border: 1px solid #3c393f; border-radius: 6px; text-decoration: none
+}
+.back-link:hover, #backLink:hover { background: var(--soft); border-color: #626067; color: var(--ink) }
 .session-summary {
   display: grid; grid-template-columns: 30% 1fr 29%; min-height: 192px; overflow: hidden;
   margin-bottom: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: var(--edge);
@@ -165,7 +175,7 @@ dialog::backdrop { background: rgb(4 4 11 / 78%) }
 .session-vehicle-event { font-size: 11px; margin-top: 2px }
 .session-date { max-width: 105px; white-space: normal }
 .session-source { font: 10px/1.5 var(--mono); margin-top: 2px }
-.num, #sessionTable td:nth-child(8), .stat strong, .readings strong, .best-label, .progression-svg text, #plotTooltip { font-family: var(--mono); letter-spacing: -.02em }
+.num, #sessionTable td:nth-child(8), .stat strong, .progression-svg text, #plotTooltip { font-family: var(--mono); letter-spacing: -.02em }
 #sessionTable td:nth-child(5) { font-weight: 550 }
 #sessionTable td:nth-child(8) { color: var(--muted); font-size: 11px }
 .session-row, .lap-row { transition: background-color .12s }
@@ -179,7 +189,6 @@ input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--a) }
 .stat:first-child { border-color: var(--moss); background: var(--fern) }
 a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
 .notice, .note { background: var(--raised); border-left: 2px solid #62816a }
-.best-label { color: #b1d5b8; border-color: var(--moss); border-radius: 2px; background: var(--fern) }
 .jobs-panel { background: var(--panel); margin-top: 16px }
 .details-form, .settings-panel, .device-layout>.panel { padding: 24px }
 .field { font-weight: 500; color: var(--silver) }
@@ -191,17 +200,7 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
 .analysis-title svg { border-radius: 4px; background: var(--fern); border-color: var(--moss) }
 .analysis-title { gap: 12px }
 .analysis-title h1 { font-size: clamp(23px, 2.4vw, 32px); letter-spacing: -.03em }
-#backLink, #analysisSettings { font-size: 12px }
-.viewer-heading { padding-top: 14px; margin-top: 18px; border-top: 1px solid var(--line) }
-.controls { background: var(--panel); border: 1px solid var(--line); padding: 14px; border-radius: 6px; align-items: end }
-.controls select { padding: 6px 8px }
-.comparison-modes select, .viewer-heading select { background: var(--raised) }
-.method-details { margin: 12px 0 }
-.readings { gap: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; margin: 12px 0 }
-.readings>div { border: 0; border-radius: 0; border-right: 1px solid var(--line); padding: 11px 14px; box-shadow: none }
-.readings>div:last-child { border: 0 }
-.readings small { color: var(--silver) }
-.readings strong { margin-top: 4px; font-size: 17px }
+#analysisSettings { font-size: 12px }
 .map, .alignment, #chartOptions { border-radius: 4px }
 .map { background-color: #101511; border: 0 }
 .map::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; pointer-events: none }
@@ -223,10 +222,9 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
 @media (max-width: 700px) {
   .masthead-inner { gap: 8px; min-height: 56px; flex-wrap: wrap }
   .brand { font-size: 20px }
-  .local-indicator { font-size: 10px }
   .app-nav { order: 1; width: 100%; height: 40px; margin: -2px 0 0; justify-content: flex-start }
   .app-nav a { padding: 0 13px }
-  .brand, .local-indicator { margin-top: 8px }
+  .brand, #communityAccountEntry { margin-top: 8px }
   .library, body.analysis-page>main { padding-top: 22px }
   .app-header { align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px }
   .session-summary { grid-template-columns: 44% minmax(0,1fr); min-height: 0; margin-bottom: 16px }
@@ -247,8 +245,6 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
   .selection-bar { padding: 8px 12px }
   .details-form, .settings-panel, .device-layout>.panel { padding: 16px }
   .stat { min-width: 0; overflow-wrap: anywhere }
-  .controls .lap-choice { min-width: 100%; grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
-  .readings>div { padding: 9px; border-bottom: 1px solid var(--line) }
   .plot-toolbar { position: static }
 }
 @media (max-width: 400px) {
@@ -260,7 +256,6 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
   .session-row, .lap-row { transition: none }
 }
 .panel-head h2>span { font-size: inherit }
-.readings strong { font-weight: 500 }
 .native-status { padding: clamp(18px, 4vw, 40px) }
 .native-status h1 { font-size: clamp(24px, 3vw, 36px); margin-bottom: 16px }
 .native-status p { color: var(--silver) }
@@ -272,51 +267,20 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
   .track-panel #trackList { scrollbar-width: thin }
 }
 
-/* Keep lap selection and the shared axis together above the linked instruments. */
+/* Чипы кругов над приборами: одна строка на поверхности панели, поповер выбора — под чипом. */
 .analysis-controls {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px 16px;
-  align-items: end;
+  position: relative;
   margin: 18px 0 10px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
   box-shadow: var(--edge);
 }
-.analysis-controls .viewer-heading, .analysis-controls .controls {
-  margin: 0; padding: 0; border: 0; box-shadow: none;
-}
-.analysis-controls .viewer-heading label {
-  display: grid; gap: 3px; font-size: 11px; font-weight: 500; color: var(--silver);
-}
-.analysis-controls .viewer-heading select { margin: 0; padding: 6px 8px }
-.analysis-controls .viewer-heading .small { display: none }
-.analysis-controls .comparison-modes {
-  grid-column: 1 / -1;
-  margin: 0; padding-top: 8px; border-top: 1px solid var(--line);
-}
-.analysis-controls .controls { background: transparent }
-.analysis-controls .lap-choice { min-width: 0 }
-.analysis-controls .controls select { min-width: 0 }
 .session-row.selected td { border-block-color: var(--moss) }
 button, .button { box-shadow: var(--edge) }
 .diagnostics { overflow-x: auto }
-.readings { display: flex }
-.readings > div { flex: 1 1 0; min-width: 0 }
-.readings strong { overflow-wrap: anywhere }
 #zonesLegend { overflow-x: auto }
-@media (max-width: 760px) {
-  .analysis-controls { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px }
-  .analysis-controls .viewer-heading label { display: flex; align-items: center; gap: 8px }
-  .analysis-controls .lap-choice { min-width: 100% }
-  .readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .readings > :nth-child(even) { border-right: 0 }
-}
-
-/* Extra comparison lanes stay aligned with their session and lap controls. */
-.analysis-controls .trajectory-settings{grid-column:1/-1;margin:0}.analysis-controls .controls{gap:8px}.analysis-controls .lap-choice{flex:1 1 280px}.analysis-controls .extra-choice{flex-basis:280px}.analysis-controls .lane-actions{margin-top:-3px}.analysis-page .readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:0}.analysis-page .readings>div{min-width:0}.analysis-page .readings:has(#readoutD:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}.analysis-page .accent-action{background:#71d083;color:#102416;border-color:#71d083}.analysis-page .accent-action:hover{background:#8bdfa0;border-color:#8bdfa0}
 
 /* Native application chrome behaves like controls; editable fields keep selection. */
 body.native-app { -webkit-user-select:none; user-select:none }

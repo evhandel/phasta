@@ -21,6 +21,10 @@ __pycache__/
 .env
 .env.*
 !.env.example
+*.env
+!*.env.example
+# Сервер сообщества живёт в закрытом репозитории phasta-cloud
+/cloud/
 *.pem
 *.key
 *.p12

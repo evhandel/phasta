@@ -1,26 +1,61 @@
 /* Track geometry and sector results share the local library's visual language. */
-.tracks-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}
-.track-config-group{margin:0 0 18px}.track-config-group h3{font-size:13px;margin:0 0 8px;overflow-wrap:anywhere}
-.track-config-link{display:flex;flex-direction:column;gap:3px;padding:10px;border:1px solid transparent;border-radius:6px;color:var(--ink,#eee);margin:4px 0}
+.tracks-layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;align-items:start}
+/* Список «Трассы»: карточка на каждую трассу библиотеки — мини-схема, название, число сессий и конфигураций;
+   под ней конфигурации с мини-схемой секторов или «Разметки секторов пока нет» и кнопка создания разметки. */
+#trackConfigurationList{padding:6px 14px}
+.track-card{padding:14px 0;border-bottom:1px solid var(--line)}.track-card:last-child{border-bottom:0}
+.track-card-head{display:flex;align-items:center;gap:12px;margin:0 0 8px}
+.track-card-thumb{flex:0 0 48px;width:48px;height:48px;border:1px solid var(--line);border-radius:7px;background:#101511;color:#aeb5b0}
+.track-card.active .track-card-thumb{border-color:var(--a);color:#eeeef0}
+.track-card-thumb svg,.track-config-thumb svg{display:block;width:100%;height:100%}
+.track-card-copy{min-width:0}.track-card-copy h3{font-size:14px;margin:0 0 2px;overflow-wrap:anywhere}.track-card-copy small{font-size:11px}
+.track-card-empty{margin:2px 0 8px 60px}
+.track-config-link{display:flex;align-items:center;gap:10px;padding:7px 8px;margin:2px 0 2px 52px;border:1px solid transparent;border-radius:7px;color:var(--ink,#eee)}
 .track-config-link:hover,.track-config-link[aria-current]{background:var(--raised,#232225);border-color:var(--line)}
-.track-config-link strong{font-size:12px;overflow-wrap:anywhere}.track-config-link small{font-size:10px}.track-new-configuration{width:100%;font-size:12px}
+.track-config-thumb{flex:0 0 40px;width:40px;height:40px}
+.track-config-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.track-add-configuration{margin:6px 0 0 60px;padding:5px 11px;min-height:0;font-size:11px}
+#trackConfigurationList>p{margin:0 0 12px}
+/* «Новая конфигурация»: заголовок, подсказка и узкая форма с кнопкой и ссылкой в одну строку. */
+.track-create-title{margin:0 0 6px}.track-create-hint{margin:0 0 16px;max-width:640px}
+.track-create{max-width:520px}.track-create .field{margin:0 0 14px}.track-create select{width:100%}
+.track-create-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}.track-create-actions button{font-size:12px}
+.track-config-link strong{font-size:12px;overflow-wrap:anywhere}.track-config-link small{font-size:10px}
+.track-create-track{margin:-2px 0 4px;font-weight:600;color:#eeeef0}
+.track-duplicate{font-size:10px;margin:0 0 6px 60px}
+.track-manage{margin:16px 0 4px;font-size:12px}.track-manage summary{cursor:pointer;color:var(--muted)}.track-manage .button-row{margin-top:10px;flex-wrap:wrap}
+/* Черновик без формы настроек: трасса, опорный круг, название конфигурации; остальное — в свёрнутом блоке. */
+.track-draft-reference{margin:0 0 8px}.track-draft-name{max-width:400px}.track-draft-existing{margin:4px 0 8px}
+.track-draft-more{margin:8px 0 4px;font-size:12px}.track-draft-more summary{cursor:pointer;color:var(--muted)}.track-draft-more>p{margin:0 0 8px}
 .track-config-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;margin:12px 0}.track-config-fields input,.track-config-fields select{width:100%}
 .track-editor-layout{display:grid;grid-template-columns:minmax(0,1fr) 195px;gap:16px;align-items:start;margin:16px 0}
 .sector-map{border:1px solid var(--line);border-radius:6px;background:#101511;min-width:0;overflow:hidden}
 .sector-map svg{display:block;width:100%;max-height:560px;touch-action:none}.sector-map svg [data-gate]{cursor:grab}.sector-map svg [data-gate]:active{cursor:grabbing}.sector-map text{font:12px -apple-system,BlinkMacSystemFont,sans-serif;paint-order:stroke;stroke:#101511;stroke-width:3px;stroke-linejoin:round}.sector-map [data-gate] text{pointer-events:none;stroke:none}
 .sector-gate-tools .field{margin:0 0 12px}.sector-gate-tools input{width:100%}.sector-map-legend{display:flex;gap:13px;font-weight:650}
 .track-sector-entry{display:block;font-size:10px;margin:0 7px 10px;color:var(--muted)}.track-sector-entry:hover{color:var(--a)}
-.session-sectors{padding:15px 0;margin:5px 0 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.session-sectors h3{font-size:14px;margin:0}.session-sectors .panel-head{margin-bottom:7px}.session-sectors p{margin:5px 0}.session-sectors .button-row .button,.session-sectors .button-row button{font-size:11px;padding:7px 10px}
-.sector-best-time{display:block;font-family:var(--mono,monospace);font-size:26px;font-weight:600;letter-spacing:-.04em;margin-top:2px}
-.sector-details{margin:9px 0;font-size:12px}.sector-details summary{cursor:pointer;color:var(--muted)}.sector-details button{font-size:11px;padding:5px 8px;margin:6px 0}.sector-explanation{max-width:680px}.sector-caution{color:#efb778}
-#sessionLapTable{width:max-content;min-width:100%}#sessionLapTable th,#sessionLapTable td{white-space:nowrap}#sessionLapTable .sector-time{min-width:84px}#sessionLapTable .sector-best{color:#baa7ff;font-weight:650}#sessionLapTable td:last-child{max-width:320px;overflow:hidden;text-overflow:ellipsis}#sessionLapTable td:last-child .small{overflow:hidden;text-overflow:ellipsis}
+/* Уведомления секторов над таблицей кругов: пересчёт, предупреждения и оговорки — только когда применимы. */
+.session-sectors{margin:-4px 0 10px}.session-sectors:empty{display:none}.session-sectors p{margin:4px 0}.session-sectors .warning{padding:4px 0}
+.editor-status{padding:10px 0;overflow-wrap:anywhere}.editor-status:empty{display:none}.editor-status.success{color:var(--a)}
+.sector-notice{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:7px 10px;border-left:2px solid #efb778;border-radius:4px;background:#1a191b;font-size:12px}.sector-notice button{font-size:11px;padding:5px 10px}
+.sector-caution{color:#efb778}
+#sessionLapTable{width:max-content;min-width:100%}#sessionLapTable th,#sessionLapTable td{white-space:nowrap}#sessionLapTable .sector-time{min-width:64px}#sessionLapTable .sector-best{color:#baa7ff;font-weight:650}#sessionLapTable td:last-child{max-width:320px;overflow:hidden;text-overflow:ellipsis}#sessionLapTable td:last-child .small{overflow:hidden;text-overflow:ellipsis}
 #sectorSelectionList{max-height:50vh;overflow:auto;margin:14px 0}.sector-lap-choice{display:flex;align-items:center;gap:12px;padding:10px 3px;border-bottom:1px solid var(--line);font-size:13px}.sector-lap-choice small{display:block;margin-top:2px}.sector-lap-choice input:disabled+span{opacity:.6}
-@media(max-width:1100px){.tracks-layout{grid-template-columns:190px minmax(0,1fr)}.track-editor-layout{grid-template-columns:minmax(0,1fr)}.sector-gate-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}.sector-gate-tools p,.sector-map-legend{grid-column:1/-1}}
-@media(max-width:750px){.tracks-layout{grid-template-columns:minmax(0,1fr)}#trackConfigurationList{display:flex;gap:15px;overflow:auto;align-items:flex-start}.track-config-group{min-width:180px;margin:0}.track-new-configuration{min-width:160px;width:auto}.track-config-fields{grid-template-columns:1fr}.sector-best-time{font-size:23px}.session-sectors .button-row{width:100%}}
+@media(max-width:1100px){.tracks-layout{grid-template-columns:270px minmax(0,1fr)}.track-editor-layout{grid-template-columns:minmax(0,1fr)}.sector-gate-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}.sector-gate-tools p,.sector-map-legend{grid-column:1/-1}}
+@media(max-width:750px){.tracks-layout{grid-template-columns:minmax(0,1fr)}.track-config-fields{grid-template-columns:1fr}}
 
-.sector-calculation progress{width:min(100%,420px);height:10px;accent-color:var(--a)}
+/* Маркеры торможения лучшего круга в редакторе секторов — ориентиры, мышь проходит сквозь них к воротам. */
+.sector-braking-markers{pointer-events:none}
+.sector-braking{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.sector-braking p{margin:0}
+.sector-braking{grid-column:1/-1}.sector-braking .check-label{display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer}.sector-gate-tools .sector-braking input{width:auto;flex:0 0 auto;margin:2px 0 0}
+.sector-braking .check-label small{display:block;font-size:11px;margin-top:2px}
+.sector-braking-mark{flex:0 0 auto;width:0;height:0;margin-top:4px;border-left:9px solid #ff747c;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.track-recalc-prompt{margin:10px 0}.track-recalc-prompt>span{flex:1 1 280px}.track-recalc-prompt small{display:block;margin-top:2px}.track-recalc-prompt button{font-size:12px;padding:5px 12px}
+/* Плашка пересчёта сессий конфигурации: внизу справа поверх любого экрана, как плашка скачивания. */
+.recalc-toast{position:fixed;right:24px;bottom:24px;z-index:40;width:min(360px,calc(100vw - 48px));padding:11px 13px;border:1px solid #366740;border-radius:9px;background:#16201a;box-shadow:0 10px 32px #000a;font-size:12px}
+.recalc-toast p{margin:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.recalc-toast progress{display:block;width:100%;margin:6px 0 2px;accent-color:var(--a)}
+.recalc-toast.warning{border-color:#8a4a3b;background:#221714}
+.sector-calculation progress{display:block;width:min(100%,420px);height:8px;margin:6px 0 2px;accent-color:var(--a)}
 
-.sector-best-pair{display:flex;flex-wrap:wrap;gap:14px 32px}.sector-actual{color:#baa7ff}.sector-theoretical{color:#eeeef0}
 .sector-startup-prompt{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 32px));z-index:30;padding:18px 20px;border:1px solid #49474e;border-radius:10px;background:#1a191b;box-shadow:0 8px 40px #0009;display:flex;align-items:center;gap:18px}
 .sector-startup-copy{flex:1;min-width:0}.sector-startup-copy strong{font-size:14px}.sector-startup-copy p{margin:6px 0 0;overflow-wrap:anywhere}.sector-startup-prompt .button-row{flex-shrink:0}.sector-startup-prompt .button-row>*{font-size:12px}
 @media(max-width:700px){.sector-startup-prompt{bottom:16px;align-items:flex-start;flex-direction:column;gap:12px}}

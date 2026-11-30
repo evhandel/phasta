@@ -52,7 +52,9 @@
     }).sort((x, y) => x - y);
     const result = {relative_length: Math.abs(a.length_m - b.length_m) / Math.max(a.length_m, b.length_m),
       p95_m: sample(separation, .95), max_m: separation[separation.length - 1]};
-    result.eligible = Object.keys(limits).every(k => result[k] <= limits[k]);
+    result.length_difference_m = Math.abs(a.length_m - b.length_m);
+    result.length_limit_m = Math.max(limits.absolute_length_m ?? 20, (limits.relative_length ?? .03) * Math.max(a.length_m, b.length_m));
+    result.eligible = result.length_difference_m <= result.length_limit_m && result.p95_m <= limits.p95_m && result.max_m <= limits.max_m;
     return result;
   }
   function reading(a, b, u) {
@@ -80,6 +82,18 @@
     const radius = Math.max(2, Math.round((n - 1) * .003));
     let previous = -1, ambiguous = 0, reversed = 0;
     for (let i = 0; i < n; i++) {
+      // Rebuilt laps end on the exact same gate, whose heading can differ slightly
+      // from the new trajectory tangent. Preserve those measured shared endpoints.
+      const gate = a.common_start_gate;
+      if ((i === 0 || i === n-1) && gate && b.common_start_gate &&
+          ['lat','lon','dx','dy'].every(key => gate[key] === b.common_start_gate[key])) {
+        const point = bb[i === 0 ? 0 : m-1], anchor = aa[i];
+        const dx = point[0]-anchor[0], dy = point[1]-anchor[1], distance = Math.hypot(dx,dy);
+        if (Math.abs(dx*gate.dx + dy*gate.dy) <= .01 && distance <= 20) {
+          const u = i === 0 ? 0 : 1;
+          if (u > previous) { mapping.push(u); separation.push(distance); previous=u; continue; }
+        }
+      }
       const lo = aa[Math.max(0, i - radius)], hi = aa[Math.min(n - 1, i + radius)];
       const dx = hi[0] - lo[0], dy = hi[1] - lo[1], norm = Math.hypot(dx, dy);
       const candidates = [];
@@ -118,6 +132,18 @@
     let lo = 0, hi = times.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (times[mid] <= milliseconds) lo = mid; else hi = mid; }
     return (lo + (milliseconds - times[lo]) / (times[hi] - times[lo])) / (times.length - 1);
+  }
+  // Shared charts use the reference lap A's cached raw-GPS crossings.
+  function sectorSpans(lap, mode, commonDuration) {
+    const times=lap?.sector_boundaries_ms, names=lap?.sector_names;
+    if(!Array.isArray(times)||!Array.isArray(names)||times.length!==names.length+1||names.length<2||
+      times[0]!==0||times.at(-1)!==lap.duration_ms||
+      times.some((value,i)=>!Number.isFinite(value)||(i>0&&value<=times[i-1])))return [];
+    if(mode==='ghost'&&!(commonDuration>=lap.duration_ms))return [];
+    if(mode!=='ghost'&&!(lap.time_ms?.length>1))return [];
+    const positions=times.map(ms=>mode==='ghost'?ms/commonDuration:timeU(lap,ms));
+    if(positions.some(u=>!Number.isFinite(u)))return [];
+    return names.map((name,i)=>({name,start:positions[i],end:positions[i+1]}));
   }
   function lapReading(lap, u) {
     if (!Number.isFinite(u)) return {time:null, speed:null, lat:null, lon:null, rpm:null};
@@ -248,7 +274,73 @@
     }
     return marks.sort((left, right) => left.progress - right.progress);
   }
-  const chartIds = ["delta", "speed", "longitudinal", "lateral", "rpm"];
+  // Маркеры событий на траектории: цвет — событие (красный — торможение, зелёный — разгон),
+  // заливка — круг. A закрашен, B контурный, C закрашен наполовину, D контурный с точкой в центре.
+  // По ходу движения A и C слева, B и D справа; C и D — дальше от линии, чтобы маркеры четырёх
+  // кругов в одном повороте не ложились друг на друга.
+  const markerStyles = {A: "filled", B: "outline", C: "half", D: "dot"};
+  function markerPlacement(label) {
+    return {style: markerStyles[label] || "filled", side: label === "B" || label === "D" ? -1 : 1, gap: label === "C" || label === "D" ? 14 : 0};
+  }
+  const markerHalo = "#121113";
+  // Образец для легенды — те же формы, что на карте, вершиной вверх; цвет — currentColor ячейки.
+  function markerSwatch(label) {
+    const style = markerPlacement(label).style, outline = "7,2 12,12 2,12";
+    if (style === "filled")
+      return `<svg viewBox="0 0 14 14" width="15" height="15"><polygon points="${outline}" fill="currentColor" stroke="${markerHalo}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+    const inner = style === "half" ? `<polygon points="7,2 7,12 2,12" fill="currentColor"/>`
+      : style === "dot" ? `<circle cx="7" cy="8.7" r="1.7" fill="currentColor"/>` : "";
+    return `<svg viewBox="0 0 14 14" width="15" height="15"><polygon points="${outline}" fill="${markerHalo}" stroke="${markerHalo}" stroke-width="3" stroke-linejoin="round"/>${inner}<polygon points="${outline}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+  }
+  function markerStyleName(label) {
+    const style = markerPlacement(label).style;
+    return style === "filled" ? tr("закрашенный треугольник", "filled triangle")
+      : style === "outline" ? tr("контурный треугольник", "outlined triangle")
+      : style === "half" ? tr("наполовину закрашенный треугольник", "half-filled triangle")
+      : tr("контурный треугольник с точкой", "outlined triangle with a dot");
+  }
+  // Подпись легенды называет только показанные круги.
+  function markerSidesCaption(labels) {
+    const left = labels.filter(label => markerPlacement(label).side > 0), right = labels.filter(label => markerPlacement(label).side < 0);
+    const ru = `По ходу движения ${left.join(" и ")} слева${right.length ? ", " + right.join(" и ") + " справа" : ""}. События оценены по GPS.`;
+    const en = `In the direction of travel, ${left.join(" and ")} ${left.length > 1 ? "are" : "is"} on the left${right.length ? ` and ${right.join(" and ")} on the right` : ""}. Events are estimated from GPS.`;
+    return tr(ru, en);
+  }
+  const temperatureId = id => /^temperature_[a-f0-9]{16}$/.test(id);
+  // Известное назначение даёт локализованный заголовок без дубля вроде «Температура воды · Water Temp».
+  // Имя канала остаётся суффиксом, только когда датчиков одного назначения несколько (all — все датчики).
+  function temperatureTitle(info, all = []) {
+    const names = {"Water Temperature": tr("Температура воды", "Water temperature"),
+      "Exhaust Temperature": tr("Температура выхлопа", "Exhaust temperature")};
+    const base = names[info?.function];
+    if (!base) return tr("Температура", "Temperature") + " · " + (info?.source_name || "°C");
+    const siblings = all.filter(other => other?.function === info.function).length;
+    return siblings > 1 && info.source_name ? base + " · " + info.source_name : base;
+  }
+  // Подпись о частоте и покрытии видна под графиком, только если хотя бы один круг покрыт не полностью.
+  const fullCoverage = coverage => Number.isFinite(coverage) && Math.round(coverage * 1000) >= 1000;
+  const chartIds = ["delta", "speed", "rpm", "longitudinal", "lateral"];
+  // Default order: delta (only while comparing), speed, RPM, temperatures, GPS acceleration.
+  const chartRanks = {delta: 0, speed: 1, rpm: 2, longitudinal: 4, lateral: 5};
+  const chartRank = id => temperatureId(id) ? 3 : chartRanks[id] ?? 6;
+  function defaultChartOrder(rows) {
+    return rows.slice().sort((a, b) => chartRank(a.id) - chartRank(b.id) || chartIds.indexOf(a.id) - chartIds.indexOf(b.id));
+  }
+  // A new chart keeps a user's custom order and lands at its default position.
+  function insertChartRow(rows, row) {
+    let index = 0;
+    rows.forEach((item, i) => { if (chartRank(item.id) <= chartRank(row.id)) index = i + 1; });
+    rows.splice(index, 0, row);
+  }
+  // Layouts saved with the previous default order (temperatures appended last) were not
+  // reordered by the user, so they move to the current default; heights and visibility stay.
+  const previousDefaultOrder = ["delta", "speed", "longitudinal", "lateral", "rpm"];
+  function previousDefaultLayout(rows) {
+    const ids = rows.map(row => row.id), base = ids.filter(id => !temperatureId(id));
+    const firstTemperature = ids.findIndex(temperatureId);
+    return base.join() === previousDefaultOrder.filter(id => base.includes(id)).join()
+      && (firstTemperature < 0 || ids.slice(firstTemperature).every(temperatureId));
+  }
   const minChartHeight = 80, maxChartHeight = 900;
   function chartPreferences(saved) {
     const rows = [];
@@ -258,24 +350,42 @@
       if (Number.isFinite(row.height)) entry.height = clamp(row.height, minChartHeight, maxChartHeight);
       rows.push(entry);
     }
-    for (const id of chartIds) if (!rows.some(r => r.id === id)) rows.push({id, visible: true});
-    return rows;
+    const reorder = previousDefaultLayout(rows);
+    for (const id of chartIds) if (!rows.some(r => r.id === id)) insertChartRow(rows, {id, visible: true});
+    return reorder ? defaultChartOrder(rows) : rows;
   }
+  // Колесо/трекпад → изменение уровня масштаба карты. deltaMode 1 — строки, 2 — страницы.
+  function wheelZoomStep(deltaY, deltaMode = 0) {
+    const pixels = Number(deltaY) * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1);
+    if (!Number.isFinite(pixels) || !pixels) return 0;
+    return clamp(-pixels * .0015, -.12, .12);
+  }
+  // Width of the data lines on every chart, in CSS pixels; grid and cursor lines stay as they are.
+  // По умолчанию 1 px (как CHART_LINE_WIDTH_DEFAULT в app_core/viewer_settings.py).
+  const defaultChartLineWidth = 1;
+  function chartLineWidth(value) {
+    return Number.isFinite(value) && value >= .5 && value <= 5 && value * 2 === Math.round(value * 2) ? value : defaultChartLineWidth;
+  }
+  // Сглаживание по умолчанию — 4 точки (как SMOOTHING_DEFAULT в app_core/viewer_settings.py);
+  // 1 — «Выкл.». Замена прежнего сохранённого значения по умолчанию — в библиотеке, не здесь.
+  const defaultSmoothing = 4;
   function smoothingLevel(points) {
-    return Number.isInteger(points) && points >= 1 && points <= 8 ? points : 1;
+    return Number.isInteger(points) && points >= 1 && points <= 8 ? points : defaultSmoothing;
   }
   function displaySettings(settings = {}) {
     return {smoothing:smoothingLevel(settings.smoothing),
-      drivingZones:settings.driving_zones === true};
+      drivingZones:settings.driving_zones !== false};
   }
-  // The time-axis delta still compares the SAME track position, at A's elapsed
-  // time. Ghost speed/map readings use simultaneous elapsed time independently.
+  // Накопленная дельта X − A (X — B/C/D) на одном сечении трассы: «−» — X впереди A
+  // (быстрее), «+» — X отстаёт; тот же знак, что у разницы времени круга в чипе.
+  // В режиме секунд дельта берётся в позиции A на её времени после старта; скорость
+  // и карта призраков независимо используют общее время после старта.
   function comparisonDelta(a, b, alignment, mode, u, duration = Math.max(a.time_ms.at(-1), b.time_ms.at(-1))) {
     if (!alignment.eligible) return null;
     const au = mode === "ghost" ? timeU(a, clamp(u) * duration) : u;
     if (!Number.isFinite(au)) return null;
     const bu = nullableSample(alignment.mapping, au);
-    return Number.isFinite(bu) ? (sample(a.time_ms, au) - sample(b.time_ms, bu)) / 1000 : null;
+    return Number.isFinite(bu) ? (sample(b.time_ms, bu) - sample(a.time_ms, au)) / 1000 : null;
   }
   function resampleSignal(values, indexes) {
     let previous = null;
@@ -296,6 +406,7 @@
       ...Object.fromEntries(["time_ms", "speed_kmh", "latitude_deg", "longitude_deg"].map(key =>
         [key, resampleSignal(lap[key], indexes)])),
       ...(lap.rpm ? {rpm:resampleRpm(lap.rpm, indexes)} : {}),
+      ...(lap.temperatures ? {temperatures:Object.fromEntries(Object.entries(lap.temperatures).map(([id, values]) => [id, resampleRpm(values, indexes)]))} : {}),
       ...Object.fromEntries(["accel_long_g", "accel_lat_g"].map(key => [key, resampleSignal(lap[key], indexes)]))});
     if (mode === "ghost") {
       const indexes = lap => Array.from({length:n}, (_, i) => timeU(lap, duration * i / (n - 1)));
@@ -303,8 +414,11 @@
     }
     return [a, resample(b, alignment.eligible ? alignment.mapping : Array(n).fill(null))];
   }
+  // Temperatures change slowly and their sensors are noisy: always a 50-point window,
+  // independent of the user smoothing level for speed, RPM and acceleration.
+  const temperatureSmoothing = 50;
   function smoothValues(values, points) {
-    if (!values || smoothingLevel(points) === 1) return values;
+    if (!values || !Number.isInteger(points) || points <= 1) return values;
     const left = Math.floor(points / 2), right = points - left - 1;
     return values.map((v, i) => {
       if (!Number.isFinite(v)) return null;
@@ -323,6 +437,8 @@
   function smoothSeries(series, points) {
     return series.map(lap => ({...lap, speed_kmh:smoothValues(lap.speed_kmh, points),
       ...(lap.rpm ? {rpm:smoothValues(lap.rpm, points)} : {}),
+      ...(lap.temperatures ? {temperatures:Object.fromEntries(Object.entries(lap.temperatures).map(([id, values]) =>
+        [id, smoothValues(values, temperatureSmoothing)]))} : {}),
       accel_long_g:smoothValues(lap.accel_long_g, points), accel_lat_g:smoothValues(lap.accel_lat_g, points)}));
   }
   function viewport(u1, u2) {
@@ -340,12 +456,85 @@
   function bestInSession(data, sessionId) {
     return sessionLaps(data, sessionId).filter(l => l.eligible).sort((a, b) => a.duration_ms - b.duration_ms || a.lap - b.lap)[0];
   }
+  // A lap added to the comparison avoids laps already on screen; when every eligible lap
+  // (of the chosen session, if any) is in use, a repeat is allowed.
+  function freshLap(data, usedIds, sessionId) {
+    const ordered = (sessionId ? sessionLaps(data, sessionId) : data.laps).filter(lap => lap.eligible)
+      .sort((a, b) => a.duration_ms - b.duration_ms || a.lap - b.lap);
+    return ordered.find(lap => !usedIds.includes(lap.id)) || ordered[0];
+  }
   function defaultComparisonLap(data, referenceId, sessionId) {
     const reference = data.laps.find(lap => lap.id === referenceId);
     const ordered = sessionLaps(data, sessionId).filter(lap => lap.eligible)
       .sort((a,b) => a.duration_ms-b.duration_ms || a.lap-b.lap);
     const candidate = ordered[reference?.session_id === sessionId && ordered.length > 1 ? 1 : 0];
     return candidate?.id === referenceId ? ordered.find(lap => lap.id !== referenceId) || candidate : candidate;
+  }
+  const sessionOf = (data, lap) => data.sessions?.find(session => session.session_id === lap?.session_id);
+  // Загруженный набор уже выбран пользователем (или ограничен трассой загрузчиком).
+  // Названия не определяют совместимость: её проверяют metrics и spatialAlignment.
+  // «+ Круг»: сначала лучший ещё не показанный круг сессии A, затем остальных загруженных
+  // сессий; если показаны все, повторяется лучший круг сессии A.
+  function nextLap(data, ids) {
+    const a = data.laps.find(lap => lap.id === ids[0]);
+    const other = lap => lap.session_id !== a?.session_id;
+    const ordered = data.laps.filter(lap => lap.eligible)
+      .sort((x, y) => other(x) - other(y) || x.duration_ms - y.duration_ms || x.lap - y.lap);
+    return ordered.find(lap => !ids.includes(lap.id)) || ordered[0];
+  }
+  // Круг, уже показанный под другой буквой, меняется с ней местами — без повторов на экране.
+  function assignLap(ids, index, lapId) {
+    const next = [...ids], other = next.indexOf(lapId);
+    if (other >= 0 && other !== index) next[other] = next[index];
+    next[index] = lapId;
+    return next;
+  }
+  // Режим следует за числом кругов: один — анализ круга, два и больше — сравнение.
+  function withSelection(state, ids) {
+    const laps = ids.filter(Boolean).slice(0, 4);
+    return {...state, reference:laps[0], comparison:laps[1] || laps[0], extra:laps.slice(2),
+      viewMode:laps.length > 1 ? "compare" : "single", cursorU:0, viewportU:[0, 1]};
+  }
+  const driverName = session => session?.attributes?.driver_name || session?.attrs?.driver_name || session?.driver_display || session?.driver_name || "";
+  // Короткая дата сессии для чипов и списка: «25 окт., 00:45» без секунд; год — только не текущий.
+  function shortSessionDate(session, language = "ru", now = new Date()) {
+    const key = recordingDateKey(session || {});
+    if (!key) return [session?.date, String(session?.start_time || "").slice(0, 5)].filter(Boolean).join(" ");
+    const [date, clock] = key.split("T"), [year, month, day] = date.split("-").map(Number);
+    const options = {day:"numeric", month:"short", timeZone:"UTC", ...(year !== now.getFullYear() ? {year:"numeric"} : {})};
+    const label = new Intl.DateTimeFormat(language === "en" ? "en-GB" : "ru-RU", options).format(Date.UTC(year, month - 1, day));
+    return clock ? `${label}, ${clock.slice(0, 5)}` : label;
+  }
+  // «Eugene · 25 окт., 00:45»: без трассы, файла и секунд; полное название — в подсказке.
+  function shortSessionLabel(session, language = "ru", now = new Date()) {
+    return [driverName(session) || (session?.external ? session.source_name : ""), shortSessionDate(session, language, now)].filter(Boolean).join(" · ") || session?.source_name || "";
+  }
+  const signedSeconds = n => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(3)}`;
+  // Подпись чипа: пилот (иначе короткая подпись сессии), «круг N», время и разница с A
+  // (B/C/D; «+» — медленнее A). Если на экране круги разных сессий, к пилоту добавляется дата.
+  function lapChipModel(lap, session, reference, language = "ru", withDate = false, now = new Date()) {
+    const name = withDate ? shortSessionLabel(session, language, now) : driverName(session) || shortSessionLabel(session, language, now);
+    const time = Number.isFinite(lap.duration_ms) ? formatTime(lap.duration_ms / 1000) : lap.time || "—";
+    const delta = reference && Number.isFinite(lap.duration_ms) && Number.isFinite(reference.duration_ms)
+      ? signedSeconds((lap.duration_ms - reference.duration_ms) / 1000) : "";
+    return {name, lap:(language === "en" ? "lap " : "круг ") + lap.lap, time, delta};
+  }
+  // Адрес просмотрщика по кругам на экране: lapA…lapD, view из числа кругов, ось.
+  function viewerSearch(ids, {axis = "analysis", sessions = [], trackSession = null, external = null, commonStart = false} = {}) {
+    const params = new URLSearchParams();
+    if (external) {
+      params.set("session", external.localId);
+      params.set("externalPublication", external.publication);
+      params.set("externalLap", external.lap);
+    } else if (trackSession) {
+      params.set("session", trackSession);
+      params.set("scope", "track");
+    } else sessions.forEach(id => params.append("session", id));
+    ids.slice(0, 4).forEach((id, i) => params.set("lap" + laneLabels[i], id));
+    params.set("view", ids.length > 1 ? "compare" : "single");
+    params.set("axis", axis === "ghost" ? "ghost" : "analysis");
+    if (commonStart) params.set("commonStart", "1");
+    return params.toString();
   }
   function recordingDateKey(session) {
     // Canonical empty keys mean unknown; never reinterpret a rejected source date.
@@ -362,7 +551,7 @@
     return [...sessions].sort((a, b) => String(recordingDateKey(b) || "").localeCompare(String(recordingDateKey(a) || "")));
   }
   function createState(data) {
-    return {reference: data.defaults[0], comparison: data.defaults[1], extra: data.defaults.slice(2, 4), cursorU: 0, viewportU: [0, 1], mapMode: "tracks", comparisonMode: data.initial_axis === "ghost" ? "ghost" : "analysis", viewMode: data.initial_view || "compare", smoothing: 1};
+    return {reference: data.defaults[0], comparison: data.defaults[1], extra: data.defaults.slice(2, 4), cursorU: 0, viewportU: [0, 1], mapMode: "tracks", comparisonMode: data.initial_axis === "ghost" ? "ghost" : "analysis", viewMode: data.initial_view || "compare", smoothing: defaultSmoothing};
   }
   function selectPair(state, a, b) { return {...state, reference: a, comparison: b, viewportU: [0, 1], cursorU: 0}; }
   function swapPair(state) { return {...state, reference: state.comparison, comparison: state.reference}; }
@@ -375,9 +564,17 @@
     const p = mercator(lat, lon), scale = 256 * 2 ** camera.zoom;
     return [(p[0] - camera.x) * scale + width / 2, (p[1] - camera.y) * scale + height / 2];
   }
-  const defaultTrajectoryColors = ["#71d083", "#f07474", "#6ca8ff", "#f2d35e"];
+  // Цвета кругов A–D по умолчанию: зелёный, синий, жёлтый, красноватый (как TRAJECTORY_COLORS в
+  // app_core/viewer_settings.py). Прежний цвет по умолчанию в своём слоте (сохранён вместе с
+  // остальными настройками, а не выбран) заменяется новым; другие сохранённые цвета остаются.
+  const defaultTrajectoryColors = ["#71d083", "#6fa8ff", "#f0d267", "#f06a5f"];
+  // Прежние палитры: до 26.11.2026 и 26–28.11.2026 (розовый D).
+  const legacyTrajectoryColors = [["#71d083", "#f07474", "#6ca8ff", "#f2d35e"], ["#71d083", "#6fa8ff", "#f0d267", "#f08fc0"]];
   function trajectorySettings(settings = {}) {
-    return {colors:defaultTrajectoryColors.map((fallback, i) => /^#[0-9a-f]{6}$/i.test(settings.trajectory_colors?.[i]) ? settings.trajectory_colors[i] : fallback),
+    return {colors:defaultTrajectoryColors.map((fallback, i) => {
+      const saved = settings.trajectory_colors?.[i];
+      return /^#[0-9a-f]{6}$/i.test(saved) && !legacyTrajectoryColors.some(legacy => saved.toLowerCase() === legacy[i]) ? saved : fallback;
+    }),
       width:Number.isFinite(settings.trajectory_width) ? Math.round(clamp(settings.trajectory_width, .5, 6) * 2) / 2 : 2};
   }
   const laneLabels = ["A", "B", "C", "D"];
@@ -406,6 +603,38 @@
     for (let value = Math.ceil(viewport[0] * length / step) * step; value <= viewport[1] * length + 1e-8; value += step)
       ticks.push({value:Math.round(value * 1e8) / 1e8, u:value / length});
     return ticks;
+  }
+  // Круглые деления оси Y: шаг из ряда 1-2-5×10ⁿ, деления кратны шагу, ось расширяется наружу до
+  // ближайших делений. zero — ноль всегда в диапазоне (дельта, ускорения); minSpan — минимальный размах
+  // для ровных данных. Подписи — toFixed с одинаковым числом знаков, без хвостов вида 0.30000000000000004.
+  function niceTicks(min, max, {zero = false, minSpan = 0, maxTicks = 6} = {}) {
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+    if (min > max) [min, max] = [max, min];
+    if (zero) { min = Math.min(min, 0); max = Math.max(max, 0); }
+    const wanted = Math.max(minSpan, max - min) || Math.abs(min) * .1 || 1;
+    if (max - min < wanted) {
+      const grow = wanted - (max - min);
+      // Ноль, добавленный ради деления, остаётся границей: ровная дельта 0 растёт в обе стороны.
+      if (zero && min === 0 && max > 0) max += grow;
+      else if (zero && max === 0 && min < 0) min -= grow;
+      else { min -= grow / 2; max += grow / 2; }
+    }
+    let power = 10 ** Math.floor(Math.log10((max - min) / maxTicks));
+    for (;;) {
+      for (const factor of [1, 2, 5]) {
+        const step = factor * power;
+        const first = Math.floor(min / step + 1e-9), last = Math.ceil(max / step - 1e-9);
+        if (last - first + 1 > maxTicks) continue;
+        const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+        const ticks = [];
+        for (let k = first; k <= last; k++) {
+          const label = (k === 0 ? 0 : k * step).toFixed(decimals);
+          ticks.push({value:Number(label), label});
+        }
+        return {min:ticks[0].value, max:ticks.at(-1).value, step:Number(step.toFixed(decimals)), decimals, ticks};
+      }
+      power *= 10;
+    }
   }
   const speedPalette = ["#71d083", "#f2d35e", "#f06464"];
   function speedColor(fraction, high = speedPalette[2]) {
@@ -458,7 +687,7 @@
     const ms = Math.round(seconds * 1000), minutes = Math.floor(ms / 60000);
     return `${minutes}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
   }
-  const api = {recordingDateKey, sortViewerSessions, trajectorySettings, selectedIds, swapReference, comparisonLanes, axisTicks, speedColor, localizeDiagnostic, drivingZones, drivingEvents, mapEvents, displaySettings, estimateAcceleration, comparisonDelta, resampleSignal, smoothValues, smoothSeries, resampleRpm, spatialAlignment, nullableSample, timeU, modeReading, modeSeries, sampleRpm, normalizeData, sessionLaps, bestInSession, defaultComparisonLap, clamp, sample, metrics, reading, section, viewport, createState, selectPair, swapPair, resetView,
+  const api = {sectorSpans, temperatureTitle, fullCoverage, wheelZoomStep, recordingDateKey, sortViewerSessions, chartPreferences, chartLineWidth, defaultChartOrder, insertChartRow, trajectorySettings, selectedIds, swapReference, comparisonLanes, axisTicks, niceTicks, speedColor, localizeDiagnostic, drivingZones, drivingEvents, mapEvents, markerPlacement, markerSwatch, markerSidesCaption, displaySettings, estimateAcceleration, comparisonDelta, resampleSignal, smoothValues, smoothSeries, resampleRpm, spatialAlignment, nullableSample, timeU, modeReading, modeSeries, sampleRpm, normalizeData, sessionLaps, bestInSession, freshLap, defaultComparisonLap, nextLap, assignLap, withSelection, shortSessionDate, shortSessionLabel, lapChipModel, signedSeconds, viewerSearch, clamp, sample, metrics, reading, section, viewport, createState, selectPair, swapPair, resetView,
     mercator, screenPoint, mapSpeedScale, followCamera, nearestU, formatTime};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -466,9 +695,25 @@
   const data = normalizeData(JSON.parse(document.getElementById("comparison-data").textContent)), $ = id => document.getElementById(id);
   global.LapScopeI18n?.setLanguage(global.LapScopeApp?.settings?.language || data.display_settings?.language);
   global.LapScopeI18n?.apply(document);
+  // Образцы маркеров в легенде — те же формы, что на карте; подсказка называет круг и форму.
+  for (const swatch of document.querySelectorAll?.(".zones-legend [data-marker]") || []) {
+    swatch.innerHTML = markerSwatch(swatch.dataset.marker);
+    swatch.title = swatch.dataset.marker + ": " + markerStyleName(swatch.dataset.marker);
+  }
   const appearance = trajectorySettings(global.LapScopeApp?.settings || data.display_settings);
   const colors = Object.fromEntries(laneLabels.map((label, i) => [label, appearance.colors[i]]));
   let lanes = [], plots = [], commonDuration = 0;
+  let commonStartEnabled = data.initial_common_start === true;
+  const commonStart = global.PhastaCommonStart;
+  $("commonStart").checked = commonStartEnabled;
+  $("commonStartLabel").textContent = tr("Общая линия старта A", "Common start line A");
+  $("commonStartStatus").textContent = tr("Пересчитать круги от линии A, используя соседние круги. Официальные времена сохраняются.", "Recalculate laps from A’s line using neighbouring laps. Official times are preserved.");
+  $("commonStart").addEventListener("change", () => {
+    commonStartEnabled = $("commonStart").checked;
+    selection = null; state.cursorU = 0; state.viewportU = [0, 1];
+    refreshPair();
+  });
+  let initialChart = data.initial_chart;
   let state = {...createState(data), ...displaySettings(global.LapScopeApp?.settings || data.display_settings)}, a, b, pair, alignment, plotA, plotB, zones = [], pending = false, selection = null;
   let playing = false, playbackLast = null, playbackGeneration = 0;
   let camera = {x: .5, y: .5, zoom: 16}, mapPoints = [], mapStrokes = [], layerGeneration = 0;
@@ -477,31 +722,34 @@
     if(state.mapMode!=="satellite")return;
     $("mapStatus").textContent=status==='error'
       ? tr("Не удалось загрузить снимки ArcGIS. Проверь интернет и повтори загрузку. Траектории остаются доступны.","Could not load ArcGIS imagery. Check your connection and retry. Racing lines remain available.")
-      : status==='loaded' ? tr("ArcGIS Satellite · детализация зависит от покрытия местности.","ArcGIS Satellite · detail depends on imagery coverage.") : tr("Загрузка ArcGIS Satellite…","Loading ArcGIS Satellite…");
+      : status==='loaded' ? "" : tr("Загрузка ArcGIS Satellite…","Loading ArcGIS Satellite…");
     $("mapStatus").classList.toggle('warning',status==='error');$("mapRetry").hidden=status!=='error';
   }, attribution => { $("mapCredits").textContent=attribution; }) : null;
-  const followInput = $("followCursor");
-  followInput.checked = (global.LapScopeApp?.settings || data.display_settings)?.follow_cursor !== false;
+  const followButton = $("followCursor");
+  let following = (global.LapScopeApp?.settings || data.display_settings)?.follow_cursor !== false;
   const followKey = "lapscope.viewer.followCursor";
   if (!global.LapScopeApp) {
     try {
       const saved = global.localStorage.getItem(followKey);
-      if (saved === "true" || saved === "false") followInput.checked = saved === "true";
+      if (saved === "true" || saved === "false") following = saved === "true";
     } catch (_) {}
   }
+  followButton.setAttribute("aria-pressed", String(following));
   let followOnDraw = false;
   function requestCursorDraw() {
-    followOnDraw = followInput.checked;
+    followOnDraw = following;
     requestDraw();
   }
-  followInput.addEventListener("change", () => {
+  followButton.addEventListener("click", () => {
+    following = !following;
+    followButton.setAttribute("aria-pressed", String(following));
     requestCursorDraw();
     if (global.LapScopeApp) {
-      global.LapScopeApp.saveFollowCursor(followInput.checked).catch(() => {
+      global.LapScopeApp.saveFollowCursor(following).catch(() => {
         $("mapStatus").textContent = tr("Не удалось сохранить настройку слежения.", "Could not save the follow-cursor preference.");
       });
     } else {
-      try { global.localStorage.setItem(followKey, String(followInput.checked)); } catch (_) {}
+      try { global.localStorage.setItem(followKey, String(following)); } catch (_) {}
     }
   });
   let offsetKey = "", offsetLatitude = 0, offsetSession = null;
@@ -538,35 +786,24 @@
   for (const [id, axis, direction] of [["offsetWest", "east", -1], ["offsetEastward", "east", 1], ["offsetNorthward", "north", 1], ["offsetSouth", "north", -1]])
     $(id).addEventListener("click", () => applyOffset({...imageOffset, [axis]: Math.round((imageOffset[axis] + direction * Number($("offsetStep").value)) * 10) / 10}));
   $("offsetReset").addEventListener("click", () => applyOffset({east: 0, north: 0}));
-  const signed = n => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(3)} ${tr("с", "s")}`;
+  // Ось X графиков: дистанция (м) или время после старта (с), один переключатель на панели графиков.
+  const axisButtons = {analysis:"axisMetres", ghost:"axisSeconds"};
+  const signedValue = signedSeconds;
+  const signed = n => `${signedValue(n)} ${tr("с", "s")}`;
   const time = formatTime;
   $("title").textContent = data.track + tr(" · сравнение кругов", " · lap comparison");
   $("method").textContent = data.method;
   const sessionTrack = s => [s?.track_display || s?.track || data.track, s?.configuration].filter(Boolean).join(" · ");
   const sessionLabel = (s, best = "") => [s.attributes?.driver_name || s.attrs?.driver_name || s.driver_display || s.driver_name, [s.date, s.start_time].filter(Boolean).join(" "), sessionTrack(s), best, s.source_name].filter(Boolean).join(" · ");
-  function fillLapOptions(id, sessionId, selected) {
-    $(id).replaceChildren();
-    for (const lap of sessionLaps(data, sessionId)) {
-      const option = document.createElement("option"); option.value = lap.id;
-      option.textContent = `${tr("№", "Lap ")}${lap.lap} · ${lap.time}${lap.eligible ? "" : " · " + localizeDiagnostic(lap.reason)}`;
-      option.disabled = !lap.eligible; $(id).append(option);
-    }
-    $(id).value = selected;
+  function sessionBestLabel(s) {
+    const bestMs = sessionLaps(data, s.session_id).reduce((best, lap) =>
+      lap.type === "full" && Number.isFinite(lap.duration_ms) && lap.duration_ms > 0 ? Math.min(best, lap.duration_ms) : best, Infinity);
+    return sessionLabel(s, tr("Лучший круг", "Best lap") + " " + (Number.isFinite(bestMs) ? formatTime(bestMs / 1000) : "—"));
   }
   function fillSessions() {
-    for (const id of ["sessionA", "sessionB", "sessionC", "sessionD", "lapTable"]) $(id).replaceChildren();
-    $("session").textContent = tr(`${data.sessions.length} выбранных заездов · ${data.eligible_count} из ${data.full_lap_count} полных кругов пригодны`, `${data.sessions.length} selected ${data.sessions.length === 1 ? "session" : "sessions"} · ${data.eligible_count} of ${data.full_lap_count} complete laps suitable for analysis`);
+    $("lapTable").replaceChildren();
     for (const s of sortViewerSessions(data.sessions)) {
-      const laps = sessionLaps(data, s.session_id);
-      const bestMs = laps.reduce((best, lap) =>
-        lap.type === "full" && Number.isFinite(lap.duration_ms) && lap.duration_ms > 0 ? Math.min(best, lap.duration_ms) : best, Infinity);
-      const bestTime = Number.isFinite(bestMs) ? formatTime(bestMs / 1000) : "—";
-      const label = sessionLabel(s, tr("Лучший круг", "Best lap") + " " + bestTime);
-      for (const id of ["sessionA", "sessionB", "sessionC", "sessionD"]) {
-        const option = document.createElement("option"); option.value = s.session_id;
-        option.textContent = label; option.disabled = !s.eligible_count; $(id).append(option);
-      }
-      for (const lap of laps) {
+      for (const lap of sessionLaps(data, s.session_id)) {
         const row = document.createElement("tr");
         for (const value of [`${sessionLabel(s)} / ${tr("№", "Lap ")}${lap.lap}`, tr(({full:"Полный",out:"Въездной",in:"Выездной"}[lap.type] || lap.type), ({full:"Complete lap",out:"Out lap",in:"In lap"}[lap.type] || lap.type)), lap.time, lap.eligible ? tr(`Доступен · ${lap.length_m.toFixed(1)} м`, `Available · ${lap.length_m.toFixed(1)} m`) : localizeDiagnostic(lap.reason)]) {
           const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
@@ -579,8 +816,8 @@
   // The diagnostics remain accessible even if no lap survives strict validation.
   if (!data.eligible_count) {
     $("empty").hidden = false; $("warning").textContent = localizeDiagnostic(data.warning);
-    for (const node of document.querySelectorAll(".readings,.layout")) node.hidden = true;
-    for (const id of ["sessionA", "sessionB", "reference", "comparison", "swap", "reset", "comparisonMode", "play", "smoothing", "viewMode"]) $(id) && ($(id).disabled = true);
+    for (const node of document.querySelectorAll(".cursor-bar,.layout")) node.hidden = true;
+    for (const id of ["lapChipA", "addLap", "reset", "axisMetres", "axisSeconds", "play", "smoothing"]) $(id) && ($(id).disabled = true);
     return;
   }
   const layoutKey = "lapscope.viewer.chartLayout";
@@ -591,28 +828,163 @@
     speedHighColor = high === "orange" ? "#f59443" : "#f06464";
     renderPair(false);
   };
-  function renderExtraControls() {
-    const ids = selectedIds(state);
-    for (const [index, side] of [[2,"C"],[3,"D"]]) {
-      const lap = data.laps.find(lap => lap.id === ids[index]);
-      $("choice" + side).hidden = !lap;
-      $("readout" + side).hidden = !lap;
-      if (lap) {
-        $("session" + side).value = lap.session_id;
-        fillLapOptions("comparison" + side, lap.session_id, lap.id);
-        $("rpmReading" + side).hidden = !chartAvailable("rpm");
+  // ── Чипы кругов ── Один чип на круг: точка цвета, буква, пилот, «круг N», время и разница с A.
+  // Клик открывает общий поповер (сессия, круг, «Сделать опорным», цвет и толщина линии).
+  const lapOf = id => data.laps.find(lap => lap.id === id);
+  const language = () => global.LapScopeI18n?.language === "en" ? "en" : "ru";
+  let popoverSide = null;
+  function renderChips() {
+    const ids = selectedIds(state), reference = lapOf(ids[0]);
+    const withDate = new Set(ids.map(id => lapOf(id)?.session_id)).size > 1;
+    for (const [i, side] of laneLabels.entries()) {
+      // Цвет круга — одна CSS-переменная для чипа, строки курсора и легенд; карта и графики берут тот же colors[side].
+      document.documentElement?.style.setProperty("--" + side.toLowerCase(), colors[side]);
+      const lap = lapOf(ids[i]), button = $("lapChip" + side);
+      $("chip" + side).hidden = !lap;
+      if (i > 1) $("cursorLap" + side).hidden = !lap;
+      button.dataset.lap = lap?.id || "";
+      if (!lap) { if (popoverSide === side) closePopover(false); continue; }
+      const session = sessionOf(data, lap), model = lapChipModel(lap, session, i ? reference : null, language(), withDate);
+      $("chipLabel" + side).textContent = `${model.name} · ${model.lap}`;
+      $("chipTime" + side).textContent = model.time;
+      button.title = (session ? sessionBestLabel(session) + "\n" : "") + tr("Выбрать сессию, круг и цвет линии", "Choose session, lap and line colour");
+      if (i) {
+        $("chipDelta" + side).textContent = model.delta;
+        $("chipDelta" + side).title = tr("Разница времени круга с A: «+» — медленнее A", "Lap time difference from A: + means slower than A");
+        const remove = tr(`Убрать круг ${side}`, `Remove lap ${side}`);
+        $("remove" + side).setAttribute("aria-label", remove); $("remove" + side).title = remove;
       }
     }
-    $("compareCTA").hidden = state.viewMode !== "single";
-    $("addLap").hidden = state.viewMode === "single" || ids.length >= 4 || !data.laps.some(lap => lap.eligible && !ids.includes(lap.id));
-    $("removeB").hidden = ids.length <= 2;
-    for (const [i, side] of laneLabels.entries()) {
-      $("color" + side).value = colors[side];
-      document.documentElement?.style.setProperty("--" + side.toLowerCase(), colors[side]);
+    $("addLap").hidden = ids.length >= 4 || !data.laps.some(lap => lap.eligible);
+    // Один круг на экране: кнопка прямо говорит, что добавляет круг для сравнения; дальше — короткое «+ Круг».
+    $("addLapFirst").hidden = ids.length > 1; $("addLapMore").hidden = ids.length <= 1;
+    $("addLap").title = ids.length > 1 ? tr("Добавить ещё круг для сравнения", "Add another lap to compare")
+      : tr("Добавить второй круг и сравнить его с A", "Add a second lap and compare it with A");
+    if (popoverSide) renderPopover();
+  }
+  function renderPopover() {
+    const side = popoverSide, index = laneLabels.indexOf(side), ids = selectedIds(state), lap = lapOf(ids[index]);
+    if (!lap) { closePopover(false); return; }
+    const popover = $("lapPopover"), list = $("lapPopoverLaps");
+    const listFocused = Boolean(list.contains?.(document.activeElement));
+    popover.dataset.lane = side.toLowerCase();
+    $("lapPopoverTitle").textContent = index ? tr(`Круг ${side}`, `Lap ${side}`) : tr("Круг A · опорный", "Lap A · reference");
+    // Все буквы выбираются из загруженного набора, даже если названия трасс различаются.
+    const select = $("lapPopoverSession");
+    select.replaceChildren();
+    for (const s of sortViewerSessions(data.sessions)) {
+      const option = document.createElement("option"); option.value = s.session_id;
+      option.textContent = shortSessionLabel(s, language()) || sessionLabel(s);
+      option.title = sessionBestLabel(s); option.disabled = !s.eligible_count;
+      select.append(option);
     }
+    select.value = lap.session_id;
+    list.replaceChildren();
+    const best = bestInSession(data, lap.session_id);
+    let pressed = null;
+    for (const item of sessionLaps(data, lap.session_id)) {
+      const button = document.createElement("button"), time = Number.isFinite(item.duration_ms) ? formatTime(item.duration_ms / 1000) : item.time;
+      button.type = "button"; button.className = "lap-option"; button.dataset.lap = item.id;
+      const shownAs = laneLabels.filter((_, j) => ids[j] === item.id && j !== index);
+      const parts = [[`${tr("№", "Lap ")}${item.lap}`, "lap-option-number"], [time, "lap-option-time"]];
+      if (item.id === best?.id) parts.push(["★", "lap-option-best"]);
+      for (const other of shownAs) parts.push([other, "lap-option-lane lane-" + other.toLowerCase()]);
+      for (const [text, className] of parts) { const span = document.createElement("span"); span.className = className; span.textContent = text; button.append(span); }
+      const description = [`${tr("Круг", "Lap")} ${item.lap}`, time, item.id === best?.id ? tr("лучший в сессии", "best in session") : "",
+        ...shownAs.map(other => tr(`показан как ${other}`, `shown as ${other}`)), item.eligible ? "" : localizeDiagnostic(item.reason)].filter(Boolean).join(" · ");
+      button.setAttribute("aria-label", description);
+      button.setAttribute("aria-pressed", String(item.id === lap.id));
+      if (item.id === lap.id) pressed = button;
+      if (!item.eligible) { button.setAttribute("aria-disabled", "true"); button.title = localizeDiagnostic(item.reason); }
+      else if (item.id === best?.id) button.title = tr("Лучший круг сессии", "Best lap of the session");
+      button.addEventListener("click", () => { if (item.eligible && item.id !== lap.id) pickLap(index, item.id); });
+      list.append(button);
+    }
+    if (listFocused) pressed?.focus?.({preventScroll:true});
+    $("lapPopoverReference").hidden = !index;
+    // В анализе одного круга траектория окрашена по скорости: цвет и толщина появляются со вторым кругом.
+    $("lapAppearance").hidden = ids.length < 2; $("lapAppearanceSingle").hidden = ids.length > 1;
+    $("lapPopoverColor").value = colors[side];
     $("trajectoryWidth").value = String(appearance.width);
     $("trajectoryWidthValue").textContent = appearance.width + " px";
+    placePopover();
   }
+  function placePopover() {
+    const popover = $("lapPopover"), chip = $("chip" + popoverSide), host = $("lapControls");
+    if (!popoverSide || popover.hidden) return;
+    const maxLeft = Math.max(0, (host.clientWidth || 0) - (popover.offsetWidth || 0));
+    popover.style.left = Math.min(Math.max(0, chip.offsetLeft || 0), maxLeft) + "px";
+    popover.style.top = (chip.offsetTop || 0) + (chip.offsetHeight || 0) + 6 + "px";
+  }
+  function openPopover(side) {
+    if (popoverSide && popoverSide !== side) $("lapChip" + popoverSide).setAttribute("aria-expanded", "false");
+    popoverSide = side;
+    $("lapPopover").hidden = false;
+    $("lapChip" + side).setAttribute("aria-expanded", "true");
+    renderPopover();
+    const pressed = [...($("lapPopoverLaps").children || [])].find(node => node.getAttribute?.("aria-pressed") === "true");
+    (pressed || $("lapPopoverSession")).focus?.({preventScroll:true});
+  }
+  function closePopover(returnFocus = true, side = popoverSide) {
+    if (!popoverSide) return;
+    $("lapChip" + popoverSide).setAttribute("aria-expanded", "false");
+    $("lapPopover").hidden = true; popoverSide = null;
+    if (returnFocus && side) $("lapChip" + side).focus?.({preventScroll:true});
+  }
+  function showLapNotice(text = "") { $("lapNotice").textContent = text; $("lapNotice").hidden = !text; }
+  function setSelection(ids, notice = "") {
+    if (selectedIds(state).length === 1 && ids.length > 1) compareWholeTrack = true;
+    selection = null; state = withSelection(state, ids); $("cursor").value = 0;
+    showLapNotice(notice);
+    refreshPair();
+  }
+  function pickLap(index, lapId) {
+    setSelection(assignLap(selectedIds(state), index, lapId));
+  }
+  for (const side of laneLabels) $("lapChip" + side).addEventListener("click", () => popoverSide === side ? closePopover() : openPopover(side));
+  $("lapPopoverClose").addEventListener("click", () => closePopover());
+  $("lapPopoverSession").addEventListener("change", e => {
+    const index = laneLabels.indexOf(popoverSide), ids = selectedIds(state);
+    // A берёт лучший круг сессии (если он показан под другой буквой — меняются местами);
+    // B–D — лучший из ещё не показанных, повтор допустим, только если показаны все круги сессии.
+    if (index === 0) { const lap = bestInSession(data, e.target.value); if (lap) pickLap(0, lap.id); return; }
+    const lap = index > 0 && freshLap(data, ids.filter((_, i) => i !== index), e.target.value);
+    if (lap) { ids[index] = lap.id; setSelection(ids); }
+  });
+  $("lapPopoverReference").addEventListener("click", () => {
+    const index = laneLabels.indexOf(popoverSide);
+    if (index < 1) return;
+    selection = null; state = swapReference(state, index); showLapNotice();
+    closePopover(false); refreshPair(false);
+    $("lapChipA").focus?.({preventScroll:true});
+  });
+  $("lapPopover").addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    e.preventDefault(); e.stopPropagation(); closePopover();
+  });
+  // Фокус ушёл из поповера (Tab) — закрыть без возврата фокуса; без relatedTarget (системная палитра цвета) — оставить.
+  $("lapPopover").addEventListener("focusout", e => {
+    const next = e.relatedTarget;
+    if (popoverSide && next && !$("lapPopover").contains?.(next) && !$("chip" + popoverSide).contains?.(next)) closePopover(false);
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && popoverSide && $("chip" + popoverSide).contains?.(e.target)) { e.preventDefault(); closePopover(); } });
+  document.addEventListener("pointerdown", e => {
+    if (popoverSide && !$("lapPopover").contains?.(e.target) && !$("chip" + popoverSide).contains?.(e.target)) closePopover(false);
+  }, true);
+  global.addEventListener("resize", placePopover);
+  for (const [index, side] of [[1, "B"], [2, "C"], [3, "D"]]) $("remove" + side).addEventListener("click", () => {
+    const ids = selectedIds(state);
+    if (index >= ids.length) return;
+    ids.splice(index, 1); setSelection(ids);
+    // Фокус — на соседний чип: тот, что встал на место убранного, или предыдущий.
+    $("lapChip" + laneLabels[Math.min(index, ids.length - 1)]).focus?.({preventScroll:true});
+  });
+  $("addLap").addEventListener("click", () => {
+    const ids = selectedIds(state), lap = ids.length < 4 && nextLap(data, ids);
+    if (!lap) return;
+    setSelection([...ids, lap.id]);
+    openPopover(laneLabels[ids.length]);
+  });
   async function saveAppearance() {
     const patch = {trajectory_colors:laneLabels.map(label => colors[label]), trajectory_width:appearance.width};
     try {
@@ -625,42 +997,70 @@
     const saved = JSON.parse(global.localStorage?.getItem("lapscope.viewer.trajectory") || "null");
     if (saved) { Object.assign(appearance, trajectorySettings(saved)); laneLabels.forEach((side, i) => colors[side] = appearance.colors[i]); }
   } catch (_) {}
-  for (const side of laneLabels) $("color" + side).addEventListener("input", e => {
-    if (!/^#[0-9a-f]{6}$/i.test(e.target.value)) return;
-    colors[side] = e.target.value; if (selectedIds(state).every(id => data.laps.find(lap => lap.id === id)?.time_ms)) renderPair(false);
+  const lapsLoaded = () => selectedIds(state).every(id => lapOf(id)?.time_ms);
+  // Цвет — у буквы (A–D), как в настройке trajectory_colors; толщина — общая для всех траекторий.
+  $("lapPopoverColor").addEventListener("input", e => {
+    if (!popoverSide || !/^#[0-9a-f]{6}$/i.test(e.target.value)) return;
+    colors[popoverSide] = e.target.value;
+    document.documentElement?.style.setProperty("--" + popoverSide.toLowerCase(), colors[popoverSide]);
+    if (lapsLoaded()) renderPair(false);
   });
-  for (const side of laneLabels) $("color" + side).addEventListener("change", saveAppearance);
-  $("trajectoryWidth").addEventListener("input", e => { appearance.width = trajectorySettings({trajectory_width:Number(e.target.value)}).width; $("trajectoryWidthValue").textContent = appearance.width + " px"; if (selectedIds(state).every(id => data.laps.find(lap => lap.id === id)?.time_ms)) renderPair(false); });
+  $("lapPopoverColor").addEventListener("change", saveAppearance);
+  $("trajectoryWidth").addEventListener("input", e => { appearance.width = trajectorySettings({trajectory_width:Number(e.target.value)}).width; $("trajectoryWidthValue").textContent = appearance.width + " px"; if (lapsLoaded()) renderPair(false); });
   $("trajectoryWidth").addEventListener("change", saveAppearance);
-  function changeSelected(ids) {
-    selection = null; state = {...state, reference:ids[0], comparison:ids[1] || ids[0], extra:ids.slice(2), cursorU:0, viewportU:[0,1]};
-    refreshPair();
-  }
-  for (const [index, side] of [[1,"B"],[2,"C"],[3,"D"]]) {
-    $("remove" + side).addEventListener("click", () => { const ids = selectedIds(state); ids.splice(index, 1); changeSelected(ids); });
-    if (index === 1) continue;
-    $("session" + side).addEventListener("change", e => {
-      const lap = bestInSession(data, e.target.value); if (!lap) return;
-      const ids = selectedIds(state); ids[index] = lap.id; changeSelected(ids);
-    });
-    $("comparison" + side).addEventListener("change", e => { const ids = selectedIds(state); ids[index] = e.target.value; changeSelected(ids); });
-    $("swap" + side).addEventListener("click", () => { state = swapReference(state, index); refreshPair(false); });
-  }
-  $("addLap").addEventListener("click", () => {
-    const ids = selectedIds(state), lap = data.laps.filter(lap => lap.eligible && !ids.includes(lap.id)).sort((a, b) => a.duration_ms - b.duration_ms)[0];
-    if (lap && ids.length < 4) changeSelected([...ids, lap.id]);
-  });
-  $("compareCTA").addEventListener("click", () => {
-    compareWholeTrack = true; state = {...state, viewMode:"compare", cursorU:0, viewportU:[0,1]}; refreshPair();
-  });
-  let savedLayout = settings.chart_layout, savedMap = settings.map_split;
+  let savedLayout = settings.chart_layout, savedMap = settings.map_split, savedLineWidth = settings.chart_line_width;
   if (!global.LapScopeApp) {
     try {
       savedLayout = JSON.parse(global.localStorage.getItem(layoutKey)) ?? savedLayout;
       savedMap = JSON.parse(global.localStorage.getItem(layoutKey + ".map")) ?? savedMap;
+      savedLineWidth = JSON.parse(global.localStorage.getItem(layoutKey + ".lineWidth")) ?? savedLineWidth;
     } catch (_) {}
   }
+  let plotLineWidth = chartLineWidth(savedLineWidth);
+  const temperatureCharts = {};
+  const temperatureInfos = () => Object.values(temperatureDefinitions());
+  function createTemperatureChart(id, info) {
+    temperatureCharts[id] = info || {};
+    chartIds.push(id);
+    const panel = document.createElement("div"); panel.id = id + "Panel"; panel.hidden = true;
+    // IDs are validated; recording names are inserted only as text below.
+    panel.innerHTML = `<div class="panel-head"><h2></h2><span class="muted">°C · <span id="${id}SeriesLegend"></span></span></div>
+      <canvas id="${id}Plot" class="plot temperature" tabindex="0"></canvas>
+      <p id="${id}Reading" class="small"></p><p id="${id}Status" class="small muted"></p>`;
+    panel.querySelector("h2").textContent = temperatureTitle(info, temperatureInfos());
+    panel.querySelector("canvas").setAttribute("aria-label", temperatureTitle(info, temperatureInfos()) + tr(" · °C, общий курсор и выделение участка", " · °C, shared cursor and range selection"));
+    $("chartStack").append(panel);
+    const option = document.createElement("div"); option.id = id + "Option"; option.className = "chart-option";
+    option.innerHTML = `<label><input type="checkbox" id="${id}Visible" checked> <span id="${id}Name"></span></label>
+      <button type="button" id="${id}Up" aria-labelledby="moveChartUp ${id}Name">↑</button>
+      <button type="button" id="${id}Down" aria-labelledby="moveChartDown ${id}Name">↓</button>`;
+    option.querySelector("span").textContent = temperatureTitle(info, temperatureInfos());
+    $("chartOrder").append(option);
+  }
+  function temperatureDefinitions() {
+    return Object.assign({}, ...data.sessions.map(session => session.temperatures || {}));
+  }
+  const initialTemperatures = temperatureDefinitions();
+  // Retain hidden preferences for sensors from sessions not currently open.
+  for (const row of Array.isArray(savedLayout) ? savedLayout : [])
+    if (temperatureId(row?.id) && !initialTemperatures[row.id]) initialTemperatures[row.id] = {};
+  for (const [id, info] of Object.entries(initialTemperatures))
+    if (temperatureId(id)) createTemperatureChart(id, info);
   const chartLayout = chartPreferences(savedLayout);
+  function syncTemperatureCharts() {
+    for (const [id, info] of Object.entries(temperatureDefinitions())) {
+      if (!temperatureId(id)) continue;
+      if (temperatureCharts[id]) {
+        temperatureCharts[id] = info;
+        $(id + "Panel").querySelector("h2").textContent = $(id + "Name").textContent = temperatureTitle(info, temperatureInfos());
+        continue;
+      }
+      createTemperatureChart(id, info);
+      const row = {id, visible:true}; insertChartRow(chartLayout, row);
+      bindChartOption(row); bindChartSize(row); bindPlot($(id + "Plot"));
+    }
+    reorderChartNodes();
+  }
   function reorderChartNodes() {
     $("chartStack").replaceChildren(...chartLayout.map(row => $(row.id + "Panel")));
     $("chartOrder").replaceChildren(...chartLayout.map(row => $(row.id + "Option")));
@@ -668,6 +1068,7 @@
   function chartAvailable(id) {
     if (id === "delta") return state.viewMode !== "single";
     if (id === "rpm") return lanes.some(lane => Boolean(lane.lap.rpm));
+    if (temperatureId(id)) return lanes.some(lane => lane.lap.temperatures?.[id]?.some(Number.isFinite));
     return true;
   }
   function applyChartLayout() {
@@ -683,8 +1084,7 @@
     const empty = !available.some(row => row.visible);
     $("noVisibleCharts").hidden = !empty;
     $("plotHeight").disabled = empty;
-    $("axisLabel").hidden = $("plotHint").hidden = empty;
-    $("accelerationHint").hidden = $("longitudinalPanel").hidden && $("lateralPanel").hidden;
+    $("axisLabel").hidden = empty;
   }
   function changedChartLayout() {
     hideTooltip();
@@ -703,12 +1103,15 @@
     } catch (_) { failed(); }
   }
   reorderChartNodes();
-  $("chartLayoutToggle").addEventListener("click", () => {
-    const options = $("chartOptions");
-    options.hidden = !options.hidden;
-    $("chartLayoutToggle").setAttribute("aria-expanded", String(!options.hidden));
+  const toolbarPanels = [["chartLayoutToggle", "chartOptions"], ["analysisHelpToggle", "analysisHelp"]];
+  for (const [toggle, panel] of toolbarPanels) $(toggle).addEventListener("click", () => {
+    const open = $(panel).hidden;
+    for (const [otherToggle, otherPanel] of toolbarPanels) {
+      $(otherPanel).hidden = !(open && otherPanel === panel);
+      $(otherToggle).setAttribute("aria-expanded", String(open && otherPanel === panel));
+    }
   });
-  for (const row of chartLayout) {
+  function bindChartOption(row) {
     $(row.id + "Visible").addEventListener("change", e => {
       row.visible = e.target.checked;
       changedChartLayout();
@@ -727,6 +1130,7 @@
       });
     }
   }
+  chartLayout.forEach(bindChartOption);
   const stack = $("chartStack");
   const defaultHeight = Number($("plotHeight").defaultValue);
   const layout = $("analysisLayout"), mapDivider = $("mapDivider");
@@ -738,20 +1142,22 @@
     height: Number.isFinite(savedMap?.height) ? clamp(savedMap.height, 160, 640) : defaultMapHeight
   };
   let pendingMapFit = false;
-  const toggleMap = $("toggleMap");
+  const hideMap = $("hideMap"), showMap = $("showMap");
+  hideMap.textContent = tr("Скрыть карту", "Hide map");
+  showMap.textContent = tr("Показать карту", "Show map");
   function applyMapVisibility() {
     $("mapPanel").hidden = mapDivider.hidden = !mapLayout.visible;
-    toggleMap.setAttribute("aria-expanded", String(mapLayout.visible));
-    toggleMap.textContent = mapLayout.visible ? tr("Скрыть карту", "Hide map") : tr("Показать карту", "Show map");
+    showMap.hidden = mapLayout.visible;
     if (mapLayout.visible) {
       updateMapDivider();
       if (pendingMapFit) fitMap();
     }
   }
-  toggleMap.addEventListener("click", () => {
-    mapLayout.visible = !mapLayout.visible;
+  for (const button of [hideMap, showMap]) button.addEventListener("click", () => {
+    mapLayout.visible = button === showMap;
     applyMapVisibility();
     changedChartLayout();
+    (mapLayout.visible ? hideMap : showMap).focus({preventScroll:true});
   });
   applyMapVisibility();
   function applyMapSize() {
@@ -889,7 +1295,7 @@
     reorderChartNodes();
     changedChartLayout();
   }
-  for (const row of chartLayout) {
+  function bindChartSize(row) {
     const panel = $(row.id + "Panel"), head = panel.querySelector(".panel-head");
     panel.dataset.chart = row.id;
     head.dataset.handle = "move";
@@ -908,9 +1314,13 @@
     });
     sizeChart(row);
   }
+  chartLayout.forEach(bindChartSize);
   stack.addEventListener("pointerdown", event => {
     const handle = event.target.closest("[data-handle]");
     if (!handle || gesture || event.button !== 0 || !event.isPrimary) return;
+    // Перетаскивать только за точки слева (отступ шапки) или название, не за легенду справа.
+    if (handle.classList.contains("panel-head") && !event.target.closest("h2")
+      && event.clientX - handle.getBoundingClientRect().left > (parseFloat(global.getComputedStyle(handle).paddingLeft) || 17)) return;
     const panel = handle.closest("[data-chart]");
     const row = chartLayout.find(item => item.id === panel.dataset.chart);
     hideTooltip();
@@ -950,7 +1360,7 @@
   }, true);
   $("resetChartLayout").addEventListener("click", () => {
     finishGesture(false);
-    chartLayout.sort((a,b) => chartIds.indexOf(a.id) - chartIds.indexOf(b.id));
+    chartLayout.splice(0, chartLayout.length, ...defaultChartOrder(chartLayout));
     for (const row of chartLayout) {
       row.visible = true;
       delete row.height;
@@ -963,6 +1373,7 @@
     applyMapVisibility();
     updateMapDivider();
     $("plotHeight").value = defaultHeight;
+    setPlotLineWidth(defaultChartLineWidth); saveLineWidth();
     reorderChartNodes();
     changedChartLayout();
   });
@@ -1025,29 +1436,22 @@
     [plotA, plotB] = plots;
     if ($("smoothing")) $("smoothing").value = String(state.smoothing);
     $("smoothingStatus").textContent = state.smoothing > 1
-      ? tr(`Скорость, RPM и оценки ускорений: скользящее среднее ${state.smoothing} точек графика, включая показания курсора. Пики могут стать ниже. GPS, время и дельта без сглаживания.`, `Speed, RPM and acceleration estimates: ${state.smoothing}-point moving average, including cursor readouts. Peaks may be reduced. GPS, lap times and delta are not smoothed.`)
-      : tr("Графики без дополнительного сглаживания. Ускорения — оценка по GPS в окне около 0,4 с; GPS-траектория, времена и дельта не меняются.", "No additional chart smoothing. Acceleration is estimated from GPS over roughly 0.4 s; racing line, lap times and delta stay unchanged.");
+      ? tr(`Скорость, RPM и оценки ускорений: скользящее среднее ${state.smoothing} точек графика, включая показания курсора. Пики могут стать ниже. GPS, время и дельта без сглаживания. Температуры — всегда ${temperatureSmoothing} точек.`, `Speed, RPM and acceleration estimates: ${state.smoothing}-point moving average, including cursor readouts. Peaks may be reduced. GPS, lap times and delta are not smoothed. Temperatures always use ${temperatureSmoothing} points.`)
+      : tr(`Скорость, RPM и ускорения без дополнительного сглаживания; температуры — скользящее среднее ${temperatureSmoothing} точек. Ускорения — оценка по GPS в окне около 0,4 с; GPS-траектория, времена и дельта не меняются.`, `Speed, RPM and acceleration are not additionally smoothed; temperatures use a ${temperatureSmoothing}-point moving average. Acceleration is estimated from GPS over roughly 0.4 s; racing line, lap times and delta stay unchanged.`);
     const ghost = state.comparisonMode === "ghost";
-    $("comparisonMode").value = state.comparisonMode;
-    $("chartAxis").value = state.comparisonMode;
+    for (const [mode, id] of Object.entries(axisButtons)) $(id).setAttribute("aria-pressed", String(mode === state.comparisonMode));
     if ($("analysisSettings") && global.LapScopeApp) {
-      const params = new URLSearchParams();
+      $("analysisSettings").hidden = false;
       const shared = global.LapScopeApp.externalSelection;
-      if (shared) {
-        params.set("session", shared.localId);
-        params.set("externalPublication", shared.publication);
-        params.set("externalLap", shared.lap);
-      } else if (global.LapScopeApp.trackScope) {
-        params.set("session", a.session_id);
-        params.set("scope", "track");
-      } else data.sessions.forEach(s => params.append("session", s.session_id));
-      params.set("lapA", state.reference); params.set("lapB", state.comparison);
-      (state.extra || []).forEach((id, i) => params.set("lap" + laneLabels[i + 2], id));
-      params.set("view", state.viewMode); params.set("axis", state.comparisonMode);
-      $("analysisSettings").href = "/#settings&return=" + encodeURIComponent("/viewer?" + params);
-      }
+      const search = viewerSearch(selectedIds(state), {axis:state.comparisonMode, external:shared,
+        trackSession:!shared && global.LapScopeApp.trackScope ? a.session_id : null, sessions:data.sessions.map(s => s.session_id), commonStart:commonStartEnabled});
+      $("analysisSettings").href = "/#settings&return=" + encodeURIComponent("/viewer?" + search);
+      // Адрес страницы следует за чипами: перезагрузка и «Назад» из настроек открывают те же круги.
+      if (global.location?.pathname === "/viewer" && global.location.search !== "?" + search)
+        try { global.history?.replaceState(global.history.state, "", "/viewer?" + search); } catch (_) {}
+    }
     if ($("zonesLegend")) {
-      $("zonesLegend").hidden = !state.drivingZones;
+      $("zonesLegend").hidden = false;
       $("markerRowB").hidden = state.viewMode === "single" || a.id === b.id;
       for (const side of laneLabels) {
         if (side !== "A") $("markerRow" + side).hidden = !lanes.some(lane => lane.label === side) || (side === "B" && a.id === b.id);
@@ -1056,26 +1460,28 @@
         $("braking" + side).textContent = braking;
         $("pickup" + side).textContent = marks.length - braking;
       }
+      $("zonesSides").textContent = markerSidesCaption(laneLabels.filter(side => side === "A" || !$("markerRow" + side).hidden));
     }
-    for (const channel of ["speed", "rpm"]) {
+    for (const channel of ["speed", "rpm", ...Object.keys(temperatureCharts)]) {
       const legend = $(channel + "SeriesLegend");
       legend.replaceChildren();
       for (const lane of lanes) { const item = document.createElement("span"); item.style.color = colors[lane.label]; item.textContent = lane.label + " "; legend.append(item); }
     }
     $("playback").hidden = !ghost;
-    $("viewMode").value = state.viewMode;
     for (const node of document.querySelectorAll(".comparison-only")) node.hidden = state.viewMode === "single";
     document.title = sessionTrack(data.sessions.find(s => s.session_id === a.session_id)) + tr(" · Phasta анализ", " · Phasta analysis");
-    $("title").textContent = [sessionTrack(data.sessions.find(s => s.session_id === a.session_id)), data.sessions.find(s => s.session_id === a.session_id)?.start_time].filter(Boolean).join(" · ") + (state.viewMode === "single" ? tr(" · анализ круга", " · lap analysis") : tr(" · сравнение кругов", " · lap comparison"));
-    $("deltaAxisHint").textContent = ghost ? tr("В позиции A · секунды от старта A; после финиша A — пропуск", "At A’s position · elapsed seconds from A’s start; no delta after A finishes") : tr("Общее сечение трассы · метры вдоль A", "Same track position · distance along A in metres");
+    $("title").textContent = sessionTrack(data.sessions.find(s => s.session_id === a.session_id)) + (state.viewMode === "single" ? tr(" · анализ круга", " · lap analysis") : tr(" · сравнение кругов", " · lap comparison"));
+    $("deltaTitle").title = ghost ? tr("В позиции A · секунды от старта A; после финиша A — пропуск", "At A’s position · elapsed seconds from A’s start; no delta after A finishes") : tr("Общее сечение трассы · метры вдоль A", "Same track position · distance along A in metres");
+    // Позиция курсора следует за осью м|с; подпись скрыта визуально и дублируется подсказкой ячейки.
     $("positionLabel").textContent = ghost ? tr("Время после общего старта", "Elapsed time from the start") : tr("Дистанция вдоль A", "Distance along A");
-    $("deltaLabel").textContent = lanes.length > 2 ? tr("Δt = A − B / C / D · + A отстаёт", "Δt = A − B / C / D · + A behind") : ghost ? tr("Δt = A − B в позиции A", "Δt = A − B at A’s position") : tr("Δt = A − B в общем сечении", "Δt = A − B at the same track position");
-    $("axisLabel").textContent = ghost ? tr("Время после общего старта, с", "Elapsed time from the start, s") : tr("Расстояние вдоль опорного круга A, м", "Distance along lap A, m");
-    $("method").textContent = state.viewMode === "single" ? tr("Один круг: траектория и телеметрия с общим курсором. Для сравнения выбери режим «Сравнение A / B» и эталонный круг.", "Single lap: racing line and telemetry share a linked cursor. Switch to Compare A / B and choose a reference lap to compare.") : ghost
+    $("cursorPositionCell").title = $("positionLabel").textContent;
+    // Числа оси X без единиц, поэтому короткая подпись под последним графиком остаётся.
+    $("axisLabel").textContent = ghost ? tr("с · от общего старта", "s · from the start") : tr("м · вдоль круга A", "m · along lap A");
+    $("method").textContent = state.viewMode === "single" ? tr("Один круг: траектория и телеметрия с общим курсором. Чтобы сравнить, добавь круг кнопкой «+ Круг».", "Single lap: racing line and telemetry share a linked cursor. To compare, add a lap with “+ Lap”.") : ghost
       ? tr("Призраки: оба карта показаны в один момент после общего старта. После финиша маркер останавливается. Положение зависит от точности GPS.", "Ghost replay: both karts share elapsed time from the start. Each marker stops at its finish. Position accuracy depends on GPS.")
       : tr("Анализ: время и скорость в одном поперечном сечении трассы A. Маркеры показывают прохождение этого сечения в разные моменты, а не гонку. GPS даёт приблизительную дельту.", "Distance analysis: compare time and speed at the same track position. Markers show each lap crossing that position at different times, not a live race. GPS time delta is an estimate.");
     $("cursor").disabled = false;
-    renderExtraControls();
+    renderChips();
     $("play").disabled = !pair.eligible;
     requestDraw();
   }
@@ -1095,16 +1501,15 @@
     hideTooltip();
     const generation = ++pairGeneration;
     if (global.LapScopeApp) {
-      for (const id of ["comparisonMode", "smoothing", "reset", "play"]) $(id) && ($(id).disabled = true);
-      $("sessionA").value = data.laps.find(l => l.id === state.reference).session_id;
-      $("sessionB").value = data.laps.find(l => l.id === state.comparison).session_id;
-      fillLapOptions("reference", $("sessionA").value, state.reference);
-      fillLapOptions("comparison", $("sessionB").value, state.comparison);
+      for (const id of ["axisMetres", "axisSeconds", "smoothing", "reset", "play"]) $(id) && ($(id).disabled = true);
+      renderChips();
       $("workspace").hidden = true;
       $("warning").textContent = tr("Загрузка выбранных кругов…", "Loading selected laps…");
       const app = global.LapScopeApp;
       async function loadSelectedPair() {
-        if (compareWholeTrack && state.viewMode === "compare" && app.loadTrack && !app.trackScope) {
+        // Расширяем только одиночную сессию. Явный набор нескольких сессий сохраняется,
+        // даже если пользователь временно убрал все сравниваемые круги и снова добавляет B.
+        if (compareWholeTrack && state.viewMode === "compare" && data.sessions.length === 1 && app.loadTrack && !app.trackScope) {
           const owner = data.laps.find(lap => lap.id === state.reference).session_id;
           const session = data.sessions.find(item => item.session_id === owner);
           const expanded = await app.loadTrack({...session, laps:sessionLaps(data, owner)});
@@ -1117,11 +1522,13 @@
           fillSessions();
         }
         await app.loadPair(data, selectedIds(state));
+        if (generation !== pairGeneration) return;
+        await app.loadCommonStart?.(data, selectedIds(state), commonStartEnabled);
       }
       loadSelectedPair().then(() => {
         if (generation !== pairGeneration) return;
         $("workspace").hidden = false;
-        for (const id of ["comparisonMode", "smoothing", "reset", "play"]) $(id) && ($(id).disabled = false);
+        for (const id of ["axisMetres", "axisSeconds", "smoothing", "reset", "play"]) $(id) && ($(id).disabled = false);
         renderPair(fit);
       }).catch(error => {
         if (generation !== pairGeneration || error.name === "AbortError") return;
@@ -1132,20 +1539,45 @@
     renderPair(fit);
   }
   function renderPair(fit = true) {
-    const selected = selectedIds(state).map(id => estimateAcceleration(data.laps.find(l => l.id === id)));
+    let selected = selectedIds(state).map(id => data.laps.find(l => l.id === id));
+    $("workspace").hidden = false;
+    $("commonStartTimes").hidden = true;
+    $("commonStartTimes").replaceChildren();
+    $("commonStartStatus").textContent = commonStartEnabled
+      ? tr("Круги пересчитаны от общей линии A. Официальные времена показаны в карточках кругов. Секторные метки скрыты.", "Laps recalculated from A’s common line. Lap cards show official times. Sector markers are hidden.")
+      : tr("Пересчитать круги от линии A, используя соседние круги. Официальные времена сохраняются.", "Recalculate laps from A’s line using neighbouring laps. Official times are preserved.");
+    if (commonStartEnabled) {
+      try {
+        if (!commonStart) throw Object.assign(new Error('source'), {code:'source'});
+        selected = commonStart.build(selected, data.sessions);
+        const check = comparisonLanes(selected, data.limits);
+        const bad = check.lanes.find(lane => !lane.alignment.eligible);
+        if (bad) throw Object.assign(new Error('geometry'), {code:'geometry', lane:bad.label});
+        $("commonStartTimes").hidden = false;
+        $("commonStartTimes").setAttribute("aria-label", tr("Время от общей линии старта", "Times from the common start line"));
+        for (const [i, lap] of selected.entries()) {
+          const item = document.createElement("span"); item.style.color = colors[laneLabels[i]];
+          item.textContent = `${laneLabels[i]} ${time(lap.duration_ms / 1000)}${i ? " (" + signedSeconds((lap.duration_ms-selected[0].duration_ms)/1000) + ")" : ""}`;
+          $("commonStartTimes").append(item);
+        }
+      } catch (error) {
+        $("workspace").hidden = true;
+        $("warning").textContent = tr("Общая линия старта недоступна", "Common start unavailable") + (error.lane ? " · " + error.lane : "") + ": " + (commonStart?.message(error.code, language()) || $("commonStartStatus").textContent);
+        renderChips();
+        return;
+      }
+    }
+    selected = selected.map(estimateAcceleration);
     const model = comparisonLanes(selected, data.limits);
     lanes = model.lanes; commonDuration = model.duration;
     a = selected[0]; b = selected[1] || a;
-    renderExtraControls();
-    $("sessionA").value = a.session_id;
+    renderChips();
     const selectedB = data.laps.find(l => l.id === state.comparison);
-    $("sessionB").value = selectedB.session_id;
-    fillLapOptions("reference", a.session_id, a.id); fillLapOptions("comparison", selectedB.session_id, selectedB.id);
     if (global.LapScopeApp) {
       const localId = global.LapScopeApp.externalSelection?.localId || a.session_id;
       const localLap = [a, selectedB].find(lap => lap.session_id === localId);
       $("backLink").href = "/#session=" + encodeURIComponent(localId) + (localLap ? "&lap=" + encodeURIComponent(localLap.id) : "");
-      $("backLink").textContent = tr("← К сессии", "← Back to session");
+      $("backLink").textContent = tr("← Сессия", "← Session");
     }
     const activeSession = data.sessions.find(s => s.session_id === a.session_id);
     if (document.createElementNS) {
@@ -1173,16 +1605,39 @@
       $("warning").textContent += tr(" В этой сессии только один пригодный круг: A и B показывают один круг.", " This session has one usable lap: A and B show the same lap.");
     const incompatible = lanes.slice(1).filter(lane => !lane.alignment.eligible);
     if (incompatible.length) $("warning").textContent = warnings.concat(incompatible.map(lane =>
-      tr(`A − ${lane.label}: пространственная дельта недоступна; траектории несовместимы или сопоставление ненадёжно.`, `A − ${lane.label}: spatial delta unavailable; incompatible racing lines or unreliable matching.`))).join(" ");
-    $("pairDetails").textContent = lanes.slice(1).map(lane => `A − ${lane.label}: ${(100 * lane.alignment.coverage).toFixed(1)}% · p95 ${lane.pair.p95_m.toFixed(2)} m · ${lane.alignment.eligible ? "✓" : "—"}`).join("; ");
+      tr(`${lane.label} − A: пространственная дельта недоступна; траектории несовместимы или сопоставление ненадёжно.`, `${lane.label} − A: spatial delta unavailable; incompatible racing lines or unreliable matching.`))).join(" ");
+    $("pairDetails").textContent = lanes.slice(1).map(lane => `${lane.label} − A: ${(100 * lane.alignment.coverage).toFixed(1)}% · p95 ${lane.pair.p95_m.toFixed(2)} m · ${lane.alignment.eligible ? "✓" : "—"}`).join("; ");
+    syncTemperatureCharts();
+    if (initialChart) {
+      const row = chartLayout.find(row => row.id === initialChart);
+      initialChart = null;
+      if (row && chartAvailable(row.id)) {
+        // A deep link only reveals and scrolls to its chart; the saved order stays as it is.
+        row.visible = true;
+        requestAnimationFrame(() => { $(row.id + "Panel").scrollIntoView({block:"center"}); $(row.id + "Plot").focus({preventScroll:true}); });
+      }
+    }
     updateMode();
     applyChartLayout();
-    for (const side of ["A", "B"]) $("rpmReading" + side).hidden = !chartAvailable("rpm");
+    for (const id of Object.keys(temperatureCharts)) {
+      const status = lanes.map(({label, lap}) => {
+        const info = data.sessions.find(session => session.session_id === lap.session_id)?.temperatures?.[id];
+        return lap.temperatures?.[id]
+          ? `${label}: ${info?.nominal_hz || "—"} ${tr("Гц", "Hz")} · ${(100 * lap.temperature_coverage[id]).toFixed(1)}% ${tr("круга", "lap coverage")}`
+          : `${label}: ${tr("нет данных", "no data")}`;
+      }).join(" · ");
+      $(id + "Status").textContent = status;
+      $(id + "Status").hidden = lanes.every(({lap}) => lap.temperatures?.[id] && fullCoverage(lap.temperature_coverage?.[id]));
+      $(id + "Panel").querySelector("h2").title = [temperatureCharts[id]?.source_name, status].filter(Boolean).join("\n");
+    }
+    for (const side of laneLabels) $("cursorRpm" + side).hidden = !chartAvailable("rpm");
     $("rpmStatus").textContent = lanes.map(lane => [lane.label, lane.lap]).map(([label, lap]) => {
       const info = data.sessions.find(s => s.session_id === lap.session_id)?.rpm;
       return lap.rpm ? tr(`${label}: RPM · ${info?.nominal_hz || "—"} Гц · покрытие круга ${(100 * lap.rpm_coverage).toFixed(1)}%`, `${label}: RPM · ${info?.nominal_hz || "—"} Hz · ${(100 * lap.rpm_coverage).toFixed(1)}% lap coverage`)
         : `${label}: ${localizeDiagnostic(info?.reason) || tr("RPM недоступен", "RPM unavailable")}`;
     }).join(". ");
+    $("rpmStatus").hidden = lanes.every(({lap}) => lap.rpm && fullCoverage(lap.rpm_coverage));
+    $("rpmTitle").title = $("rpmStatus").textContent;
     const speedScale = state.viewMode === "single" ? mapSpeedScale(a.speed_kmh, speedHighColor) : null;
     mapStrokes = speedScale ? speedScale.runs : lanes.map(({lap, label}, side) => ({
       side, start:0, end:lap.latitude_deg.length - 1, color:colors[label], width:appearance.width
@@ -1214,7 +1669,7 @@
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     const w = $("map").clientWidth, h = $("map").clientHeight;
     camera = {x: (minX + maxX) / 2, y: (minY + maxY) / 2,
-      zoom: clamp(Math.log2(Math.min((w - 100) / Math.max(maxX - minX, 1e-8), (h - 120) / Math.max(maxY - minY, 1e-8)) / 256), 10, 20)};
+      zoom: clamp(Math.log2(Math.min((w - 48) / Math.max(maxX - minX, 1e-8), (h - 72) / Math.max(maxY - minY, 1e-8)) / 256), 10, 20)};
     changedMap();
   }
   let hover = null;
@@ -1224,11 +1679,11 @@
   }
   function showPlotValues(type, arrays, at) {
     const tip = $("plotTooltip");
-    const unit = {speed: tr("км/ч", "km/h"), rpm: tr("об/мин", "RPM"), delta: tr("с", "s"), longitudinal: "g", lateral: "g"}[type];
-    const precision = {speed: 1, rpm: 0, delta: 3, longitudinal: 2, lateral: 2}[type];
+    const unit = temperatureId(type) ? "°C" : {speed: tr("км/ч", "km/h"), rpm: tr("об/мин", "RPM"), delta: tr("с", "s"), longitudinal: "g", lateral: "g"}[type];
+    const precision = temperatureId(type) ? 1 : {speed: 1, rpm: 0, delta: 3, longitudinal: 2, lateral: 2}[type];
     tip.textContent = arrays.map((array, i) => {
       const value = at(array, state.cursorU);
-      const label = type === "delta" ? "Δ A − " + laneLabels[i + 1] : laneLabels[i];
+      const label = type === "delta" ? "Δ " + laneLabels[i + 1] + " − A" : laneLabels[i];
       return label + "   " + (Number.isFinite(value) ? value.toFixed(precision) + " " + unit : "—");
     }).join("\n") + "\n" + (state.comparisonMode === "ghost" ? `X  ${(state.cursorU * commonDuration / 1000).toFixed(2)} ${tr("с", "s")}` : `X  ${(state.cursorU * a.length_m).toFixed(1)} ${tr("м", "m")}`);
     tip.hidden = false;
@@ -1236,43 +1691,51 @@
     tip.style.left = Math.max(4, x) + "px";
     tip.style.top = Math.max(4, Math.min(hover.y + 12, global.innerHeight - tip.offsetHeight - 4)) + "px";
   }
-  function drawPlot(canvas, type) {
-    const {ctx, w, h} = dimensions(canvas), left = 52, right = w - 16, top = 12, bottom = h - 28;
+  function drawPlot(canvas, type, showSectorLabels) {
+    const sectors=sectorSpans(a,state.comparisonMode,commonDuration);
+    const {ctx, w, h} = dimensions(canvas), left = 52, right = w - 16, top = 12, bottom = h - (sectors.length&&showSectorLabels?46:28);
     const [u0, u1] = state.viewportU;
     const x = u => left + (u - u0) / (u1 - u0) * (right - left);
     const channel = {speed:"speed_kmh", rpm:"rpm", longitudinal:"accel_long_g", lateral:"accel_lat_g"}[type];
     const arrays = type === "delta"
       ? lanes.slice(1).map(lane => a.time_ms.map((_, i) => comparisonDelta(a, lane.lap, lane.alignment, state.comparisonMode, i / (a.time_ms.length - 1), commonDuration)))
-      : plots.map(lap => lap[channel] || lap.time_ms.map(() => null));
-    const at = type === "rpm" ? sampleRpm : nullableSample;
+      : plots.map(lap => (temperatureId(type) ? lap.temperatures?.[type] : lap[channel]) || lap.time_ms.map(() => null));
+    const stepped = type === "rpm" || temperatureId(type);
+    const at = stepped ? sampleRpm : nullableSample;
     if (hover?.canvas === canvas) showPlotValues(type, arrays, at);
     const values = arrays.flatMap(arr => [at(arr, u0), at(arr, u1), ...arr.filter((v, i) => i / (arr.length - 1) >= u0 && i / (arr.length - 1) <= u1)]).filter(Number.isFinite);
-    if (!values.length) { ctx.fillStyle = "#98959f"; ctx.textAlign = "center"; ctx.fillText(type === "rpm" ? tr("Нет RPM на этом участке", "No RPM data in this range") : type === "longitudinal" || type === "lateral" ? tr("Нет надёжных данных GPS для оценки ускорения", "No reliable GPS acceleration estimate") : tr("Нет надёжного сопоставления на этом участке", "No reliable track-position match in this range"), w / 2, h / 2); return; }
-    let min = Math.min(...values), max = Math.max(...values);
-    if (type === "delta") { min = Math.min(0, min); max = Math.max(0, max); }
-    const pad = Math.max((max - min) * .12, type === "rpm" ? 300 : type === "speed" ? 3 : .03); min -= pad; max += pad;
-    if (type === "rpm") { min = Math.max(0, Math.floor(min / 1000) * 1000); max = Math.ceil(max / 1000) * 1000; }
+    if (!values.length) { ctx.fillStyle = "#98959f"; ctx.textAlign = "center"; ctx.fillText(temperatureId(type) ? tr("Нет температуры на этом участке", "No temperature data in this range") : type === "rpm" ? tr("Нет RPM на этом участке", "No RPM data in this range") : type === "longitudinal" || type === "lateral" ? tr("Нет надёжных данных GPS для оценки ускорения", "No reliable GPS acceleration estimate") : tr("Нет надёжного сопоставления на этом участке", "No reliable track-position match in this range"), w / 2, h / 2); return; }
+    // Ось Y на круглых делениях по видимому участку; у дельты и ускорений ноль — всегда деление.
+    const scale = niceTicks(Math.min(...values), Math.max(...values), {zero:["delta", "longitudinal", "lateral"].includes(type),
+      minSpan:type === "rpm" ? 300 : type === "speed" ? 3 : temperatureId(type) ? 1 : .03});
+    const {min, max} = scale;
     const y = v => bottom - (v - min) / (max - min) * (bottom - top);
-    for (let i = 0; i <= 4; i++) {
-      const v = min + (max - min) * i / 4, yy = y(v);
+    for (const tick of scale.ticks) {
+      const yy = y(tick.value);
       ctx.strokeStyle = "#2b292d"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
-      ctx.fillStyle = "#98959f"; ctx.textAlign = "right"; ctx.fillText(v.toFixed(["delta", "longitudinal", "lateral"].includes(type) ? 2 : 0), left - 8, yy + 4);
-
+      ctx.fillStyle = "#98959f"; ctx.textAlign = "right"; ctx.fillText(tick.label, left - 8, yy + 4);
     }
     for (const tick of axisTicks(state.comparisonMode === "ghost" ? commonDuration / 1000 : a.length_m, state.viewportU, state.comparisonMode === "ghost")) {
-      ctx.fillStyle = "#98959f"; ctx.textAlign = "center"; ctx.fillText(String(tick.value), x(tick.u), h - 8);
+      ctx.fillStyle = "#98959f"; ctx.textAlign = "center"; ctx.fillText(String(tick.value), x(tick.u), bottom + 20);
     }
+    ctx.save();ctx.strokeStyle='#b5b2bc88';ctx.fillStyle='#b5b2bc';ctx.lineWidth=1;ctx.setLineDash([4,4]);ctx.textAlign='center';
+    for(const [i,sector] of sectors.entries()){
+      if(i>0&&sector.start>=u0&&sector.start<=u1){ctx.beginPath();ctx.moveTo(x(sector.start),top);ctx.lineTo(x(sector.start),bottom);ctx.stroke();}
+      const lo=Math.max(u0,sector.start),hi=Math.min(u1,sector.end);
+      if(showSectorLabels&&hi>lo&&x(hi)-x(lo)>=ctx.measureText(sector.name).width+8)ctx.fillText(sector.name,(x(lo)+x(hi))/2,h-4);
+    }
+    ctx.restore();
     if (!pair.eligible) { ctx.fillStyle = "#ffd292"; ctx.textAlign = "center"; ctx.fillText(tr("Пара не прошла проверку — выбери другие круги", "These laps are incompatible; choose another pair"), w / 2, h / 2); return; }
     ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
     if (type === "delta") { ctx.strokeStyle = "#b5b2bc"; ctx.beginPath(); ctx.moveTo(left, y(0)); ctx.lineTo(right, y(0)); ctx.stroke(); }
     arrays.forEach((arr, line) => {
-      ctx.strokeStyle = colors[laneLabels[line + (type === "delta" ? 1 : 0)]]; ctx.lineWidth = 2;
+      ctx.strokeStyle = colors[laneLabels[line + (type === "delta" ? 1 : 0)]]; ctx.lineWidth = plotLineWidth;
       ctx.beginPath(); let previous = null;
       arr.forEach((v, i) => {
         if (!Number.isFinite(v)) { previous = null; return; }
         const xx = x(i / (arr.length - 1)), yy = y(v);
         if (previous === null) ctx.moveTo(xx, yy);
-        else { if (type === "rpm") ctx.lineTo(xx, y(previous)); ctx.lineTo(xx, yy); }
+        else { if (stepped) ctx.lineTo(xx, y(previous)); ctx.lineTo(xx, yy); }
         previous = v;
       }); ctx.stroke();
     });
@@ -1282,15 +1745,30 @@
     ctx.restore();
   }
   function updateMapEvents() {
-    zones = state.drivingZones ? mapEvents(a, null, lanes[0].alignment.mapping) : [];
-    if (state.drivingZones) for (const lane of lanes.slice(1)) zones.push(...mapEvents(a, lane.lap, lane.alignment.mapping).filter(event => event.side === "B").map(event => ({...event, side:lane.label})));
+    // Маркеры считаются всегда; что показывать, решают флажки A–D в легенде.
+    zones = mapEvents(a, null, lanes[0].alignment.mapping);
+    for (const lane of lanes.slice(1)) zones.push(...mapEvents(a, lane.lap, lane.alignment.mapping).filter(event => event.side === "B").map(event => ({...event, side:lane.label})));
     zones.sort((a, b) => a.progress - b.progress);
   }
-  for (const side of laneLabels) $("markers" + side).addEventListener("change", requestDraw);
+  // Флажок маркеров A запоминается (driving_zones в настройках библиотеки, в автономном отчёте —
+  // браузер); при открытии анализа так же ставятся флажки всех кругов A–D. B–D меняются только на экране.
+  const markerKey = "lapscope.viewer.markers";
+  let markersOn = state.drivingZones;
+  if (!global.LapScopeApp) try { const saved = global.localStorage.getItem(markerKey); if (saved === "true" || saved === "false") markersOn = saved === "true"; } catch (_) {}
+  for (const side of laneLabels) {
+    $("markers" + side).checked = markersOn;
+    $("markers" + side).addEventListener("change", requestDraw);
+  }
+  $("markersA").addEventListener("change", () => {
+    const enabled = $("markersA").checked;
+    if (global.LapScopeApp?.saveDrivingZones) global.LapScopeApp.saveDrivingZones(enabled).catch(() => {
+      $("mapStatus").textContent = tr("Не удалось сохранить выбор маркеров.", "Could not save the marker selection.");
+    });
+    else try { global.localStorage.setItem(markerKey, String(enabled)); } catch (_) {}
+  });
   function drawDrivingZones() {
     const canvas = $("zoneCanvas");
-    canvas.hidden = !state.drivingZones;
-    if (canvas.hidden) return;
+    canvas.hidden = false;
     const {ctx, w, h} = dimensions(canvas);
     const style = getComputedStyle(canvas);
     const inks = {braking: style.getPropertyValue("--marker-braking").trim(), pickup: style.getPropertyValue("--marker-pickup").trim()};
@@ -1312,27 +1790,40 @@
       if (length < 1e-6) continue;
       const tx = dx / length, ty = dy / length;
       // Canvas Y increases downwards, so the driver's left normal is (ty, -tx).
-      const side = ["A", "C"].includes(event.side) ? 1 : -1;
+      const {style: shape, side, gap} = markerPlacement(event.side);
       const nx = side * ty, ny = -side * tx;
-      const halfStroke = appearance.width / 2 + (event.side === "C" || event.side === "D" ? 12 : 0);
+      const halfStroke = appearance.width / 2 + gap;
       const tipX = x + halfStroke * nx, tipY = y + halfStroke * ny;
-      const filled = event.side === "A" || event.side === "C";
+      const filled = shape === "filled";
       const depth = filled ? 9 : 10, halfWidth = filled ? 4.5 : 5;
       const baseX = tipX + depth * nx, baseY = tipY + depth * ny;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(baseX + halfWidth * tx, baseY + halfWidth * ty);
-      ctx.lineTo(baseX - halfWidth * tx, baseY - halfWidth * ty);
-      ctx.closePath();
+      const triangle = () => {
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(baseX + halfWidth * tx, baseY + halfWidth * ty);
+        ctx.lineTo(baseX - halfWidth * tx, baseY - halfWidth * ty);
+        ctx.closePath();
+      };
       const ink = inks[event.kind];
       ctx.lineJoin = "round";
-      ctx.strokeStyle = "#121113"; ctx.lineWidth = filled ? 2 : 3;
+      triangle();
+      ctx.strokeStyle = markerHalo; ctx.lineWidth = filled ? 2 : 3;
       ctx.stroke();
-      // A dark interior keeps the outlined B legible over satellite imagery
+      // A dark interior keeps the outlined B, C and D legible over satellite imagery
       // and masks any earlier event underneath it.
-      ctx.fillStyle = filled ? ink : "#121113";
+      ctx.fillStyle = filled ? ink : markerHalo;
       ctx.fill();
-      if (!filled) { ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (filled) continue;
+      ctx.fillStyle = ink;
+      if (shape === "half") {
+        // Закрашена половина по ходу движения: вершина, середина основания, передний угол.
+        ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(baseX, baseY);
+        ctx.lineTo(baseX + halfWidth * tx, baseY + halfWidth * ty); ctx.closePath(); ctx.fill();
+      } else if (shape === "dot") {
+        ctx.beginPath(); ctx.arc(tipX + depth * 2 / 3 * nx, tipY + depth * 2 / 3 * ny, 1.7, 0, 2 * Math.PI); ctx.fill();
+      }
+      triangle();
+      ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke();
     }
   }
 
@@ -1382,7 +1873,7 @@
     $("cursor").value = Math.round(state.cursorU * 1000);
     const r = currentReading();
     $("reset").hidden = state.viewportU[0] === 0 && state.viewportU[1] === 1;
-    if (mapLayout.visible && followOnDraw && followInput.checked && pair.eligible) {
+    if (mapLayout.visible && followOnDraw && following && pair.eligible) {
       const map = $("map");
       const next = followCamera(camera, map.clientWidth, map.clientHeight, r.A, state.viewMode === "single" ? null : r.B);
       if (next !== camera) {
@@ -1390,33 +1881,59 @@
       }
     }
     followOnDraw = false;
-    const ghost = state.comparisonMode === "ghost", officialDelta = (a.duration_ms - b.duration_ms) / 1000;
-    $("distance").textContent = pair.eligible ? (ghost ? time(r.elapsed) : `${r.distance.toFixed(1)} ${tr("м", "m")}`) : "—";
-    for (const label of lanes.map(lane => lane.label)) {
-      const v = r[label];
-      $("reading" + label).textContent = !pair.eligible ? "—" : v.finished ? tr(`Финиш · ${time(v.time)}`, `Finished · ${time(v.time)}`)
-        : Number.isFinite(v.time) ? `${Number.isFinite(v.speed) ? v.speed.toFixed(1) : "—"} ${tr("км/ч", "km/h")} · ${time(v.time)}` : tr("Нет общего сечения", "No matching track position");
-      $("rpmReading" + label).textContent = pair.eligible && Number.isFinite(v.rpm)
-        ? `${Math.round(v.rpm).toLocaleString(global.LapScopeI18n?.language === "en" ? "en-GB" : "ru-RU")} ${tr("об/мин", "RPM")}` : tr("RPM — нет данных", "RPM — no data");
-    }
-    $("delta").textContent = lanes.length === 2 ? (Number.isFinite(r.delta) ? signed(r.delta) : "—") : lanes.slice(1).map((lane, i) => `A − ${lane.label}  ${Number.isFinite(r.deltas[i + 1]) ? signed(r.deltas[i + 1]) : "—"}`).join(" · ");
+    const ghost = state.comparisonMode === "ghost";
+    $("cursorPosition").textContent = pair.eligible ? (ghost ? time(r.elapsed) : `${r.distance.toFixed(1)} ${tr("м", "m")}`) : "—";
+    // Строка курсора: единицы только у A, чтобы полоса оставалась короткой; Δ = X − A, «−» — X быстрее A.
     const accel = value => Number.isFinite(value) ? `${value >= 0 ? "+" : ""}${value.toFixed(2)} g` : "—";
-    $("accelerationReading").textContent = tr(`A: прод. ${accel(r.A.longitudinal)} · попер. ${accel(r.A.lateral)}`, `A: long. ${accel(r.A.longitudinal)} · lat. ${accel(r.A.lateral)}`) + (state.viewMode === "single" ? "" : tr(` / B: прод. ${accel(r.B.longitudinal)} · попер. ${accel(r.B.lateral)}`, ` / B: long. ${accel(r.B.longitudinal)} · lat. ${accel(r.B.lateral)}`));
-    $("accelerationReading").textContent = lanes.map(lane => {
-      const v = r[lane.label]; return `${lane.label}: ${tr("прод.", "long.")} ${accel(v.longitudinal)} · ${tr("попер.", "lat.")} ${accel(v.lateral)}`;
-    }).join(" / ");
-    const begin = currentReading(state.viewportU[0]), end = currentReading(state.viewportU[1]);
-    const validSection = Number.isFinite(begin.delta) && Number.isFinite(end.delta);
-    $("section").textContent = state.viewMode === "single" ? tr(`Круг №${a.lap} · ${time(a.duration_ms / 1000)} · ${a.length_m.toFixed(0)} м. Ускорения оценены по GPS, знак поперечного: + влево, − вправо.`, `Lap ${a.lap} · ${time(a.duration_ms / 1000)} · ${a.length_m.toFixed(0)} m. GPS acceleration estimate; lateral sign: + left, − right.`) : !pair.eligible ? tr("Участок недоступен для этой пары.", "Range comparison is unavailable for these laps.") : ghost
-      ? tr(`Общий старт · A ${time(a.duration_ms / 1000)} · B ${time(b.duration_ms / 1000)}. Разница времён кругов: ${signed(officialDelta)}. Телеметрия показана по общему времени; дельта сравнивает прохождение позиции A, а не равные секунды.`, `Shared start · A ${time(a.duration_ms / 1000)} · B ${time(b.duration_ms / 1000)}. Official lap-time difference: ${signed(officialDelta)}. Telemetry shares elapsed time; delta compares the time to reach A’s position, not equal seconds.`)
-      : (validSection ? tr(`Участок ${(state.viewportU[0] * a.length_m).toFixed(0)}–${(state.viewportU[1] * a.length_m).toFixed(0)} м: A ${(end.A.time - begin.A.time).toFixed(3)} с · B ${(end.B.time - begin.B.time).toFixed(3)} с · разность ${signed(end.delta - begin.delta)}.`, `Range ${(state.viewportU[0] * a.length_m).toFixed(0)}–${(state.viewportU[1] * a.length_m).toFixed(0)} m: A ${(end.A.time - begin.A.time).toFixed(3)} s · B ${(end.B.time - begin.B.time).toFixed(3)} s · delta ${signed(end.delta - begin.delta)}.`)
-        : tr("На границах участка нет общего сечения — разность времени участка недоступна.", "No matched track position at the range boundaries; range time delta is unavailable.")) + tr(` Разница официальных времён кругов: ${signed(officialDelta)}.`, ` Official lap-time difference: ${signed(officialDelta)}.`);
-    if (lanes.length > 2) $("section").textContent = lanes.slice(1).map((lane, i) => {
-      const delta = Number.isFinite(begin.deltas[i + 1]) && Number.isFinite(end.deltas[i + 1]) ? signed(end.deltas[i + 1] - begin.deltas[i + 1]) : "—";
-      return `A − ${lane.label}: ${tr("участок", "range")} ${delta}; ${tr("официальное время", "official lap time")} ${signed((a.duration_ms - lane.lap.duration_ms) / 1000)}`;
-    }).join(" · ");
+    const locale = global.LapScopeI18n?.language === "en" ? "en-GB" : "ru-RU";
+    lanes.forEach((lane, i) => {
+      const label = lane.label, v = r[label], first = i === 0, segment = $("cursorLap" + label);
+      const unmatched = pair.eligible && !v.finished && !Number.isFinite(v.time);
+      const shown = pair.eligible && !unmatched;
+      segment.title = unmatched ? tr("Нет совпадающей точки трассы", "No matching track position")
+        : shown ? `${tr("прод.", "long.")} ${accel(v.longitudinal)} · ${tr("попер.", "lat.")} ${accel(v.lateral)}` : "";
+      if (unmatched) segment.dataset.unmatched = ""; else delete segment.dataset.unmatched;
+      const speed = Number.isFinite(v.speed) ? v.speed.toFixed(1) : "—";
+      $("cursorSpeed" + label).textContent = !shown ? "—" : v.finished ? tr("финиш", "finished") : speed + (first ? " " + tr("км/ч", "km/h") : "");
+      $("cursorTime" + label).textContent = shown ? time(v.time) : "";
+      const rpm = Number.isFinite(v.rpm) ? Math.round(v.rpm).toLocaleString(locale) : "—";
+      $("cursorRpm" + label).textContent = shown ? rpm + (first ? " " + tr("об/мин", "RPM") : "") : "";
+      $("cursorRpm" + label).title = shown && !Number.isFinite(v.rpm) ? tr("RPM — нет данных", "RPM — no data") : "";
+      if (first) return;
+      const delta = r.deltas[i], node = $("cursorDelta" + label);
+      node.textContent = !shown ? "" : Number.isFinite(delta) ? signedValue(delta) : "—";
+      node.title = shown ? `Δt = ${label} − A ${Number.isFinite(delta) ? signed(delta) : "—"} · ${tr("− быстрее A · + медленнее A", "− faster than A · + slower than A")}` : "";
+    });
+    // Ползунок — доступный способ двигать курсор: VoiceOver читает позицию и дельты, а не 0…1000.
+    $("cursor").setAttribute("aria-valuetext", pair.eligible ? [$("cursorPosition").textContent, ...lanes.slice(1).map(lane => `${lane.label} − A ${$("cursorDelta" + lane.label).textContent || "—"}`)].join(" · ") : "—");
+    // Разница времени на участке — только пока графики приближены выделением; X − A, «−» — X быстрее A.
+    // Разница официальных времён кругов — в чипах, пояснения режима — в «?».
+    const [u0, u1] = state.viewportU, rangeNode = $("section");
+    rangeNode.hidden = !pair.eligible || (u0 <= 0 && u1 >= 1);
+    if (rangeNode.hidden) { rangeNode.textContent = ""; rangeNode.title = ""; }
+    else {
+      const begin = currentReading(u0), end = currentReading(u1);
+      const span = ghost ? `${(u0 * commonDuration / 1000).toFixed(1)}–${(u1 * commonDuration / 1000).toFixed(1)} ${tr("с", "s")}` : `${(u0 * a.length_m).toFixed(0)}–${(u1 * a.length_m).toFixed(0)} ${tr("м", "m")}`;
+      const rangeTime = label => Number.isFinite(begin[label]?.time) && Number.isFinite(end[label]?.time) ? `${label} ${(end[label].time - begin[label].time).toFixed(3)} ${tr("с", "s")}` : `${label} —`;
+      const rangeDeltas = lanes.slice(1).map((lane, i) => Number.isFinite(begin.deltas[i + 1]) && Number.isFinite(end.deltas[i + 1]) ? end.deltas[i + 1] - begin.deltas[i + 1] : null);
+      rangeNode.textContent = `${tr("Участок", "Range")} ${span} · ` + (state.viewMode === "single" ? rangeTime("A")
+        : lanes.slice(1).map((lane, i) => `${lane.label} − A ${rangeDeltas[i] === null ? "—" : signedValue(rangeDeltas[i])}`).join(" · "));
+      rangeNode.title = lanes.map(lane => rangeTime(lane.label)).join(" · ") + (state.viewMode === "single" ? ""
+        : " · " + tr("Δ = X − A на участке: «−» — X быстрее A, «+» — медленнее", "Δ = X − A over the range: − means X is faster than A, + slower")
+          + (rangeDeltas.includes(null) ? ". " + tr("«—»: разница недоступна — нет общего сечения на границе участка", "“—”: unavailable, no matched track position at a range boundary") : ""));
+    }
+    for (const id of Object.keys(temperatureCharts)) {
+      $(id + "Reading").textContent = lanes.map((lane, i) => {
+        const value = pair.eligible ? sampleRpm(plots[i].temperatures?.[id], state.cursorU) : null;
+        return `${lane.label}: ${Number.isFinite(value) ? value.toFixed(1) + " °C" : "—"}`;
+      }).join(" · ");
+    }
+    let firstVisibleChart=true;
     for (const {id} of chartLayout) {
-      if (!$(id + "Panel").hidden) drawPlot($(id + "Plot"), id);
+      if (!$(id + "Panel").hidden) {
+        drawPlot($(id + "Plot"), id, firstVisibleChart);
+        firstVisibleChart=false;
+      }
     }
     if (mapLayout.visible) drawMap();
   }
@@ -1428,7 +1945,7 @@
     $("mapMode").value=state.mapMode;$("tracks").hidden=state.mapMode==="tracks";
     $("alignment").hidden=state.mapMode!=="satellite";
     if(state.mapMode==="tracks") {
-      $("mapStatus").textContent=tr("Без подложки. Все данные доступны офлайн.","Racing lines only. All telemetry is available offline.");
+      $("mapStatus").textContent="";
       requestDraw();return;
     }
     try {
@@ -1447,33 +1964,14 @@
   }
   function changedMap() { requestDraw(); }
   function zoomMap(delta) { camera.zoom = clamp(camera.zoom + delta, 10, 20); changedMap(); }
-  for (const id of ["reference", "comparison"]) $(id).addEventListener("change", () => {
-    selection = null; state = selectPair(state, $("reference").value, $("comparison").value); $("cursor").value = 0; refreshPair();
-  });
-  for (const [id, side] of [["sessionA", "reference"], ["sessionB", "comparison"]]) $(id).addEventListener("change", () => {
-    const lap = side === "reference" ? bestInSession(data, $(id).value)
-      : defaultComparisonLap(data, state.reference, $(id).value);
-    if (!lap) return;
-    selection = null;
-    const nextA = side === "reference" ? lap.id : state.reference;
-    const nextB = side === "comparison" ? lap : defaultComparisonLap(data, nextA, $("sessionB").value);
-    state = selectPair(state, nextA, nextB?.id || nextA);
-    $("cursor").value = 0; refreshPair();
-  });
-  $("viewMode").addEventListener("change", e => {
-    if (state.viewMode === "single" && e.target.value === "compare") compareWholeTrack = true;
-    selection = null; state = {...state, viewMode:e.target.value === "single" ? "single" : "compare", cursorU:0, viewportU:[0,1]};
-    refreshPair();
-  });
-  $("swap").addEventListener("click", () => { selection = null; state = swapReference(state, 1); refreshPair(false); });
   function reset() { stopPlayback(); state = resetView(state); selection = null; requestDraw(); }
   $("reset").addEventListener("click", reset);
-  function changeAxis(e) {
-    stopPlayback(); selection = null; state = {...state, comparisonMode:e.target.value === "ghost" ? "ghost" : "analysis", cursorU:0, viewportU:[0,1]};
+  function changeAxis(mode) {
+    if (mode === state.comparisonMode) return;
+    stopPlayback(); selection = null; state = {...state, comparisonMode:mode === "ghost" ? "ghost" : "analysis", cursorU:0, viewportU:[0,1]};
     $("cursor").value = 0; updateMode();
   }
-  $("comparisonMode").addEventListener("change", changeAxis);
-  $("chartAxis").addEventListener("change", changeAxis);
+  for (const [mode, id] of Object.entries(axisButtons)) $(id).addEventListener("click", () => changeAxis(mode));
   $("smoothing")?.addEventListener("change", e => {
     const points = Number(e.target.value);
     state.smoothing = smoothingLevel(points);
@@ -1495,10 +1993,26 @@
     requestDraw();
   });
   $("plotHeight").addEventListener("change", changedChartLayout);
+  function setPlotLineWidth(value) {
+    plotLineWidth = chartLineWidth(value);
+    $("plotLineWidth").value = String(plotLineWidth);
+    $("plotLineWidthValue").textContent = plotLineWidth + " px";
+  }
+  function saveLineWidth() {
+    const failed = () => {
+      $("chartLayoutStatus").hidden = false;
+      $("chartLayoutStatus").textContent = tr("Толщина линий действует до закрытия страницы. Сохранение недоступно.", "Line width applies to this page. Saving is unavailable.");
+    };
+    if (global.LapScopeApp?.saveChartLineWidth) global.LapScopeApp.saveChartLineWidth(plotLineWidth).catch(failed);
+    else try { global.localStorage.setItem(layoutKey + ".lineWidth", JSON.stringify(plotLineWidth)); } catch (_) { failed(); }
+  }
+  setPlotLineWidth(plotLineWidth);
+  $("plotLineWidth").addEventListener("input", e => { setPlotLineWidth(Number(e.target.value)); hideTooltip(); requestDraw(); });
+  $("plotLineWidth").addEventListener("change", saveLineWidth);
   global.addEventListener("scroll", hideTooltip, true);
   global.addEventListener("blur", hideTooltip);
-  for (const id of ["speedPlot", "rpmPlot", "deltaPlot", "longitudinalPlot", "lateralPlot"]) {
-    const canvas = $(id); let drag = null;
+  function bindPlot(canvas) {
+    let drag = null;
     const uAt = e => { const r = canvas.getBoundingClientRect(); return state.viewportU[0] + clamp((e.clientX - r.left - 52) / Math.max(1, r.width - 68)) * (state.viewportU[1] - state.viewportU[0]); };
     canvas.addEventListener("pointerdown", e => { if (!pair.eligible || e.button !== 0) return; hideTooltip(); canvas.focus(); drag = {u: uAt(e), x: e.clientX}; selection = [drag.u, drag.u]; canvas.setPointerCapture(e.pointerId); cursor(drag.u); });
     canvas.addEventListener("pointermove", e => {
@@ -1518,6 +2032,7 @@
     canvas.addEventListener("pointercancel", () => { drag = null; selection = null; requestDraw(); });
     canvas.addEventListener("keydown", keyCursor);
   }
+  chartLayout.forEach(row => bindPlot($(row.id + "Plot")));
   const map = $("mapCanvas"); let pan = null;
   map.addEventListener("pointerdown", e => { if (e.button !== 0) return; map.focus(); pan = {x: e.clientX, y: e.clientY, camera: {...camera}}; map.setPointerCapture(e.pointerId); });
   map.addEventListener("pointermove", e => {
@@ -1533,22 +2048,27 @@
     pan = null; map.releasePointerCapture(e.pointerId);
   });
   map.addEventListener("pointercancel", () => { pan = null; });
-  map.addEventListener("wheel", e => { e.preventDefault(); zoomMap(e.deltaY < 0 ? .25 : -.25); }, {passive: false});
+  // Шаг масштаба пропорционален прокрутке (трекпад шлёт много мелких событий), не больше 0,12 уровня за событие.
+  map.addEventListener("wheel", e => { e.preventDefault(); zoomMap(wheelZoomStep(e.deltaY, e.deltaMode)); }, {passive: false});
   map.addEventListener("keydown", e => { if (e.key === "+" || e.key === "=") zoomMap(.5); else if (e.key === "-") zoomMap(-.5); else keyCursor(e); });
   $("mapPlus").addEventListener("click", () => zoomMap(.5)); $("mapMinus").addEventListener("click", () => zoomMap(-.5));
   $("fit").addEventListener("click", fitMap); $("mapMode").addEventListener("change", e => changeLayer(e.target.value));
   $("tracks").addEventListener("click", () => changeLayer("tracks"));
   $("mapRetry")?.addEventListener("click",()=>changeLayer($("mapMode").value));
   global.addEventListener("resize", requestCursorDraw);
+  // Липкая строка курсора может переноситься; её высота сдвигает липкие карту и панель графиков ниже неё.
+  if (typeof global.ResizeObserver === "function") {
+    const bar = $("cursorBar");
+    new global.ResizeObserver(() => $("workspace").style.setProperty("--cursor-bar-height", bar.offsetHeight + "px")).observe(bar);
+  }
   if (!global.LapScopeApp && $("standaloneSettings")) {
     $("standaloneSettings").hidden = false;
-    $("standaloneZones").checked = state.drivingZones;
-    $("standaloneZones").addEventListener("change", e => {
-      state.drivingZones = e.target.checked;
-      updateMapEvents();
-      updateMode();
-    });
   }
   document.fonts?.ready.then(requestDraw);
+  // Режим следует за числом выбранных кругов; разные названия трасс не меняют выбор.
+  // Совместимость каждой пары с A проверяется по GPS в renderPair.
+  state = withSelection(state, selectedIds(state));
+  // Отмеченные в библиотеке сессии без пригодного круга или сверх лимита четырёх.
+  showLapNotice(data.selection_notice);
   refreshPair();
 })(typeof window !== "undefined" ? window : globalThis);

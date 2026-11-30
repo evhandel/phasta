@@ -1,4 +1,7 @@
-"""Public, basemap-only application credential; never read by HTML exports."""
+"""Distributable imagery credential; never read by HTML exports.
+
+Privileges are managed in ArcGIS, not enforced by this loader. See ARCGIS_AUDIT.md.
+"""
 import json
 import os
 from pathlib import Path

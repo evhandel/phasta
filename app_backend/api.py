@@ -3,7 +3,6 @@ import hmac
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import mimetypes
 import os
 from pathlib import Path
 import re
@@ -13,9 +12,27 @@ from .community import Community, CommunityError
 from socketserver import TCPServer
 from urllib.parse import quote, unquote, urlsplit
 
+from app_core.app_version import app_version
+from app_core.diagnostics import ERRORS, build_report, library_snapshot, new_report_id, worker_logs
 from app_core.paths import resources
 from app_core.library import SCHEMA_VERSION
 from app_core.viewer_page import render_app_viewer
+
+# The bundled asset allowlist has fixed types. Python's system MIME database
+# probes /etc/apache2/mime.types, which is outside the macOS App Sandbox.
+ASSET_TYPES = {
+    '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
+    '.png': 'image/png', '.ico': 'image/vnd.microsoft.icon', '.ttf': 'font/ttf',
+}
+
+
+# Заголовок для HTML (/, /viewer, страница перезапуска, экспорт). Страницы задают
+# более строгий <meta> CSP, политики пересекаются; внешний хост здесь только один —
+# тайлы и metadata спутниковой подложки ArcGIS в просмотрщике. Шрифты встроены (web/fonts).
+HTML_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: https://ibasemaps-api.arcgis.com; connect-src 'self' https://ibasemaps-api.arcgis.com; "
+            "font-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 
 
 def executable_stamp(path):
@@ -39,6 +56,9 @@ class API:
     def __init__(self, library, jobs, service, token):
         self.library, self.jobs, self.service, self.token = library, jobs, service, token
         self.community = None
+        self.app_version = app_version()  # фиксируется при запуске, до возможной замены бандла
+        self.diagnostic_reports = {}  # id → текст последних предпросмотров «Сообщить о проблеме»
+        self.diagnostics_lock = threading.Lock()
         executable = Path(sys.executable).resolve() if getattr(sys, 'frozen', False) else None
         launched = executable_stamp(executable) if executable else None
         community_lock = threading.Lock()
@@ -61,7 +81,7 @@ class API:
                 self.send_header('Referrer-Policy', 'no-referrer')
                 self.send_header('X-Frame-Options', 'DENY')
                 if content_type.startswith('text/html'):
-                    self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https://ibasemaps-api.arcgis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+                    self.send_header('Content-Security-Policy', HTML_CSP)
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -132,21 +152,40 @@ class API:
                     if path.startswith('/api/v1/community/'):
                         with community_lock:
                             if api.community is None:
-                                api.community = Community(api.library)
+                                api.community = Community(api.library, native_browser=getattr(api, "community_browser", None),
+                                                          keychain=getattr(api, "native_keychain", None))
                         result = api.community.route(method, path.removeprefix('/api/v1/community/'),
                                      urlsplit(self.path).query, self.body() if method != 'GET' else {})
                         return self.send(200, result)
                     if path == '/api/v1/tracks' and method == 'GET':
                         return self.send(200, api.library.tracks())
+                    if path == '/api/v1/tracks/braking-markers' and method == 'POST':
+                        return self.send(200, api.library.braking_markers(self.body()))
                     if path == '/api/v1/track-configurations' and method == 'POST':
                         return self.send(200, api.library.create_track_configuration(self.body()))
-                    if match := re.fullmatch(r'/api/v1/track-configurations/([a-f0-9]{32})(/versions)?', path):
+                    if match := re.fullmatch(r'/api/v1/track-configurations/([a-f0-9]{32})(?:/(versions|merge|move|recalculate))?', path):
                         if method == 'GET' and not match[2]:
                             return self.send(200, api.library.track_configuration(match[1]))
                         if method == 'PUT' and not match[2]:
                             return self.send(200, api.library.rename_track_configuration(match[1], self.body()))
-                        if method == 'POST' and match[2]:
+                        if method == 'DELETE' and not match[2]:
+                            return self.send(200, api.library.delete_track_configuration(match[1], self.body()))
+                        if method == 'POST' and match[2] == 'versions':
                             return self.send(200, api.library.save_sector_version(match[1], self.body()))
+                        if method == 'POST' and match[2] == 'merge':
+                            return self.send(200, api.library.merge_track_configuration(match[1], self.body()))
+                        if method == 'POST' and match[2] == 'move':
+                            return self.send(200, api.library.move_track_configuration(match[1], self.body()))
+                        if method == 'POST' and match[2] == 'recalculate':
+                            # Пересчёт всех сессий, следующих текущей версии, после изменения разметки:
+                            # по заданию на сессию, как «Пересчитать сектора» на странице сессии.
+                            if self.body():
+                                raise ValueError('Пересчёт секторов не принимает параметры')
+                            jobs = []
+                            for session_id in api.library.following_sessions(match[1]):
+                                jobs.append(api.jobs.submit('sectors', lambda cancel, update, session_id=session_id:
+                                    api.library.recalculate_sectors(session_id, cancel, update), session_id=session_id))
+                            return self.send(202, {'jobs': jobs})
                     if method == 'POST' and (match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/sectors/recalculate', path)):
                         if self.body():
                             raise ValueError('Пересчёт секторов не принимает параметры')
@@ -164,11 +203,25 @@ class API:
                             return self.send(200, api.library.update_session_sectors(match[1], self.body()))
                     if method == 'GET':
                         if path == '/api/v1/health':
-                            return self.send(200, {'ok': True, 'protocol': 1, 'schema': SCHEMA_VERSION, 'version': '0.3.3'})
+                            # version/build — из Info.plist запущенного бандла (см. app_core/app_version.py).
+                            return self.send(200, {'ok': True, 'protocol': 1, 'schema': SCHEMA_VERSION,
+                                                   'version': api.app_version['version'], 'build': api.app_version['build']})
+                        if path == '/api/v1/support':
+                            from app_core.support import support_contact
+                            return self.send(200, support_contact())
+                        if match := re.fullmatch(r'/api/v1/diagnostics/([a-f0-9]{32})', path):
+                            return self.diagnostic_file(match[1])
                         if path == '/api/v1/sessions':
                             return self.send(200, {'sessions': api.library.sessions()})
                         if path == '/api/v1/catalogs':
                             return self.send(200, api.library.catalogs())
+                        if path == '/api/v1/demo':
+                            # Превью демо-пакета для строки пустой библиотеки; сессию не добавляет.
+                            from app_core import demo_session
+                            info = demo_session.preview()
+                            if info is None:
+                                raise FileNotFoundError('Демо-сессия не входит в эту сборку')
+                            return self.send(200, info)
                         if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/original', path):
                             return self.original(match[1])
                         if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})', path):
@@ -187,6 +240,8 @@ class API:
                             return self.send(200, job)
                         if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/(laps|payload)', path):
                             return self.send(200, api.library.metadata(match[1]) if match[2] == 'laps' else api.library.payload(match[1]))
+                        if match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})/common-start-source', path):
+                            return self.send(200, api.library.common_start_source(match[1]))
                         if match := re.fullmatch(r'/api/v1/laps/([a-f0-9]{64}:\d+)/samples', path):
                             return self.send(200, api.library.sample(match[1]))
                         if path == '/viewer':
@@ -204,7 +259,7 @@ class API:
                             raise KeyError('Маршрут не найден')
                         if not target.is_file():
                             raise KeyError('Ресурс не найден')
-                        return self.send(200, target.read_bytes(), mimetypes.guess_type(target)[0] or 'application/octet-stream')
+                        return self.send(200, target.read_bytes(), ASSET_TYPES[target.suffix])
                     body = self.body()
                     if method == 'DELETE' and (match := re.fullmatch(r'/api/v1/sessions/([a-f0-9]{64})', path)):
                         api.library.delete_session(match[1])
@@ -222,6 +277,13 @@ class API:
                         raise KeyError('Маршрут не найден')
                     if match := re.fullmatch(r'/api/v1/catalogs/(karts|tires)', path):
                         return self.send(200, {'entry': api.library.add_catalog_entry(match[1], body)})
+                    if path == '/api/v1/diagnostics':
+                        return self.send(200, api.diagnostics(body))
+                    if path == '/api/v1/demo':
+                        # Готовая сессия из пакета сборки: копирование без анализа (app_core/demo_session.py).
+                        from app_core import demo_session
+                        session = demo_session.install(api.library, api.library.settings().get('language'))
+                        return self.send(200, {'session': session})
                     if path == '/api/v1/imports':
                         return self.error('native_import_required', 'Выберите файлы через меню приложения', 403)
                     if match := re.fullmatch(r'/api/v1/jobs/([a-f0-9]+)/cancel', path):
@@ -249,13 +311,15 @@ class API:
                         if not isinstance(ids, list) or not ids or len(ids) > 50 or not all(isinstance(item, str) for item in ids):
                             raise ValueError('Выберите от 1 до 50 заездов')
                         from comparison import location_payload, render_payload
-                        payloads = [api.library.payload(session_id) for session_id in dict.fromkeys(ids)]
+                        payloads = [api.library.payload(session_id, common_start=True) for session_id in dict.fromkeys(ids)]
                         payload = location_payload(payloads, payloads[0]['session_id'])
                         settings = api.library.settings()
-                        display = {key: settings[key] for key in ('language', 'smoothing', 'driving_zones', 'follow_cursor', 'chart_layout', 'map_split', 'trajectory_colors', 'trajectory_width')}
+                        display = {key: settings[key] for key in ('language', 'smoothing', 'driving_zones', 'follow_cursor', 'chart_layout', 'map_split', 'trajectory_colors', 'trajectory_width', 'chart_line_width')}
                         return self.send(200, render_payload(payload, display_settings=display, back_to_index=False).encode('utf-8'), 'text/html; charset=utf-8')
                     raise KeyError('Маршрут не найден')
                 except CommunityError as exc:
+                    if exc.status >= 500:
+                        ERRORS.record('community', '%s %s: %s' % (method, path, exc))
                     self.error('community_error', str(exc), exc.status)
                 except (KeyError, FileNotFoundError) as exc:
                     self.error('not_found', str(exc), 404)
@@ -264,7 +328,24 @@ class API:
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception as exc:
+                    ERRORS.record('api', '%s %s: %s: %s' % (method, path, type(exc).__name__, exc), exc)
                     self.error('operation_failed', str(exc), 500)
+
+            def diagnostic_file(self, report_id):
+                with api.diagnostics_lock:
+                    text = api.diagnostic_reports.get(report_id, {}).get('text')
+                    name = api.diagnostic_reports.get(report_id, {}).get('filename', '')
+                if text is None:
+                    raise KeyError('Отчёт не найден; подготовьте его заново')
+                body = text.encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/plain; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Content-Disposition', 'attachment; filename="' + name + '"')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                self.wfile.write(body)
 
             def do_GET(self):
                 self.route('GET')
@@ -280,3 +361,28 @@ class API:
 
         self.server = LoopbackServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
+
+    def diagnostics(self, body):
+        """Предпросмотр отчёта: текст хранится, пока его не сохранит оболочка (GET по id)."""
+        if set(body) - {'include_sessions', 'client', 'shell'}:
+            raise ValueError('Неизвестные поля отчёта')
+        include = body.get('include_sessions', False)
+        if type(include) is not bool:
+            raise ValueError('include_sessions: true или false')
+        for key in ('client', 'shell'):
+            if body.get(key) is not None and not isinstance(body[key], dict):
+                raise ValueError('Ожидался JSON object: ' + key)
+        from app_core.imagery import app_map_config
+        with self.library.lock:
+            snapshot = library_snapshot(self.library.db)
+        secrets = [self.token, app_map_config().get('arcgis_api_key', ''),
+                   getattr(getattr(self.community, 'auth', None), 'access', None)]
+        report = build_report(version=self.app_version, snapshot=snapshot, include_sessions=include,
+                              client=body.get('client'), shell=body.get('shell'), python_errors=ERRORS.entries(),
+                              logs=worker_logs(self.library.paths.logs), secrets=[value for value in secrets if isinstance(value, str)])
+        report_id = new_report_id()
+        with self.diagnostics_lock:
+            self.diagnostic_reports[report_id] = report
+            for stale in list(self.diagnostic_reports)[:-4]:
+                del self.diagnostic_reports[stale]
+        return {'id': report_id, **report}

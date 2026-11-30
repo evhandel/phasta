@@ -16,7 +16,7 @@
   function viewerURL(ids, options = {}) {
     const parts = [...new Set(ids)].map(id => 'session=' + encodeURIComponent(id));
     if (parts.length === 1 && options.view === 'compare' && !options.externalPublication) parts.push('scope=track');
-    for (const key of ['lapA','lapB','view','externalPublication','externalLap']) if (options[key]) parts.push(key + '=' + encodeURIComponent(options[key]));
+    for (const key of ['lapA','lapB','lapC','lapD','view','externalPublication','externalLap','chart']) if (options[key]) parts.push(key + '=' + encodeURIComponent(options[key]));
     return '/viewer?' + parts.join('&');
   }
   function trackKey(session) { return JSON.stringify([trackName(session), session.configuration || '']); }
@@ -34,6 +34,17 @@
   function visibleSessionLaps(laps) {
     // Only the opening crossing/out lap is hidden. Keep full lap 1 and the final in lap.
     return laps.filter((lap, index) => index !== 0 || !['out', 'crossing'].includes(lap.type));
+  }
+  function temperatureRange(range) {
+    if (!Number.isFinite(range?.min_c) || !Number.isFinite(range?.max_c)) return '—';
+    const number = value => value.toLocaleString(I.locale, {minimumFractionDigits:1, maximumFractionDigits:1});
+    return number(range.min_c) + '–' + number(range.max_c) + ' °C';
+  }
+  function temperatureColumns(detail) {
+    const names = {'Water Temperature':t('Температура воды'), 'Exhaust Temperature':t('Температура выхлопа')};
+    return Object.entries(detail.temperatures || {}).filter(([id]) => /^temperature_[a-f0-9]{16}$/.test(id)
+      && visibleSessionLaps(detail.laps).some(lap => temperatureRange(lap.temperature_ranges?.[id]) !== '—'))
+      .map(([id, info]) => ({id, label:names[info.function] || info.source_name, source:info.source_name}));
   }
   function timedFullLap(lap) {
     return lap.type === 'full' && lap.invalid !== true && Number.isFinite(lap.duration_ms) && lap.duration_ms > 0;
@@ -107,8 +118,9 @@
     const rounded = Math.round(ms), seconds = Math.floor(rounded / 1000);
     return minutesSeconds(seconds) + '.' + String(rounded % 1000).padStart(3,'0');
   }
-  function lapProgress(laps) {
-    return laps.filter(lap => timedFullLap(lap) && Number.isInteger(lap.lap))
+  function lapProgress(laps, excludedLapIds=[]) {
+    const excluded=new Set(excludedLapIds);
+    return laps.filter(lap => timedFullLap(lap) && Number.isInteger(lap.lap) && !excluded.has(lap.id))
       .map(lap => ({id:lap.id, lap:lap.lap, x:lap.lap, y:lap.duration_ms / 1000, duration_ms:lap.duration_ms, eligible:!!lap.eligible}))
       .sort((a,b) => a.x - b.x);
   }
@@ -131,6 +143,15 @@
     }
     return {low:min,high:min+2};
   }
+  // Круги вне видимой шкалы остаются в данных; счётчик показывается, только если они есть.
+  function progressionOutsideCount(points, range) {
+    return range ? points.filter(point=>point.y<range.low || point.y>range.high).length : 0;
+  }
+  // Подсказка точки графика: номер, время и, для круга без анализа, причина полой метки.
+  function progressionCaption(point) {
+    const caption=tr`Круг ${point.lap} · ${duration(point.duration_ms)}`;
+    return point.eligible ? caption : caption+' · '+t('Для этого круга анализ недоступен');
+  }
   function progressionTicks(low, high) {
     const rough=(high-low)/4, power=10**Math.floor(Math.log10(rough));
     const step=[1,2,5,10].map(factor=>factor*power).find(value=>value>=rough);
@@ -144,6 +165,50 @@
     const second = ranked[1];
     return second && second.id !== referenceId ? second : ranked.find(lap => lap.id !== referenceId);
   }
+  // Сравнение из таблицы кругов: флажки у пригодных кругов, не больше четырёх (полосы A–D просмотрщика).
+  const MAX_COMPARE_LAPS = 4;
+  const compareEligible = lap => !!lap?.eligible && Number.isFinite(lap.duration_ms) && lap.duration_ms > 0;
+  // По умолчанию отмечены лучший пригодный круг и второй по времени — как прежние A и B.
+  function defaultCompareSelection(laps) {
+    const ranked = (laps || []).filter(compareEligible).sort((a,b) => a.duration_ms - b.duration_ms || a.lap - b.lap);
+    if (!ranked.length) return [];
+    const second = defaultComparisonLap(ranked, ranked[0].id);
+    return [ranked[0].id, ...(second ? [second.id] : [])];
+  }
+  // Порядок для просмотрщика — по времени круга: A — самый быстрый из отмеченных (эталон: дельта
+  // B − A > 0, B отстаёт), B — следующий и т. д.; при равном времени — по номеру круга.
+  // Круги, добавленные позже в самом просмотрщике, встают в конец и этот порядок не меняют.
+  function compareOrder(laps, ids) {
+    return (laps || []).filter(lap => ids.includes(lap.id) && compareEligible(lap))
+      .sort((a,b) => a.duration_ms - b.duration_ms || a.lap - b.lap).slice(0, MAX_COMPARE_LAPS);
+  }
+  function compareLabel(order) {
+    const numbers = order.map(lap => String(lap.lap));
+    if (numbers.length < 2) return t('Сравнить');
+    if (numbers.length === 2) return t('Сравнить {a} и {b}', {a:numbers[0], b:numbers[1]});
+    return t('Сравнить {list} и {last}', {list:numbers.slice(0, -1).join(', '), last:numbers.at(-1)});
+  }
+  // Параметры адреса просмотрщика: lapA…lapD в порядке compareOrder; меньше двух кругов — сравнения нет.
+  function compareViewerOptions(order) {
+    if (order.length < 2) return null;
+    return {view:'compare', ...Object.fromEntries(order.map((lap, index) => ['lap' + 'ABCD'[index], lap.id]))};
+  }
+  // Секторное время без минут: «22.938»; от минуты — как время круга, «1:02.345».
+  function sectorTime(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '—';
+    const rounded = Math.round(ms);
+    return rounded < 60000 ? Math.floor(rounded / 1000) + '.' + String(rounded % 1000).padStart(3, '0') : duration(rounded);
+  }
+  // Отставание от лучшего круга в секундах, без единицы в каждой строке: «+0.638». У лучшего и у кругов
+  // без официального времени — «—».
+  function gapToBest(lap, best) {
+    if (!timedFullLap(lap) || !Number.isFinite(best) || lap.duration_ms <= best) return '—';
+    return '+' + ((lap.duration_ms - best) / 1000).toFixed(3);
+  }
+  // Подпись неполного круга в строке таблицы (заменяет секторы и отставание).
+  function partialLapLabel(lap) {
+    return t({in:'заезд в боксы', out:'выезд'}[lap?.type] || 'неполный круг');
+  }
   function dateLabel(value) {
     if (!value) return '—';
     const raw=String(value), slash=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(.*)$/), iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})(.*)$/);
@@ -156,23 +221,234 @@
     if (iso) return `${iso[3]}.${iso[2]}.${iso[1]}${iso[4].replace('T',' ').replace(/Z$/,'')}`;
     return raw;
   }
+  // Шапка страницы сессии (только данные, без DOM). Заголовок — трек и, если указана, конфигурация.
+  function sessionHeading(session) {
+    return [trackName(session), String(session.configuration || '').trim()].filter(Boolean).join(' · ');
+  }
+  // Дата и время старта по часам лэптаймера: recording_sort_key/start_time — локальное время прибора
+  // без часового пояса (app_core/session_info.py), поэтому дата собирается в UTC и не сдвигается.
+  // RU «15 ноября 2026, 13:16», EN «15 November 2026, 13:16»; секунды не показываются.
+  function rideDateLabel(session) {
+    const key = recordingDateKey(session) || '', iso = key.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/);
+    const clock = /^\d{2}:\d{2}/.test(session.start_time || '') ? session.start_time.slice(0, 5) : iso?.[4] || '';
+    let date = '';
+    if (iso) {
+      const parts = new Intl.DateTimeFormat(I.locale, {day:'numeric', month:'long', year:'numeric', timeZone:'UTC'})
+        .formatToParts(new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))));
+      const part = type => parts.find(item => item.type === type)?.value || '';
+      date = [part('day'), part('month'), part('year')].filter(Boolean).join(' ');
+    } else if (session.date) date = dateLabel(session.date);
+    return [date, clock].filter(Boolean).join(', ');
+  }
+  // «21 круг (19 полных)»; число полных — только если отличается от общего.
+  function lapCountLabel(total, full) {
+    if (!Number.isFinite(total)) return '';
+    const laps = I.plural(total, '{count} круг|{count} круга|{count} кругов');
+    return Number.isFinite(full) && full !== total ? laps + ' ' + I.plural(full, '({count} полный)|({count} полных)|({count} полных)') : laps;
+  }
+  // Длительность заезда в минутах — от начала первого до конца последнего интервала libxrk; неизвестна — null.
+  function sessionMinutes(laps) {
+    const starts = (laps || []).map(lap => lap.start_ms).filter(Number.isFinite), ends = (laps || []).map(lap => lap.end_ms).filter(Number.isFinite);
+    if (!starts.length || !ends.length) return null;
+    const span = Math.max(...ends) - Math.min(...starts);
+    return span > 0 ? Math.max(1, Math.round(span / 60000)) : null;
+  }
+  // Строка под заголовком: дата и время · круги · минуты; неизвестные части пропускаются.
+  function sessionRideLabel(session, laps) {
+    const minutes = sessionMinutes(laps);
+    return [rideDateLabel(session), lapCountLabel(session.lap_count ?? laps?.length, session.full_lap_count),
+      minutes ? t('{count} мин', {count:minutes}) : ''].filter(Boolean).join(' · ');
+  }
+  // Мета-строка шапки: только заполненные поля (пилот, машина, ивент, карт, шины, погода), без «не указано».
+  function sessionMetaParts(session, catalogs = {}) {
+    const a = session.attributes || {}, kart = catalogs.karts?.find(entry => entry.id === a.kart_id), tire = catalogs.tires?.find(entry => entry.id === a.tire_id);
+    const model = kart?.name || {rental:t('Прокатный'), sport:t('Спортивный')}[a.kart_type] || '';
+    const kartText = [model, a.kart_number ? '№ ' + a.kart_number : ''].filter(Boolean).join(' · ');
+    const tireText = a.tire_id === 'rental-default' ? t('Стандартная прокатная шина') : tire?.name || '';
+    return [a.driver_name || session.driver_display, a.vehicle_name || session.vehicle_display, a.event_name || session.event_display, kartText, tireText, a.weather]
+      .map(value => String(value || '').trim()).filter(Boolean);
+  }
+  // Средний темп: полные круги не медленнее 107% лучшего; медиана и σ по генеральной совокупности (в секундах).
+  // Меньше трёх таких кругов — null. total — все полные круги со временем.
+  function averagePace(laps) {
+    const times = (laps || []).filter(timedFullLap).map(lap => lap.duration_ms);
+    if (!times.length) return null;
+    const best = Math.min(...times), kept = times.filter(value => value <= best * 1.07).sort((a, b) => a - b);
+    if (kept.length < 3) return null;
+    const middle = kept.length >> 1, median = kept.length % 2 ? kept[middle] : (kept[middle - 1] + kept[middle]) / 2;
+    const mean = kept.reduce((sum, value) => sum + value, 0) / kept.length;
+    const sigma = Math.sqrt(kept.reduce((sum, value) => sum + (value - mean) ** 2, 0) / kept.length) / 1000;
+    return {median_ms:median, sigma_s:sigma, count:kept.length, total:times.length, best_ms:best};
+  }
+  // Время круга с сотыми: 0:55.62.
+  function paceTime(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '—';
+    const hundredths = Math.round(ms / 10);
+    return minutesSeconds(Math.floor(hundredths / 100)) + '.' + String(hundredths % 100).padStart(2, '0');
+  }
+  // Разница в секундах со знаком: −0.191 / +0.050.
+  function signedSeconds(ms) {
+    return (ms < 0 ? '−' : ms > 0 ? '+' : '±') + (Math.abs(ms) / 1000).toFixed(3);
+  }
+  // Полные круги без анализа (eligible=false: prepare_lap в comparison.py отклонил GPS внутри круга или у его границ).
+  function unanalysableFullLaps(laps) {
+    return (laps || []).filter(lap => lap.type === 'full' && !lap.eligible).length;
+  }
   function deviceConnectionStep(wifi, knownHost, connectedHost) {
     if (connectedHost) return 'connected';
     if (knownHost) return 'connect'; // An explicit discovery/manual path also works when macOS hides SSID.
     return wifi?.powered && /^aim/i.test(wifi.ssid || '') ? 'discover' : 'wifi';
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = {deviceConnectionStep, deviceFileInfo, matches, viewerURL, trackKey, sortSessions, groupSessions, duration, lapProgress, dateLabel, sessionTitle, sessionDateLabel, defaultComparisonLap, recordingDateKey, visibleSessionLaps, lapTimeColor, metadataLabel, metadataPatch, progressionBounds, progressionScaleForSession, progressionRange, progressionTicks};
+  // Сколько показывать «ждём ответа на запрос macOS», прежде чем объяснять, как включить доступ.
+  // Network framework не отличает показанный запрос от отказа (оба — waiting), см. docs/WIFI_SETUP.md.
+  const LOCAL_NETWORK_GRACE_MS = 6000;
+  // Экран проверки «Локальной сети» перед поиском прибора; только данные, без DOM.
+  // probe.state: checking (ждём оболочку) · pending/waiting (проба оболочки) · granted/unavailable
+  // (можно искать) · timeout/denied (проба остановлена, нужен повторный поиск).
+  // probe.started — начало пробы; probe.deniedByDiscovery — поиск уже получил отказ macOS.
+  function localNetworkModel(probe, now = Date.now()) {
+    if (!probe) return null;
+    const state = probe.state;
+    if (state === 'granted' || state === 'unavailable') return {phase:'search', message:'', settings:false, auto:false};
+    if (state === 'checking') return {phase:'checking', message:t('Проверяем доступ к локальной сети…'), settings:false, auto:true};
+    const final = state === 'timeout' || state === 'denied';
+    if (!final && !probe.deniedByDiscovery && now - (Number(probe.started) || 0) < LOCAL_NETWORK_GRACE_MS)
+      return {phase:'pending', message:t('Ждём разрешения macOS на доступ к локальной сети. Нажми «Разрешить» в системном запросе — поиск продолжится сам.'), settings:false, auto:true};
+    return {phase:'denied', settings:true, auto:!final,
+      message:t('У Phasta нет доступа к локальной сети, поэтому прибор не найти. Если на экране запрос macOS, нажми «Разрешить». Если доступ отклонён, включи Phasta: Системные настройки → Конфиденциальность и безопасность → Локальная сеть.')
+        + ' ' + t(final ? 'Затем снова нажми «Найти прибор».' : 'Поиск продолжится сам.')};
+  }
+  // После подключения в нативном окне Wi-Fi поиск прибора запускается сам, но association ещё
+  // не означает IP-адрес: ждём свежий статус Wi-Fi (новый SSID, иначе смена сети отменила бы
+  // поиск) и адрес DHCP. Адрес, совпадающий с прежним (до открытия окна), может быть остатком
+  // старой сети — его принимаем только через WIFI_SAME_ADDRESS_MS. Через WIFI_AUTO_DISCOVERY_WAIT_MS
+  // поиск всё равно запускается и сам сообщит причину (например, «нет IPv4»).
+  const WIFI_AUTO_DISCOVERY_WAIT_MS = 20000, WIFI_SAME_ADDRESS_MS = 5000;
+  // auto: {address, previous, elapsed, wifiFresh} → 'wait' | 'search'. Только данные, без DOM.
+  function wifiAutoDiscoveryStep(auto) {
+    if (!auto) return 'wait';
+    if (auto.elapsed >= WIFI_AUTO_DISCOVERY_WAIT_MS) return 'search';
+    if (!auto.wifiFresh || !auto.address) return 'wait';
+    if (auto.address === auto.previous && auto.elapsed < WIFI_SAME_ADDRESS_MS) return 'wait';
+    return 'search';
+  }
+  // Прибор для автоподключения после поиска: в сети AiM один MyChron. Подтверждённый (aim_hello) —
+  // если он один, иначе единственный найденный; несколько кандидатов — выбор за пользователем ('').
+  function autoConnectHost(devices) {
+    const list = Array.isArray(devices) ? devices.filter(device => device && typeof device.host === 'string' && device.host) : [];
+    const confirmed = list.filter(device => device.status === 'aim_hello');
+    if (confirmed.length === 1) return confirmed[0].host;
+    return list.length === 1 ? list[0].host : '';
+  }
+  // Лоадер пути «сеть прибора → прибор → список сессий». flow — текущий этап (deviceFlow);
+  // localPhase — фаза проверки «Локальной сети»: пока нужен ответ пользователя, лоадер скрыт.
+  const DEVICE_FLOW_STEPS = ['network', 'device', 'sessions'];
+  function deviceProgressModel(flow, localPhase) {
+    const index = DEVICE_FLOW_STEPS.indexOf(flow);
+    if (index < 0 || localPhase === 'pending' || localPhase === 'denied') return null;
+    return {title:t({network:'Подключаемся к сети прибора…', device:'Ищем прибор…', sessions:'Читаем список сессий…'}[flow]),
+      steps:DEVICE_FLOW_STEPS.map((step, i) => ({step, state:i < index ? 'done' : i === index ? 'active' : 'pending'}))};
+  }
+  // Только поля, отличающиеся от последней сохранённой версии; без загруженных настроек изменений нет.
+  function changedSettings(saved, draft) {
+    if (!saved) return {};
+    return Object.fromEntries(Object.entries(draft).filter(([key,value]) => value !== saved[key]));
+  }
+  // Этап анализа из задания (job.stage, ключи — app_core/analysis_progress.py) → подпись.
+  const ANALYSIS_STAGES = {copy:'Копирование в библиотеку', start:'Запуск обработчика', fonts:'Подготовка шрифтов (однократно)',
+    read:'Разбор записи', channels:'GPS и каналы', export:'Сохранение данных', preview:'Схема трассы',
+    laps:'Подготовка кругов', save:'Запись в библиотеку'};
+  function analysisStageLabel(stage) {
+    return Object.hasOwn(ANALYSIS_STAGES, stage || '') ? t(ANALYSIS_STAGES[stage]) : '';
+  }
+  // «Анализ: a_1.xrz» + « · Схема трассы»; без известного этапа — текст как есть.
+  function withAnalysisStage(text, stage) {
+    const label = analysisStageLabel(stage);
+    return label ? (text ? text + ' · ' + label : label) : text;
+  }
+  // Плашка скачивания у кнопки «Скачать выбранные»: только данные задания, без DOM.
+  // job — задание download из /jobs (или null, пока запрос ещё не принят);
+  // requested — сколько записей выбрано; explain — перевод диагностик backend.
+  function downloadToastModel(job, requested = 0, explain = value => String(value || '')) {
+    // Ошибка worker приходит как «MyChronError: текст»; имя класса пользователю не нужно.
+    const reason = value => explain(String(value || '').replace(/^[A-Z]\w*(?:Error|Exception): /, ''));
+    const total = Number(job?.total) || Number(requested) || 0, done = Math.min(Number(job?.downloaded) || 0, total);
+    const megabytes = value => (Math.max(0, Number(value) || 0) / 1048576).toFixed(1);
+    const model = {state:'running', title:t('Скачивание с прибора'), count:total ? t('Скачано {count} из {total}', {count:done, total}) : '',
+      file:'', bytes:'', fraction:null, detail:'', errors:[]};
+    const status = job?.status || 'queued';
+    if (status === 'completed' || status === 'succeeded') {
+      const errors = Array.isArray(job.result?.errors) ? job.result.errors : [];
+      return {...model, state:errors.length ? 'warning' : 'done', title:t('Скачивание завершено'),
+        detail:t('Сессии доступны в библиотеке.'),
+        errors:errors.map(error => t('Не удалось обработать {name}: {message}', {name:error.source_name || '', message:reason(error.message)}))};
+    }
+    if (status === 'failed' || status === 'interrupted')
+      return {...model, state:'failed', title:t('Скачивание не удалось'), errors:[reason(job.error?.message || job.message) || t('Прервано')],
+        detail:t('Проверь, что MyChron включён и Mac остаётся в его сети Wi-Fi, затем снова нажми «Скачать выбранные». Уже скачанные записи отмечены в списке.')};
+    if (status === 'cancelled') return {...model, state:'cancelled', title:t('Скачивание отменено')};
+    const size = Number(job?.current_size) || 0, received = Math.min(Number(job?.current_bytes) || 0, size || Infinity);
+    if (job?.current && done < total) {
+      model.file = t('Запись {index} из {total}: {name}', {index:done + 1, total, name:job.current});
+      if (size > 0) {
+        model.fraction = received / size;
+        model.bytes = t('{received} из {size} МБ · {percent}%', {received:megabytes(received), size:megabytes(size), percent:Math.floor(100 * model.fraction)});
+      }
+    } else if (total && done >= total) {
+      // Все записи получены; дальше идёт анализ, его ход — в общей доле задания.
+      model.detail = job.message && job.message !== 'Скачивание заездов' ? withAnalysisStage(explain(job.message), job.stage) : t('Подготовка анализа…');
+      if (Number.isFinite(job.progress)) model.fraction = Math.max(0, Math.min(1, job.progress));
+    } else model.detail = t('Подключение к прибору…');
+    return model;
+  }
+  // Пустая библиотека после неудачного импорта: причина и следующий шаг; иначе ''.
+  // Ошибка задания — «имя: причина; имя: причина» (import_result) или общая причина без имени;
+  // explain переводит причину. Повреждённый файл XRZ/HRZ/XRK создаёт сессию «Ошибка анализа»,
+  // поэтому здесь остаются неподдерживаемые файлы и папки без записей.
+  function importFailureMessage(jobs, sessionCount, explain = value => String(value || '')) {
+    if (sessionCount) return '';
+    const imports = (Array.isArray(jobs) ? jobs : []).filter(job => job?.kind === 'import');
+    const latest = imports.sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))[0];
+    if (latest?.status !== 'failed') return '';
+    const reason = String(latest.error?.message || latest.message || '').split('; ').filter(Boolean).map(part => {
+      const named = part.match(/^([^:]+): (.+)$/);
+      return named ? named[1] + ': ' + explain(named[2]) : explain(part);
+    }).join('; ').replace(/\.\s*$/, '');
+    return t('Последний импорт не удался: {reason}.', {reason}) + ' '
+      + t('Выбери записи XRZ, HRZ или XRK (или папку с ними) либо скачай их с прибора по Wi-Fi.');
+  }
+  // Классы <main> для экрана библиотеки (правила — в app.css): пока библиотека грузится
+  // (library-pending) или пуста (library-empty), скрыты заголовок с кнопками импорта, панель треков,
+  // поиск и строка выбора — остаётся пустой экран с двумя путями и демо. jobs-none — заданий нет:
+  // в пустой библиотеке тогда скрыт и блок «Задания»; идущий или упавший импорт его оставляет.
+  function libraryChromeState(loaded, sessionCount, jobCount) {
+    return {'library-pending': !loaded, 'library-empty': !!loaded && !sessionCount, 'jobs-none': !jobCount};
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = {autoConnectHost, deviceProgressModel, DEVICE_FLOW_STEPS, sessionHeading, rideDateLabel, lapCountLabel, sessionMinutes, sessionRideLabel, sessionMetaParts, averagePace, paceTime, signedSeconds, unanalysableFullLaps, importFailureMessage, libraryChromeState, downloadToastModel, analysisStageLabel, withAnalysisStage, changedSettings,temperatureRange, temperatureColumns, deviceConnectionStep, localNetworkModel, LOCAL_NETWORK_GRACE_MS, wifiAutoDiscoveryStep, WIFI_AUTO_DISCOVERY_WAIT_MS, WIFI_SAME_ADDRESS_MS, deviceFileInfo, matches, viewerURL, trackKey, sortSessions, groupSessions, duration, lapProgress, dateLabel, sessionTitle, sessionDateLabel, defaultComparisonLap, recordingDateKey, visibleSessionLaps, lapTimeColor, metadataLabel, metadataPatch, progressionBounds, progressionScaleForSession, progressionRange, progressionOutsideCount, progressionCaption, progressionTicks, MAX_COMPARE_LAPS, defaultCompareSelection, compareOrder, compareLabel, compareViewerOptions, sectorTime, gapToBest, partialLapLabel};
   if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id), selected = new Set();
   const stateKey = 'lapscope-library-ui-v1';
   let saved = {};
   try { saved = JSON.parse(sessionStorage.getItem(stateKey) || '{}'); } catch (_) { /* Storage is optional. */ }
-  let sessions = [], jobs = [], catalogs = {karts:[],tires:[]}, deviceFiles = [], listedHost = '', polling = false;
+  let sessions = [], jobs = [], catalogs = {karts:[],tires:[]}, deviceFiles = [], listedHost = '', polling = false, pollTimer;
   let sessionSignature = '', jobSignature = '', screen = 'library', currentId = '', detail = null, currentLap = '', filter = saved.filter || '';
   let progressionScale={sessionId:'',mode:'focus',bounds:null}, progressionDraft=false;
   let wifiState = null, wifiRequest = null, networkRefreshing = false, deviceEpoch = 0, knownDevices = [];
-  let bSelectionExplicit = false, bSelectionSession = '';
-  let sortColumn = 'date', sortDirection = -1, deleteId = '';
+  // localNetwork — текущая проба «Локальной сети» перед поиском (см. requestDiscovery).
+  let localNetwork = null, localNetworkTimer = null, discoveryDenials = 0;
+  // wifiAutoDiscovery — ожидание адреса после подключения в окне Wi-Fi: {started, previous, wifiRequest, wifiFresh}.
+  // addressBeforeWifiSetup — адрес Wi-Fi до открытия окна (см. wifiAutoDiscoveryStep).
+  let wifiAutoDiscovery = null, wifiAutoDiscoveryTimer = null, addressBeforeWifiSetup = null;
+  // deviceFlow — этап автоматического пути к списку записей для лоадера: network | device | sessions | null.
+  // autoFoundEpoch — сеть (deviceEpoch), в которой поиск уже запускался: автопоиск в ней не повторяется.
+  let deviceFlow = null, autoFoundEpoch = -1;
+  // Предупреждение о разрешениях macOS показано (device_permissions_notice в настройках библиотеки);
+  // permissionsNoticeAction — действие, которое ждёт «Понятно».
+  let permissionsNoticeSeen = false, permissionsNoticeAction = null;
+  // Круги, отмеченные для сравнения: сохраняются при перерисовке таблицы и переходе в просмотрщик,
+  // сбрасываются при смене сессии. explicit=false — ещё выбор по умолчанию (лучший + второй).
+  let compareState = {session:'', ids:[], explicit:false}, lapPicked = false;
+  let sortColumn = 'date', sortDirection = -1, deleteIds = [];
   let generation = 0, detailSignature = '', editorDirty = false, catalogKind = '', loaded = false, deviceBusy = false, pendingDeviceRequests = 0;
   let libraryScroll = Number(saved.libraryScroll) || 0, previousHash = '#library', requestedLap = '', hasRouted = false, restoreLibraryScroll = true, catalogGeneration = 0, pendingDestination = '', networkData = null, networkError = null;
   const labels = {queued:t('В очереди'),running:t('Выполняется'),completed:t('Готово'),succeeded:t('Готово'),failed:t('Ошибка'),cancelled:t('Отменено'),cancelling:t('Отмена…'),interrupted:t('Прервано')};
@@ -186,21 +462,80 @@
     if(I.language!=='en' || !/[А-Яа-яЁё]/.test(message)) return message;
     const normalized=message.replace(/^'(.*)'$/, '$1'), translated=t(normalized);
     if(translated!==normalized)return translated;
-    for(const prefix of ['Копирование: ','Анализ: ','Повторный анализ: ','Некорректное значение атрибута: ','Заезд отсутствует в свежем списке: ','SHA-256 не совпадает с манифестом '])if(message.startsWith(prefix))return t(prefix)+message.slice(prefix.length);
+    // Сообщения трасс с названиями и числами: шаблон каталога + подстановка.
+    for(const key of ['Трасса «{a}» уже есть. Выберите её в списке трасс.','Трасса «{a}» уже есть. Перенесите конфигурацию в неё или объедините конфигурации.','Конфигурация используется в сессиях: {a}. Подтвердите отвязку или объедините её с другой конфигурацией.','В трассе «{a}» уже есть конфигурация «{b}». Объедините их или переименуйте конфигурацию.','Нельзя объединить: {a}. Это разные конфигурации трассы.']) {
+      const pattern=new RegExp('^'+key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\\\{[ab]\\\}/g,'(.+?)')+'$'), match=normalized.match(pattern);
+      if(match)return t(key,{a:key.startsWith('Нельзя')?t(match[1]):match[1],b:match[2]});
+    }
+    for(const prefix of ['Копирование: ','Анализ: ','Повторный анализ: ','Некорректное значение атрибута: ','Заезд отсутствует в свежем списке: ','SHA-256 не совпадает с манифестом ','Ошибка доступа к связке ключей macOS ','Сервис обмена вернул ошибку '])if(message.startsWith(prefix))return t(prefix)+message.slice(prefix.length);
     if(message.startsWith('Неполный круг: '))return message.endsWith('out')?'Out lap':message.endsWith('in')?'In lap':'Incomplete lap';
     return 'Analysis or device operation unavailable. Original diagnostic: '+message;
   }
+  let lapInfoTooltip, lapInfoTimer;
+  function hideLapInfo() {
+    clearTimeout(lapInfoTimer);
+    if(lapInfoTooltip)lapInfoTooltip.hidden=true;
+  }
+  // Почему круг нельзя анализировать: тип неполного круга или причина отказа разбора GPS.
+  function lapUnavailableMessage(item) {
+    const kind={out:t('Выездной круг'),in:t('Въездной круг')}[item.type];
+    const reason=kind && (!item.reason || item.reason.startsWith('Неполный круг:'))
+      ? t('Неполный круг — анализ недоступен.') : diagnostic(item.reason);
+    return [kind || t('Недоступен для анализа'),reason].filter(Boolean).join('\n');
+  }
+  function lapInfoButton(item) {
+    const message=lapUnavailableMessage(item);
+    const info=button('i',event=>{event.stopPropagation();show();},'lap-info');
+    info.setAttribute('aria-label',t('Информация о круге'));
+    info.setAttribute('aria-describedby','lapInfoTooltip');
+    if(!lapInfoTooltip){
+      lapInfoTooltip=text('div','','lap-info-tooltip');lapInfoTooltip.id='lapInfoTooltip';
+      lapInfoTooltip.setAttribute('role','tooltip');lapInfoTooltip.hidden=true;document.body.append(lapInfoTooltip);
+      lapInfoTooltip.addEventListener('pointerenter',()=>clearTimeout(lapInfoTimer));
+      lapInfoTooltip.addEventListener('pointerleave',hideLapInfo);
+    }
+    function show(){
+      clearTimeout(lapInfoTimer);lapInfoTooltip.textContent=message;lapInfoTooltip.hidden=false;
+      const box=info.getBoundingClientRect(),tip=lapInfoTooltip.getBoundingClientRect();
+      lapInfoTooltip.style.left=Math.max(8,Math.min(box.left,global.innerWidth-tip.width-8))+'px';
+      lapInfoTooltip.style.top=Math.max(8,box.bottom+6+tip.height<=global.innerHeight-8 ? box.bottom+6 : box.top-tip.height-6)+'px';
+    }
+    info.addEventListener('pointerenter',show);
+    info.addEventListener('pointerleave',()=>{if(document.activeElement!==info)lapInfoTimer=setTimeout(hideLapInfo,120);});
+    info.addEventListener('focus',show);info.addEventListener('blur',hideLapInfo);
+    return info;
+  }
+  global.addEventListener('scroll',hideLapInfo,true);
+  global.addEventListener('resize',hideLapInfo);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')hideLapInfo();});
   function report(error) { $('message').textContent = diagnostic(error); }
   function clearReport() { $('message').textContent=''; }
-  function remember() { try { sessionStorage.setItem(stateKey,JSON.stringify({filter,search:$('search').value,libraryScroll,currentId,currentLap})); } catch (_) { /* The app remains usable without web storage. */ } }
+  // Целевое действие не выполнить без предыдущего шага: показываем причину и ведём к нужному элементу,
+  // а не оставляем кнопку молча неактивной.
+  function nudge(target, message, status=$('message')) {
+    if (status && message) { status.textContent = message; status.hidden = false; }
+    if (!target) return;
+    const details = target.closest('details'); if (details) details.open = true;
+    target.classList.remove('needs-attention'); void target.offsetWidth; target.classList.add('needs-attention');
+    target.scrollIntoView({block:'nearest'}); target.focus({preventScroll:true});
+    clearTimeout(target.nudgeTimer); target.nudgeTimer = setTimeout(() => target.classList.remove('needs-attention'), 1800);
+  }
+  function remember() { try { sessionStorage.setItem(stateKey,JSON.stringify({filter,search:$('search').value,libraryScroll,currentId,currentLap,compare:compareState})); } catch (_) { /* The app remains usable without web storage. */ } }
   function importedLabel(session) { const value=session.imported_at ?? session.created; return Number.isFinite(value) ? new Date(value*1000).toLocaleString(I.locale,{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—'; }
   async function api(path, body, method) {
-    const response = await fetch('/api/v1/' + path, {credentials:'same-origin', method:method || (body ? 'POST' : 'GET'), ...(body ? {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
-    const result = await response.json();
-    if (!response.ok) throw new Error(diagnostic(result.error?.message || result.message || t('Ошибка ') + response.status));
-    return result;
+    try {
+      const response = await fetch('/api/v1/' + path, {credentials:'same-origin', method:method || (body ? 'POST' : 'GET'), ...(body ? {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(diagnostic(result.error?.message || result.message || t('Ошибка ') + response.status));
+      return result;
+    } catch (error) {
+      // Буфер «Сообщить о проблеме»: метод и путь без query; тела запросов не записываются.
+      global.PhastaDiagnostics?.buffer.record('api', (method || (body ? 'POST' : 'GET')) + ' ' + String(path).split('?')[0] + ': ' + (error?.message || error));
+      throw error;
+    }
   }
-  const tracksUI=global.PhastaTracks.create({api,t,duration,getSessions:()=>sessions,onResults:()=>{if(screen==='session'&&detail)renderLaps();},report});
+  const sessionMenu=actionMenu('sessionMore','sessionMoreMenu'), sectorMenu=actionMenu('sectorMenuButton','sectorMenu');
+  const tracksUI=global.PhastaTracks.create({api,t,duration,getSessions:()=>sessions,nudge,onResults:()=>{if(screen!=='session')return;if(headerSession&&sessionId(headerSession)===currentId)renderSessionStats(headerSession);if(detail)renderLaps();},report});
   function native(command, extra = {}) {
     if (!global.webkit?.messageHandlers?.native) throw new Error(t('Для импорта и экспорта открой Phasta.app.'));
     global.webkit.messageHandlers.native.postMessage({command,...extra});
@@ -215,6 +550,18 @@
     const drawing=svg('svg',{viewBox:'0 0 100 100',role:'img','aria-label':t('Схема конфигурации: ')+name});
     drawing.append(svg('polyline',{points:points.map(([x,y])=>`${5+x*90},${5+y*90}`).join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'}));
     drawing.append(svg('circle',{cx:5+points[0][0]*90,cy:5+points[0][1]*90,r:3,fill:'var(--a)'})); node.append(drawing); return node;
+  }
+  // Эксперимент: схема трассы и лучший круг демо в строке демо (GET /api/v1/demo, поле outline в demo/demo.json).
+  // Запрос — один раз; без пакета, без схемы или при ошибке строка остаётся без миниатюры.
+  let demoPreview=null,demoInfo=null;
+  function renderDemoPreview() {
+    if(!demoPreview)demoPreview=api('demo').then(info=>{demoInfo=info;paintDemoPreview();}).catch(()=>{});
+  }
+  function paintDemoPreview() {
+    const info=demoInfo;if(!info||outlinePoints(info.outline).length<2)return;
+    $('emptyDemoTrack').replaceChildren(thumbnail(info.outline,info.track_name||''));$('emptyDemoTrack').hidden=false;
+    $('emptyDemoCaption').textContent=t('{track} · кругов: {count} · лучший {best}',{track:info.track_name||'',count:info.lap_count??'',best:info.best_lap||''});
+    $('emptyDemoCaption').hidden=false;
   }
   function circuitDrawing(session) {
     const figure = text('div', '', 'circuit-drawing');
@@ -297,10 +644,22 @@
     }
   }
   function updateSelection() {
-    $('selectionCount').textContent=selected.size?tr`Выбрано сессий: ${selected.size}`:t('Флажки — сравнение · строка — открыть сессию');
-    const allReady = selected.size > 0 && sessions.every(s => !selected.has(sessionId(s)) || s.status === 'ready');
-    $('compare').disabled=!allReady; $('export').disabled=!allReady; $('clearSelection').hidden=!selected.size;
-    $('deleteSession').disabled=selected.size!==1;$('bulkEditSessions').disabled=!selected.size;
+    const chosen=sessions.filter(s=>selected.has(sessionId(s)));
+    const analyzing=chosen.some(s=>s.status==='analyzing'), notReady=chosen.some(s=>s.status!=='ready');
+    // Без выбора кнопки активны и подсказывают отметить сессии; анализ пользователь ускорить не может — тогда кнопки неактивны с причиной.
+    const reason=analyzing?t('дождись окончания анализа выбранных сессий'):notReady?t('для сравнения и экспорта нужны сессии с готовым анализом'):'';
+    $('selectionCount').textContent=selected.size?[tr`Выбрано сессий: ${selected.size}`,reason].filter(Boolean).join(' · '):t('Флажки — сравнение · строка — открыть сессию');
+    $('compare').disabled=$('export').disabled=notReady; $('clearSelection').hidden=!selected.size;
+    $('deleteSession').disabled=analyzing;
+  }
+  // true, если сессии выбраны; иначе подсказывает, как их выбрать (или сначала добавить записи).
+  function requireSelection() {
+    if(selected.size)return true;
+    const status=$('selectionCount');
+    if(!sessions.length){nudge($('emptyImport').offsetParent?$('emptyImport'):$('import'),t('Сначала импортируй запись или скачай её с прибора.'),status);return false;}
+    const first=$('sessions').querySelector('input[type=checkbox]:not(:disabled)');
+    nudge(first||$('search'),first?t('Сначала отметь сессии флажками.'):t('В списке нет доступных сессий. Измени поиск или фильтр трека.'),status);
+    return false;
   }
   function renderSessions() {
     renderTracks();
@@ -310,7 +669,8 @@
     const group=groupSessions(sessions).find(g=>g.key===filter);
     $('libraryHeading').textContent=group ? group.name+(group.configuration?' · '+group.configuration:'') : t('Все треки');
     $('sessionCount').textContent=tr`${visible.length} из ${sessions.length} сессий`;
-    $('libraryLoading').hidden=loaded; $('libraryEmpty').hidden=!loaded||sessions.length>0; $('noResults').hidden=!loaded||!sessions.length||!!visible.length;
+    renderImportFailure();
+    $('libraryLoading').hidden=loaded; $('libraryEmpty').hidden=!loaded||sessions.length>0; syncLibraryChrome(); if(!$('libraryEmpty').hidden)renderDemoPreview(); $('noResults').hidden=!loaded||!sessions.length||!!visible.length;
     $('sessionTable').hidden=!visible.length;
     $('sessions').replaceChildren();
     for (const node of document.querySelectorAll('#sessionTable [data-sort]')) {
@@ -320,7 +680,9 @@
     }
     for (const session of sortSessions(visible, sortColumn, sortDirection, catalogs)) {
       const id=sessionId(session),row=text('tr','','session-row'+(selected.has(id)?' selected':''));row.dataset.sessionId=id;
-      const cell=text('td',''),check=document.createElement('input');check.type='checkbox';check.checked=selected.has(id);check.disabled=session.status==='analyzing';check.setAttribute('aria-label',t('Выбрать сессию ')+session.source_name);cell.append(check);row.append(cell);
+      const cell=text('td','','session-pick'),check=document.createElement('input');check.type='checkbox';check.checked=selected.has(id);check.disabled=session.status==='analyzing';check.setAttribute('aria-label',t('Выбрать сессию ')+session.source_name);cell.append(check);row.append(cell);
+      // Вся ячейка флажка — зона клика: переключает выбор и не открывает сессию.
+      cell.addEventListener('click',event=>{event.stopPropagation();if(event.target!==check&&!check.disabled)check.click();});
       check.addEventListener('change',()=>{if(check.checked)selected.add(id);else selected.delete(id);row.classList.toggle('selected',check.checked);updateSelection();});
       const name=text('td',''),identity=text('div','','track-cell'),copy=text('div','','session-track-copy');
       const trackLabel=[trackName(session),session.configuration].filter(Boolean).join(' · ');
@@ -343,6 +705,7 @@
   }
   function openSession(id) { if(screen==='library')libraryScroll=global.scrollY; currentId=id;remember();location.hash='session='+encodeURIComponent(id); }
   function showScreen(value) {
+    hideLapInfo();sessionMenu.close(false);sectorMenu.close(false);
     screen=value;document.querySelectorAll('[data-screen]').forEach(node=>node.hidden=node.dataset.screen!==value);
     if (value === 'device') { renderDeviceStep(); refreshDeviceNetwork(); if (listedHost) renderDeviceFiles(); }
     document.querySelectorAll('[data-nav]').forEach(node=>{const current=node.dataset.nav===(['session','details'].includes(value)?'library':value);if(current)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
@@ -354,6 +717,9 @@
     if (((screen==='details'&&editorDirty)||(screen==='tracks'&&tracksUI.dirty))&&hash!==previousHash) {
       pendingDestination=hash;history.replaceState(null,'',previousHash);$('unsavedDialog').showModal();return;
     }
+    if(screen==='settings'&&!settingsSaving&&settingsDirty()&&hash!==previousHash){
+      pendingDestination=hash;history.replaceState(null,'',previousHash);$('settingsUnsavedDialog').showModal();return;
+    }
     if(screen==='library'&&hasRouted)libraryScroll=global.scrollY;
     hasRouted=true;previousHash=hash;clearReport();
     const params=new URLSearchParams(hash.slice(1)), kind=params.has('session')?'session':params.has('details')?'details':'';
@@ -362,37 +728,101 @@
     const returnPath=params.get('return')||'';
     $('settingsReturn').hidden=screen!=='settings'||!/^\/viewer\?/.test(returnPath)||returnPath.includes('\\');
     $('settingsReturn').dataset.returnPath=$('settingsReturn').hidden?'':returnPath;
+    // report=1 убирается из адреса, return=… (переход из просмотрщика) остаётся для «← Вернуться к анализу».
+    if(screen==='settings'&&params.get('report')==='1'){const kept=$('settingsReturn').dataset.returnPath?'#settings&return='+encodeURIComponent(returnPath):'#settings';history.replaceState(null,'',kept);previousHash=kept;reportUI?.open();}
     remember();
   }
   function sessionInfo() { return sessions.find(s=>sessionId(s)===currentId); }
+  let headerSession=null;
+  // Схема трассы в шапке ведёт в «Трассы»: к привязанной конфигурации секторов, если она известна.
+  function sessionOutlineURL(session) {
+    const sectors=tracksUI.sectors,id=sessionId(session);
+    return tracksUI.configureURL(id,session.sector_binding?.configuration_id||(sectors?.sessionId===id?sectors.configurationId:''));
+  }
   function renderSessionHeader(session) {
-    $('sessionIdentity').replaceChildren(thumbnail(session.track_outline,trackName(session)));
-    const copy=text('div','');copy.append(text('p',t('СЕССИЯ · ')+dateLabel(session.date),'eyebrow'),text('h1',sessionTitle(session)),text('p',session.configuration||t('Конфигурация не указана'),'muted'));$('sessionIdentity').append(copy);
-    const a=session.attributes||{},tire=catalogs.tires.find(t=>t.id===a.tire_id);
-    $('sessionMeta').textContent=[metadataLabel(session),kartLabel(session, catalogs),(tire?.id==='rental-default'?t('Стандартная прокатная шина'):tire?.name)||t('Шины не указаны'),a.weather||t('Погода не указана')].filter(Boolean).join('  ·  ');
-    $('sessionNotes').hidden=!a.notes;$('sessionNotes').textContent=a.notes||'';
-    const best=session.best_full_lap;
-    const lap=detail?.laps.find(item=>item.lap===best?.lap);
-    const bestStat=text(lap?.eligible?'a':'div','','stat');
-    bestStat.append(text('small',t('Лучший полный круг')),text('strong',best?.time||duration(best?.duration_ms)));
-    if(lap?.eligible){
-      bestStat.href=viewerURL([sessionId(session)],{lapA:lap.id,view:'single'});
-      bestStat.title=t('Анализ круга ')+lap.lap;
-    }else if(lap?.reason) bestStat.title=diagnostic(lap.reason);
-    $('sessionStats').replaceChildren(bestStat);
-    for(const [label,value] of [[t('Круги · всего / полных'),`${session.lap_count??detail?.laps?.length??'—'} / ${session.full_lap_count??'—'}`],[t('Доступно для анализа'),String(detail?.eligible_count??'—')],[t('Добавлено'),importedLabel(session)]]){const stat=text('div','','stat');stat.append(text('small',label),text('strong',value));$('sessionStats').append(stat);}
+    headerSession=session;
+    const outline=$('sessionOutline'),label=t('Открыть в «Трассах»');
+    outline.replaceChildren(thumbnail(session.track_outline,trackName(session)));outline.href=sessionOutlineURL(session);outline.title=label;outline.setAttribute('aria-label',label+' · '+trackName(session));
+    $('sessionHeading').textContent=sessionHeading(session);
+    const ride=sessionRideLabel(session,detail?.laps);$('sessionRide').textContent=ride;$('sessionRide').hidden=!ride;
+    const meta=sessionMetaParts(session,catalogs).join(' · ');$('sessionMeta').textContent=meta;$('sessionMeta').hidden=!meta;
+    const a=session.attributes||{};$('sessionNotes').hidden=!a.notes;$('sessionNotes').textContent=a.notes||'';
+    renderSessionStats(session);
     $('reanalyze').disabled=session.status==='analyzing';
     $('editSession').disabled=false;
   }
+  function sessionStat(label, value, extra, options={}) {
+    const node=text(options.href?'a':'div','','session-stat'+(options.className?' '+options.className:''));
+    if(options.href)node.href=options.href;if(options.title)node.title=options.title;
+    node.append(text('span',label,'session-stat-label'),text('strong',value,'session-stat-value'));
+    if(extra)node.append(text('span',extra,'session-stat-extra'));
+    // Кликабельный показатель оформлен кнопкой со стрелкой, чтобы было видно, что он открывает анализ.
+    if(options.href){const arrow=text('span','→','session-stat-arrow');arrow.setAttribute('aria-hidden','true');node.append(arrow);}
+    return node;
+  }
+  // Строка показателей под шапкой. Теоретический лучший берётся из уже загруженных секторов (tracksUI),
+  // без запуска расчёта; пункт появляется, только когда секторы готовы и у кругов есть разбивка по секторам.
+  function renderSessionStats(session) {
+    const items=[],best=session.best_full_lap,lap=detail?.laps.find(item=>item.lap===best?.lap);
+    if(best){
+      const analysis=lap?.eligible?{href:viewerURL([sessionId(session)],{lapA:lap.id,view:'single'}),title:t('Анализ круга ')+lap.lap}:{title:lap?.reason?diagnostic(lap.reason):''};
+      items.push(sessionStat(t('Лучший'),best.time||duration(best.duration_ms),Number.isInteger(best.lap)?tr`круг ${best.lap}`:'',{className:'session-stat-best',...analysis}));
+    }
+    const sectors=tracksUI.sectors,theoretical=sectors?.sessionId===sessionId(session)&&sectors.status==='ready'&&sectors.summary?.sources?.length?sectors.summary.theoretical_best_ms:null;
+    if(Number.isFinite(theoretical))items.push(sessionStat(t('Теоретический'),duration(theoretical),Number.isFinite(best?.duration_ms)?signedSeconds(theoretical-best.duration_ms):'',
+      {className:'session-stat-theoretical',title:t('Сумма лучших секторов — не реально проеханный круг и не обещание достижимого времени.')}));
+    const pace=averagePace(detail?.laps||(session.lap_pace||[]).map(item=>({...item,type:'full'})));
+    if(pace)items.push(sessionStat(t('Средний'),paceTime(pace.median_ms),'± '+pace.sigma_s.toFixed(2),
+      {className:'session-stat-pace',title:t('Медиана и разброс полных кругов в пределах 107% от лучшего ({n} из {total})',{n:pace.count,total:pace.total})}));
+    const speed=Number(session.max_gps_speed_kmh);
+    if(session.max_gps_speed_kmh!=null&&Number.isFinite(speed)&&speed>0)items.push(sessionStat(t('Макс. скорость'),t('{speed} км/ч',{speed:Math.round(speed)}),'',{className:'session-stat-speed'}));
+    $('sessionStats').replaceChildren(...items);$('sessionStats').hidden=!items.length;
+    const missing=detail?unanalysableFullLaps(detail.laps):0;
+    $('sessionStatsNote').textContent=missing?I.plural(missing,'{count} полный круг без пригодного GPS — его нельзя анализировать|{count} полных круга без пригодного GPS — их нельзя анализировать|{count} полных кругов без пригодного GPS — их нельзя анализировать'):'';
+    $('sessionStatsNote').hidden=!missing;
+    $('sessionOutline').href=sessionOutlineURL(session);
+  }
+  // Меню-кнопка («⋯» шапки сессии, «Секторы ⚙» блока кругов): aria-haspopup/aria-expanded, пункты — role=menuitem
+  // (их можно перерисовывать). Стрелки/Home/End двигают фокус, Esc, Tab и щелчок вне меню закрывают его;
+  // фокус возвращается на кнопку. Выбор пункта закрывает меню до его действия — диалог затем вернёт фокус на кнопку.
+  function actionMenu(buttonId, menuId) {
+    const control=$(buttonId), menu=$(menuId);
+    const items=()=>[...menu.querySelectorAll('[role=menuitem]')].filter(item=>!item.hidden&&!item.disabled);
+    function open(focusLast=false) {
+      menu.hidden=false;control.setAttribute('aria-expanded','true');
+      const list=items();(focusLast?list.at(-1):list[0])?.focus();
+    }
+    function close(returnFocus=true) {
+      if(menu.hidden)return;
+      menu.hidden=true;control.setAttribute('aria-expanded','false');
+      if(returnFocus)control.focus();
+    }
+    control.addEventListener('click',()=>{if(menu.hidden)open();else close();});
+    control.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}});
+    menu.addEventListener('keydown',event=>{
+      const list=items(),index=list.indexOf(document.activeElement);
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+      else if(event.key==='Tab')close(false);
+      else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)&&list.length){event.preventDefault();
+        const next={ArrowDown:(index+1)%list.length,ArrowUp:(index-1+list.length)%list.length,Home:0,End:list.length-1}[event.key];list[next].focus();}
+    });
+    menu.addEventListener('click',event=>{if(event.target.closest('[role=menuitem]'))close();},true);
+    // Щелчок вне меню закрывает его; фокус возвращается на кнопку, только если был внутри меню.
+    document.addEventListener('pointerdown',event=>{if(!menu.hidden&&!menu.contains(event.target)&&!control.contains(event.target))close(menu.contains(document.activeElement));},true);
+    return {open,close};
+  }
   async function loadSession() {
     if(progressionScale.sessionId!==currentId){progressionScale=progressionScaleForSession(progressionScale,currentId);progressionDraft=false;$('progressionScaleError').textContent='';for(const id of ['progressionMin','progressionMax'])$(id).removeAttribute('aria-invalid');}
-    if(bSelectionSession!==currentId){bSelectionSession=currentId;bSelectionExplicit=false;}
+    if(compareState.session!==currentId){
+      const stored=saved.compare;saved.compare=null;lapPicked=false;
+      compareState=stored?.session===currentId&&Array.isArray(stored.ids)?{session:currentId,ids:stored.ids.filter(id=>typeof id==='string'),explicit:!!stored.explicit}:{session:currentId,ids:[],explicit:false};
+    }
     const token=++generation;tracksUI.resetSession(currentId);detail=null;$('communityShare').disabled=true;$('lapContent').hidden=true;$('detailStatus').textContent=t('Загрузка сессии…');$('editSession').disabled=true;
     try {
       let session=sessionInfo();if(!session)session=(await api('sessions/'+encodeURIComponent(currentId))).session;
       if(token!==generation)return;
       renderSessionHeader(session);
-      if(session.status!=='ready'){$('detailStatus').textContent=(t(statuses[session.status]||session.status))+(session.error?' · '+diagnostic(session.error):'');detailSignature=JSON.stringify(session);return;}
+      if(session.status!=='ready'){$('detailStatus').textContent=(t(statuses[session.status]||session.status))+(session.error?' · '+diagnostic(session.error):'')+(session.status==='failed'?' '+t('Попробуй «Пересчитать» в разделе «Повторный анализ записи» ниже. Если ошибка повторится, файл может быть повреждён: скачай запись с прибора заново или сообщи о проблеме (Справка → Сообщить о проблеме…).'):'');detailSignature=JSON.stringify(session);return;}
       const data=await api('sessions/'+encodeURIComponent(currentId)+'/laps');if(token!==generation)return;
       detail={...data,laps:data.laps.map(lap=>({...lap,id:lap.id||currentId+':'+lap.lap}))};
       const preferred=requestedLap||(saved.currentId===currentId?saved.currentLap:currentLap);
@@ -401,43 +831,115 @@
       renderSessionHeader(session);$('communityShare').disabled=false;$('lapContent').hidden=false;renderLaps();detailSignature=JSON.stringify(session);tracksUI.loadSession(currentId);
     }catch(error){if(token===generation){$('detailStatus').textContent=diagnostic(error);report(error);}}
   }
-  function selectLap(id) { requestedLap='';currentLap=id;saved.currentLap=id;saved.currentId=currentId;remember();renderLaps(); }
+  // Точка на графике времени кругов отмечает круг и в таблице (класс selected); анализ и сравнение от неё не зависят.
+  function selectLap(id) { requestedLap='';currentLap=id;lapPicked=true;saved.currentLap=id;saved.currentId=currentId;remember();renderLaps(); }
+  // Кнопка сравнения отражает отмеченные круги; адрес просмотрщика — в data-href (его же открывает щелчок).
+  function renderCompareButton() {
+    const laps=detail?.laps||[],order=compareOrder(laps,compareState.ids),options=compareViewerOptions(order),control=$('compareLaps');
+    control.textContent=compareLabel(order);control.disabled=!options;
+    control.title=options?'':t(laps.filter(compareEligible).length<2?'Нет второго пригодного круга':'Отметь 2–4 круга');
+    control.dataset.href=options?viewerURL([currentId],options):'';
+  }
+  // Флажки после изменения выбора: при четырёх отмеченных остальные недоступны; таблица не перерисовывается,
+  // поэтому фокус остаётся на флажке.
+  function syncCompareChecks() {
+    const full=compareState.ids.length>=MAX_COMPARE_LAPS;
+    for(const check of $('sessionLaps').querySelectorAll('input.lap-compare')){
+      check.checked=compareState.ids.includes(check.dataset.lapId);check.disabled=full&&!check.checked;
+      check.closest('td').title=check.disabled?t('Можно сравнить до 4 кругов'):'';
+    }
+    renderCompareButton();
+  }
+  function toggleCompare(id, on) {
+    const ids=compareState.ids.filter(other=>other!==id);
+    if(on&&ids.length<MAX_COMPARE_LAPS)ids.push(id);
+    compareState={...compareState,ids,explicit:true};remember();syncCompareChecks();
+  }
+  // Таблица кругов: флажок сравнения · круг · время · секторы · отставание · температуры · «Анализ →».
+  // Щелчок или Enter по пригодной строке открывает анализ круга; неполные круги — приглушённая строка с подписью.
   function renderLaps() {
     if(!detail)return;
-    const lap=detail.laps.find(item=>item.id===currentLap),best=Math.min(...detail.laps.filter(timedFullLap).map(l=>l.duration_ms));
-    const previousB=$('lapB').value;$('lapB').replaceChildren();
-    const eligible=detail.laps.filter(l=>l.eligible&&l.id!==currentLap);
-    for(const other of eligible){const option=text('option',tr`Круг ${other.lap} · ${other.time||duration(other.duration_ms)}`);option.value=other.id;$('lapB').append(option);}
-    if(bSelectionExplicit&&eligible.some(l=>l.id===previousB))$('lapB').value=previousB;
-    else {bSelectionExplicit=false;if(eligible.length)$('lapB').value=defaultComparisonLap(detail.laps,currentLap)?.id||eligible[0].id;}
-    if(!eligible.length){const option=text('option',t('Нет второго пригодного круга'));option.value='';$('lapB').append(option);}
-    $('lapB').disabled=!eligible.length;$('openLap').disabled=!lap?.eligible;$('compareLaps').disabled=!lap?.eligible||!eligible.length;$('openLap').textContent=lap?t('Анализ круга ')+lap.lap:t('Анализ круга');
+    const excluded=new Set(tracksUI.sectors?.excludedLapIds||[]);
+    const best=Math.min(...detail.laps.filter(timedFullLap).map(l=>l.duration_ms));
+    const eligibleIds=new Set(detail.laps.filter(compareEligible).map(lap=>lap.id));
+    compareState.ids=compareState.explicit?compareState.ids.filter(id=>eligibleIds.has(id)).slice(0,MAX_COMPARE_LAPS):defaultCompareSelection(detail.laps);
+    hideLapInfo();
     $('sessionLaps').replaceChildren();
-    const headings=$('sessionLapTable').querySelector('thead tr');headings.replaceChildren(...[t('Круг'),t('Время'),...tracksUI.headers(),t('К лучшему'),t('Статус')].map(label=>text('th',label)));
-    for(const item of visibleSessionLaps(detail.laps)){const row=text('tr','','lap-row'+(item.id===currentLap?' selected':''));row.tabIndex=0;row.setAttribute('aria-selected',String(item.id===currentLap));row.setAttribute('aria-label',tr`Круг ${item.lap}, ${item.time||duration(item.duration_ms)}`);
-      const number=text('td',String(item.lap)),color=lapTimeColor(item,best);
-      if(color && item.duration_ms===best)number.append(text('span','BEST','best-label'));
-      const timeCell=text('td',item.time||duration(item.duration_ms),'num lap-time');
-      if(color)timeCell.style.color=color;
-      row.append(number,timeCell);
-      for(const sector of tracksUI.cells(item.id)){const cell=text('td',duration(sector.ms),'num sector-time'+(sector.best?' sector-best':''));if(sector.ms===null)cell.title=sector.reason;row.append(cell);}
-      row.append(text('td',timedFullLap(item)&&Number.isFinite(best)?(item.duration_ms===best?'—':'+'+((item.duration_ms-best)/1000).toFixed(3)+t(' с')):'—','num'));
-      const status=item.eligible?t('Полный · доступен для анализа'):({out:t('Выездной круг'),in:t('Въездной круг')}[item.type]||t('Недоступен для анализа'));const statusCell=text('td',status);if(item.reason)statusCell.append(text('div',diagnostic(item.reason),'small muted'));row.append(statusCell);
-      row.addEventListener('click',()=>selectLap(item.id));row.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectLap(item.id);$('sessionLaps').querySelector('[aria-selected=true]')?.focus();}});$('sessionLaps').append(row);
+    const temperatures=temperatureColumns(detail),sectorNames=tracksUI.headers();
+    const hidden=value=>text('span',value,'visually-hidden');
+    const pickHead=text('th','','lap-pick');pickHead.append(hidden(t('Сравнить')));
+    const gapHead=text('th',t('К лучшему, с'),'num lap-gap');gapHead.title=t('Лучший — фиолетовый · быстрые — зелёные · +0,5 с — жёлтый · +2 с — красный');
+    const openHead=text('th','','lap-open');openHead.append(hidden(t('Анализ')));
+    $('sessionLapTable').querySelector('thead tr').replaceChildren(pickHead,text('th',t('Круг')),text('th',t('Время')),...sectorNames.map(name=>text('th',name,'num')),gapHead,...temperatures.map(channel=>text('th',channel.label)),openHead);
+    for(const item of visibleSessionLaps(detail.laps)){
+      const full=item.type==='full',isBest=timedFullLap(item)&&item.duration_ms===best,time=item.time||duration(item.duration_ms);
+      const row=text('tr','','lap-row'+(item.eligible?' lap-analysable':'')+(isBest?' lap-best':'')+(full?'':' lap-partial')+(lapPicked&&item.id===currentLap?' selected':''));
+      row.dataset.lapId=item.id;
+      if(excluded.has(item.id)){
+        row.classList.add('lap-excluded');row.title=t('Исключён из расчёта секторов');
+      }
+      const pick=text('td','','lap-pick');
+      if(item.eligible){
+        const label=text('label','','lap-pick-label'),check=text('input','','lap-compare');
+        check.type='checkbox';check.dataset.lapId=item.id;check.setAttribute('aria-label',tr`Сравнить круг ${item.lap}`);
+        check.addEventListener('change',()=>toggleCompare(item.id,check.checked));
+        label.append(check);pick.append(label);
+      }
+      // Флажок и его ячейка не открывают анализ; щелчок по ячейке рядом с флажком переключает его.
+      pick.addEventListener('click',event=>{event.stopPropagation();const check=pick.querySelector('input');if(check&&!check.disabled&&!event.target.closest('label'))check.click();});
+      const number=text('td',String(item.lap),'lap-number');
+      // ⓘ — доступная с клавиатуры причина, почему круг нельзя анализировать (у неполных — ещё и подпись в строке).
+      if(!item.eligible)number.append(lapInfoButton(item));
+      const timeCell=text('td',time,'num lap-time'+(isBest?' lap-time-best':''));
+      if(isBest)timeCell.append(hidden(' · '+t('лучший')));
+      row.append(pick,number,timeCell);
+      if(full){
+        for(const sector of tracksUI.cells(item.id)){const cell=text('td',sectorTime(sector.ms),'num sector-time'+(sector.best?' sector-best':''));if(sector.ms===null)cell.title=sector.reason;row.append(cell);}
+        // Цветовая шкала — у отставания: зелёный → жёлтый (+0,5 с) → красный (+2 с); у лучшего «—».
+        const gap=text('td',gapToBest(item,best),'num lap-gap'),color=!isBest&&lapTimeColor(item,best);
+        if(color)gap.style.color=color;
+        row.append(gap);
+      }else{
+        const label=text('td',partialLapLabel(item),'lap-partial-label');label.colSpan=sectorNames.length+1;row.append(label);
+      }
+      for(const channel of temperatures){
+        const range=temperatureRange(item.temperature_ranges?.[channel.id]),cell=text('td','','num');
+        if(range!=='—' && item.eligible){
+          const link=text('a',range,'temperature-range');
+          link.href=viewerURL([currentId],{lapA:item.id,view:'single',chart:channel.id});
+          link.title=t('Анализ круга ')+item.lap+' · '+channel.label;
+          link.addEventListener('click',()=>{currentLap=item.id;remember();});
+          cell.append(link);
+        }else cell.textContent=range;
+        cell.title=channel.source;row.append(cell);
+      }
+      const open=text('td','','lap-open');row.append(open);
+      if(item.eligible){
+        // Ссылка «Анализ →» — та же цель, что у прежней кнопки «Анализ круга N»; строка лишь передаёт ей щелчок.
+        const link=text('a',t('Анализ')+' →','lap-open-link');
+        link.href=viewerURL([currentId],{lapA:item.id,view:'single'});link.tabIndex=-1;link.setAttribute('aria-hidden','true');
+        link.addEventListener('click',()=>{requestedLap='';currentLap=item.id;saved.currentLap=item.id;saved.currentId=currentId;remember();});
+        open.append(link);
+        row.tabIndex=0;
+        row.setAttribute('aria-label',t('Анализ круга {lap} · {time}',{lap:item.lap,time})+(isBest?' · '+t('лучший'):''));
+        row.addEventListener('click',event=>{if(!event.target.closest('a,button,input,label'))link.click();});
+        row.addEventListener('keydown',event=>{if(event.target===row&&(event.key==='Enter'||event.key===' ')){event.preventDefault();link.click();}});
+      }else row.title=lapUnavailableMessage(item);
+      $('sessionLaps').append(row);
     }
+    syncCompareChecks();
     renderProgression();
   }
   function renderProgression() {
-    const points=lapProgress(detail?.laps||[]);$('progression').replaceChildren();$('progressionControls').hidden=!points.length;$('progressionRangeInfo').hidden=!points.length;
-    if(!points.length){$('progression').append(text('p',t('Нет времён кругов для графика.'),'empty-state muted'));return;}
-    const width=Math.max(500,$('progression').clientWidth||800),height=230,left=58,right=width-22,top=22,bottom=191;
+    const points=lapProgress(detail?.laps||[],tracksUI.sectors?.excludedLapIds),custom=progressionScale.mode==='manual';$('progression').replaceChildren();
+    $('progressionModes').hidden=!points.length;$('progressionControls').hidden=!points.length||!custom;
+    if(!points.length){$('progressionRangeInfo').textContent='';$('progression').append(text('p',t('Нет времён кругов для графика.'),'empty-state muted'));return;}
+    const width=Math.max(500,$('progression').clientWidth||800),height=230,left=58,right=width-22,top=14,bottom=191;
     const {low,high}=progressionRange(points,progressionScale);
-    const outside=points.filter(point=>point.y<low || point.y>high).length;
+    const outside=progressionOutsideCount(points,{low,high});
     if(!progressionDraft){$('progressionMin').value=low.toFixed(3);$('progressionMax').value=high.toFixed(3);}
-    $('progressionFocus').setAttribute('aria-pressed',String(progressionScale.mode==='focus'));
-    $('progressionAll').setAttribute('aria-pressed',String(progressionScale.mode==='all'));
-    const number=value=>value.toLocaleString(I.locale,{minimumFractionDigits:3,maximumFractionDigits:3});
-    $('progressionRangeInfo').textContent=t('Шкала: {low}–{high} с · за пределами: {count}',{low:number(low),high:number(high),count:outside});
+    for(const [id,mode] of [['progressionFocus','focus'],['progressionAll','all'],['progressionCustom','manual']])$(id).setAttribute('aria-pressed',String(progressionScale.mode===mode));
+    $('progressionRangeInfo').textContent=outside?t('Вне диапазона: {count}',{count:outside}):'';
     const first=points[0].x,last=points.at(-1).x;
     const x=value=>first===last?(left+right)/2:left+(value-first)/(last-first)*(right-left),y=value=>bottom-(value-low)/(high-low)*(bottom-top);
     const chart=svg('svg',{viewBox:`0 0 ${width} ${height}`,class:'progression-svg','data-scale-low':low,'data-scale-high':high,'data-scale-mode':progressionScale.mode,role:'group','aria-label':t('По горизонтали номер круга, по вертикали время круга в минутах и секундах')});
@@ -452,7 +954,7 @@
       chart.append(svg('text',{x:px,y:bottom+20,'text-anchor':'middle'},String(number)));
       previousTick=px;
     }
-    chart.append(svg('text',{x:5,y:11},t('Время · м:сс.ссс')),svg('text',{x:right,y:height-2,'text-anchor':'end'},t('Номер круга')));
+    chart.append(svg('text',{x:right,y:height-2,'text-anchor':'end'},t('Номер круга')));
     const defs=svg('defs'),clip=svg('clipPath',{id:'progressionViewport'});clip.append(svg('rect',{x:left,y:top,width:right-left,height:bottom-top}));defs.append(clip);chart.append(defs);
     chart.append(svg('polyline',{'clip-path':'url(#progressionViewport)',points:points.map(p=>`${x(p.x)},${y(p.y)}`).join(' '),stroke:'#63866d','stroke-width':1.5,fill:'none'}));
     const plot=svg('g'), hitAreas=svg('g',{'aria-hidden':'true'});
@@ -480,7 +982,7 @@
     plot.addEventListener('pointerleave',hideTip);
     points.forEach((point,index)=>{
       const px=x(point.x),py=y(point.y),time=duration(point.duration_ms),outside=point.y<low || point.y>high;
-      const caption=tr`Круг ${point.lap} · ${time}`;
+      const caption=progressionCaption(point);
       const show=()=>showTip(px,py,caption);
       // Each lap owns the strip halfway to its neighbours, including gaps in lap numbers.
       const start=index===0 ? left : (x(points[index-1].x)+px)/2;
@@ -489,7 +991,7 @@
       strip.addEventListener('pointerenter',show);
       if(!outside)hitAreas.append(strip);
       const selected=point.id===currentLap;
-      const dot=svg('circle',{cx:px,cy:py,r:selected?6:4,fill:point.eligible?'var(--a)':'var(--panel)',class:'progression-point'+(selected?' selected':'')+(outside?' outside-range':''),'data-lap-id':point.id,'data-time-ms':point.duration_ms,'aria-hidden':String(outside),tabindex:outside?-1:0,role:'button','aria-label':tr`Выбрать круг ${point.lap}: ${time}`,'aria-pressed':String(selected)});
+      const dot=svg('circle',{cx:px,cy:py,r:selected?6:4,fill:point.eligible?'var(--a)':'var(--panel)',class:'progression-point'+(selected?' selected':'')+(outside?' outside-range':''),'data-lap-id':point.id,'data-time-ms':point.duration_ms,'aria-hidden':String(outside),tabindex:outside?-1:0,role:'button','aria-label':tr`Выбрать круг ${point.lap}: ${time}`+(point.eligible?'':'. '+t('Для этого круга анализ недоступен')),'aria-pressed':String(selected)});
       dot.addEventListener('pointerenter',show);
       dot.addEventListener('focus',show);
       dot.addEventListener('blur',hideTip);
@@ -514,6 +1016,16 @@
   }
   $('progressionFocus').addEventListener('click',()=>resetProgressionScale('focus'));
   $('progressionAll').addEventListener('click',()=>resetProgressionScale('all'));
+  // «Свой» открывает поля с текущими границами шкалы; график не меняется до «Применить».
+  $('progressionCustom').addEventListener('click',()=>{
+    if(progressionScale.mode==='manual')return;
+    const range=progressionRange(lapProgress(detail?.laps||[],tracksUI.sectors?.excludedLapIds),progressionScale);
+    if(!range)return;
+    progressionScale={sessionId:currentId,mode:'manual',bounds:range};progressionDraft=false;
+    $('progressionScaleError').textContent='';
+    for(const id of ['progressionMin','progressionMax'])$(id).removeAttribute('aria-invalid');
+    renderProgression();
+  });
   $('progressionControls').addEventListener('input',()=>{progressionDraft=true;});
   $('progressionControls').addEventListener('submit',event=>{
     event.preventDefault();
@@ -528,14 +1040,14 @@
     const type=$('kartType').value,kart=values.kart_id??$('kartId').value,tire=values.tire_id??$('tireId').value;
     fillOptions($('kartId'),catalogs.karts.filter(entry=>entry.kart_type===type),kart,t('Не указан'));
     fillOptions($('tireId'),catalogs.tires.filter(entry=>type==='rental'||entry.id!=='rental-default'),tire,t('Не указаны'));
-    $('kartId').disabled=!type;$('newKart').disabled=!type;
+    $('kartHint').textContent=type?'':t('Модель выбирается после типа карта.');
     $('tireHint').textContent=type==='rental'?t('Можно оставить стандартные шины или уточнить модель.'):type==='sport'?t('Выбери модель установленных шин. Если неизвестна — оставь «Не указаны».'):'';
   }
   async function openEditor() {
-    const token=++generation;$('detailsError').textContent='';$('detailsForm').inert=true;editorDirty=false;$('catalogEditor').hidden=true;$('addCatalog').disabled=false;
+    const token=++generation;$('detailsError').textContent='';$('detailsImported').textContent='';$('detailsForm').inert=true;editorDirty=false;$('catalogEditor').hidden=true;$('addCatalog').disabled=false;
     try {
       const [result,entries]=await Promise.all([api('sessions/'+encodeURIComponent(currentId)),api('catalogs')]);if(token!==generation)return;
-      catalogs=entries;const session=result.session,a=session.attributes||{};$('detailsContext').textContent=trackName(session)+' · '+sessionDateLabel(session);$('originalTrack').textContent=t('Название с лэптаймера: ')+(session.track||t('не указано'))+t(' · исходная запись сохраняется без изменений.');$('trackName').placeholder=session.track||t('Название трека');
+      catalogs=entries;const session=result.session,a=session.attributes||{};$('detailsContext').textContent=trackName(session)+' · '+sessionDateLabel(session);$('detailsImported').textContent=t('Добавлено в библиотеку: {date}',{date:importedLabel(session)});$('originalTrack').textContent=t('Название с лэптаймера: ')+(session.track||t('не указано'))+t(' · исходная запись сохраняется без изменений.');$('trackName').placeholder=session.track||t('Название трека');
       for(const [key,id] of Object.entries(fields))if(!['kart_id','tire_id'].includes(key))$(id).value=a[key]||'';
       for(const [id,key] of [['driverName','driver_display'],['vehicleName','vehicle_display'],['eventName','event_display']])$(id).placeholder=session[key]||'';
       refreshCatalogOptions(a);$('detailsBack').href='#session='+encodeURIComponent(currentId);$('detailsForm').inert=false;$('saveDetails').disabled=false;
@@ -543,11 +1055,25 @@
   }
   function closeEditor() {editorDirty=false;location.hash='session='+encodeURIComponent(currentId);}
   function startCatalog(kind) {catalogGeneration++;catalogKind=kind;$('catalogTitle').textContent=kind==='karts'?t('Название / модель карта'):t('Название / модель шин');$('catalogName').value='';$('catalogStatus').textContent='';$('catalogEditor').hidden=false;$('catalogName').focus();}
+  function syncLibraryChrome() {
+    const state=libraryChromeState(loaded,sessions.length,jobs.length),main=$('main');
+    for(const [name,on] of Object.entries(state))main.classList.toggle(name,on);
+    // В пустой библиотеке на «Трассах» делать нечего (нет записи для опорного круга): пункт скрыт, экран уводит к сессиям.
+    document.querySelectorAll('[data-nav="tracks"]').forEach(node=>node.hidden=state['library-empty']);
+    if(state['library-empty']&&screen==='tracks'&&!tracksUI.dirty&&!tracksUI.busy)location.replace('#library');
+    // Скрытое поле поиска не должно держать фокус (WebKit ставит его на первое поле при открытии окна).
+    if((state['library-pending']||state['library-empty'])&&document.activeElement===$('search'))$('search').blur();
+  }
+  function renderImportFailure() {
+    const message=importFailureMessage(jobs,sessions.length,diagnostic),node=$('emptyImportError');
+    if(node.textContent!==message)node.textContent=message;node.hidden=!message;
+  }
   function renderJobs() {
+    renderImportFailure();syncLibraryChrome();
     $('jobs').replaceChildren();const count=jobs.filter(active).length;$('jobCount').textContent=count?t('· активных: ')+count:'';if(count)$('jobsDetails').open=true;
     if(!jobs.length)$('jobs').append(text('p',t('Нет активных заданий.'),'muted small'));
     const kinds={import:t('Импорт'),imports:t('Импорт'),analysis:t('Анализ'),discovery:t('Поиск прибора'),list:t('Список сессий'),device_list:t('Список сессий'),download:t('Скачивание'),downloads:t('Скачивание'),reanalyze:t('Повторный анализ'),sectors:t('Пересчёт секторов')};
-    for(const job of jobs.slice(0,12)){const node=text('div','','job'),head=text('div','','job-heading');head.append(text('strong',kinds[job.kind]||job.kind),text('span',t(labels[job.status]||job.status)));node.append(head,text('p',active(job) && job.total ? downloadProgress(job) : diagnostic(job.message||'')));
+    for(const job of jobs.slice(0,12)){const node=text('div','','job'),head=text('div','','job-heading');head.append(text('strong',kinds[job.kind]||job.kind),text('span',t(labels[job.status]||job.status)));node.append(head,text('p',active(job) && job.total ? downloadProgress(job) : active(job) ? withAnalysisStage(diagnostic(job.message||''),job.stage) : diagnostic(job.message||'')));
       if(active(job)){const progress=document.createElement('progress');progress.max=1;if(Number.isFinite(job.progress))progress.value=job.progress>1?job.progress/100:job.progress;progress.setAttribute('aria-label',t('Ход задания'));node.append(progress,button(t('Отменить'),event=>{event.currentTarget.disabled=true;api('jobs/'+encodeURIComponent(job.id)+'/cancel',{}).then(poll).catch(report);}));}
       if(job.error)node.append(text('p',diagnostic(job.error),'job-error'));$('jobs').append(node);}
   }
@@ -561,7 +1087,7 @@
     all.disabled = deviceBusy || !available;
     all.checked = available > 0 && count === available;
     all.indeterminate = count > 0 && count < available;
-    $('download').disabled = deviceBusy || !count;
+    $('download').disabled = deviceBusy || !available; // Без выбора кнопка подскажет отметить записи.
   }
   function renderDeviceFiles(selection = new Set(selectedDeviceNames())) {
     const list = $('deviceSessions');
@@ -577,15 +1103,16 @@
       check.value = row.name;
       check.disabled = downloaded;
       check.checked = !downloaded && selection.has(row.name);
-      const name = text('span', row.name), track = row.track_name || row.track;
+      const name = text('span', row.name, 'device-choice-name'), track = row.track_name || row.track;
       const metadata = [track, dateLabel(row.date)+(row.hour?' '+row.hour:''),
-        row.nlap!=null?t('Круги: ')+row.nlap:'', Number(row.best)>0?'Best '+duration(Number(row.best))+(row.nbest?t(' · круг ')+row.nbest:''):''];
+        row.nlap!=null?t('Круги: ')+row.nlap:'', Number(row.best)>0?'Best '+duration(Number(row.best)):''];
       name.append(text('div', metadata.filter(Boolean).join(' · '), 'small muted'));
-      label.append(check);
-      if (outline) label.append(thumbnail(outline, track));
-      label.append(name);
-      if (downloaded) label.append(text('strong', t('Уже в библиотеке')));
-      label.append(text('small', row.size?(Number(row.size)/1048576).toFixed(1)+t(' МБ'):t('Размер не указан')));
+      // Столбцы строки фиксированы в CSS (grid): пустая ячейка схемы или статуса не сдвигает остальные.
+      const preview = outline ? thumbnail(outline, track) : text('span', '', 'track-thumb device-thumb-empty');
+      if (!outline) preview.setAttribute('aria-hidden', 'true');
+      label.append(check, preview, name);
+      if (downloaded) label.append(text('strong', t('Уже в библиотеке'), 'device-choice-status'));
+      label.append(text('small', row.size?(Number(row.size)/1048576).toFixed(1)+t(' МБ'):t('Размер не указан'), 'device-choice-size'));
       list.append(label);
     }
     syncDeviceSelection();
@@ -595,6 +1122,7 @@
     deviceFiles = rows;
     renderDeviceFiles(new Set());
     $('deviceStatus').textContent = t('Подключено: ')+host+t(' · записей: ')+rows.length;
+    deviceFlow = null;
     renderDeviceStep();
   }
   $('deviceSessions').addEventListener('change', syncDeviceSelection);
@@ -604,7 +1132,8 @@
   });
   const listRequests=new Map(),deviceJobs=new Set(),deviceRequestEpochs=new Map();
   function syncDeviceBusy(){
-    deviceBusy = pendingDeviceRequests > 0 || deviceJobs.size > 0 || jobs.some(job => job.kind === 'download' && active(job));
+    // Пока оболочка отвечает на пробу «Локальной сети» (обычно мгновенно), повторный поиск не нужен.
+    deviceBusy = pendingDeviceRequests > 0 || deviceJobs.size > 0 || localNetwork?.state === 'checking' || wifiAutoDiscovery !== null || jobs.some(job => job.kind === 'download' && active(job));
     for (const id of ['listDevice','discover','fullDiscovery','manualConnect','retryDiscovery','wifiSetup','changeWifi','foundDevice']) $(id).disabled = deviceBusy;
     $('deviceSessions').inert = deviceBusy;
     syncDeviceSelection();
@@ -612,12 +1141,81 @@
   }
   function downloadProgress(job) {
     const count = t('Скачано {count} из {total}', {count:job.downloaded, total:job.total});
-    return job.downloaded === job.total && job.message !== 'Скачивание заездов' ? count+' · '+diagnostic(job.message) : count;
+    if (job.downloaded === job.total && job.message !== 'Скачивание заездов') return count+' · '+withAnalysisStage(diagnostic(job.message), job.stage);
+    const live = downloadToastModel(job, 0, diagnostic);
+    return live.bytes ? count+' · '+job.current+' · '+live.bytes : count;
+  }
+  // Плашка у «Скачать выбранные»: живой ход до завершения или ошибки.
+  // toastDownload.id — задание, которое показываем; null, пока запрос ещё не принят.
+  let toastDownload = null, toastHideTimer = 0;
+  function downloadToastNode() {
+    let node = $('downloadToast');
+    if (node) return node;
+    node = document.createElement('div');
+    node.id = 'downloadToast';
+    node.className = 'download-toast';
+    node.setAttribute('role', 'status');
+    node.hidden = true;
+    $('download').after(node);
+    return node;
+  }
+  function hideDownloadToast() {
+    clearTimeout(toastHideTimer);
+    toastDownload = null;
+    downloadToastNode().hidden = true;
+  }
+  function showDownloadToast(job) {
+    if (!toastDownload) return;
+    const model = downloadToastModel(job, toastDownload.requested, diagnostic), node = downloadToastNode();
+    const finished = model.state !== 'running';
+    node.className = 'download-toast ' + model.state;
+    const head = text('div', '', 'download-toast-head');
+    head.append(text('strong', model.title));
+    if (finished) {
+      const close = button('×', hideDownloadToast, 'download-toast-close');
+      close.setAttribute('aria-label', t('Закрыть'));
+      head.append(close);
+    }
+    const parts = [head];
+    if (model.count) parts.push(text('p', model.count, 'download-toast-count'));
+    if (model.file) parts.push(text('p', model.file, 'download-toast-file'));
+    if (model.fraction !== null) {
+      const bar = document.createElement('progress');
+      bar.max = 1;
+      bar.value = model.fraction;
+      bar.setAttribute('aria-label', t('Ход скачивания'));
+      parts.push(bar);
+    } else if (!finished) {
+      const bar = document.createElement('progress');  // Без значения — неопределённый ход.
+      bar.setAttribute('aria-label', t('Ход скачивания'));
+      parts.push(bar);
+    }
+    if (model.bytes) parts.push(text('p', model.bytes, 'download-toast-bytes small muted'));
+    if (model.detail) parts.push(text('p', model.detail, 'download-toast-detail small'));
+    for (const error of model.errors) parts.push(text('p', error, 'download-toast-error small'));
+    node.replaceChildren(...parts);
+    node.hidden = false;
+    if (finished && !toastDownload.finished) {
+      toastDownload.finished = true;
+      // Чистое завершение убирается само; ошибки остаются до закрытия.
+      if (model.state === 'done') toastHideTimer = setTimeout(hideDownloadToast, 8000);
+    }
+  }
+  function syncDownloadToast() {
+    if (!toastDownload) {
+      // Задание, начатое до перезагрузки страницы, тоже получает плашку.
+      const running = jobs.find(job => job.kind === 'download' && active(job));
+      if (!running) return;
+      toastDownload = {id:running.id, requested:running.total || 0};
+    }
+    if (!toastDownload.id) return;
+    const job = jobs.find(item => item.id === toastDownload.id);
+    if (job) showDownloadToast(job);
   }
   async function connect(host) {
     const epoch=deviceEpoch;
-    if(!host.trim())throw new Error(t('Укажи IP-адрес прибора или запусти поиск.'));pendingDeviceRequests++;syncDeviceBusy();$('deviceStatus').textContent=t('Подключение и чтение списка…');
-    try{const result=await api('devices/list',{host:host.trim()});listRequests.set(result.job.id,{host:host.trim(),epoch});deviceRequestEpochs.set(result.job.id,epoch);deviceJobs.add(result.job.id);clearReport();}catch(error){$('deviceStatus').textContent=diagnostic(error);throw error;}finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();
+    if(!host.trim())throw new Error(t('Укажи IP-адрес прибора или запусти поиск.'));cancelLocalNetwork();pendingDeviceRequests++;syncDeviceBusy();$('deviceStatus').textContent=t('Подключение и чтение списка…');setDeviceFlow('sessions');
+    try{const result=await api('devices/list',{host:host.trim()});listRequests.set(result.job.id,{host:host.trim(),epoch});deviceRequestEpochs.set(result.job.id,epoch);deviceJobs.add(result.job.id);clearReport();}catch(error){$('deviceStatus').textContent=diagnostic(error);setDeviceFlow(null);throw error;}finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();
   }
   async function poll() {
     if(polling)return;polling=true;
@@ -633,20 +1231,32 @@
           knownDevices=job.result.devices;renderFoundDevices();
         }
         if(listRequests.has(job.id)){const request=listRequests.get(job.id);if(job.result?.sessions && request.epoch===deviceEpoch)deviceList(job.result.sessions,request.host);listRequests.delete(job.id);}
-        if(deviceJobs.delete(job.id) && (job.kind==='download'||deviceRequestEpochs.get(job.id)===deviceEpoch)){if(['failed','cancelled','interrupted'].includes(job.status))$('deviceStatus').textContent=diagnostic(job.error?.message||job.message)||t(labels[job.status]);else if(job.kind==='download')$('deviceStatus').textContent=t('Скачивание завершено. Сессии доступны в библиотеке.');else if(job.kind==='discovery')$('deviceStatus').textContent=knownDevices.length?'':t('Прибор не найден. Проверь Wi-Fi или укажи IP вручную.');}
+        if(deviceJobs.delete(job.id) && (job.kind==='download'||deviceRequestEpochs.get(job.id)===deviceEpoch)){if(['failed','cancelled','interrupted'].includes(job.status)){$('deviceStatus').textContent=diagnostic(job.error?.message||job.message)||t(labels[job.status]);if(job.kind!=='download')setDeviceFlow(null);}else if(job.kind==='download')$('deviceStatus').textContent=t('Скачивание завершено. Сессии доступны в библиотеке.');else if(job.kind==='discovery'&&job.result?.local_network_denied)discoveryDenied(lastDiscoveryFull);else if(job.kind==='discovery')discoveryFinished();}
       }
       for(const job of jobs)if(!active(job))deviceRequestEpochs.delete(job.id);
       const downloading = jobs.find(job => job.kind === 'download' && active(job));
       if (downloading) deviceJobs.add(downloading.id);
       if (downloading?.total) $('deviceStatus').textContent = downloadProgress(downloading);
+      syncDownloadToast();
       syncDeviceBusy();
-    }catch(error){$('libraryLoading').textContent=t('Не удалось загрузить библиотеку. Повторяем подключение…');report(error);}finally{polling=false;}
+    }catch(error){$('libraryLoading').textContent=t('Не удалось загрузить библиотеку. Повторяем подключение…');report(error);}finally{
+      polling=false;clearTimeout(pollTimer);
+      pollTimer=setTimeout(()=>{if(!document.hidden)poll();},jobs.some(active)?250:1500);
+    }
   }
   function goViewer(options) {remember();location.href=viewerURL([currentId],options);}
+  // Демо-сессия: бэкенд копирует готовый (уже проанализированный) пакет сборки и сразу её возвращает.
+  function demoStatus(message) {const node=$('emptyDemoStatus');node.textContent=message||'';node.hidden=!message;}
+  $('emptyDemo').addEventListener('click',async()=>{
+    const control=$('emptyDemo');control.disabled=true;clearReport();demoStatus('');
+    try{const result=await api('demo',{});catalogs=await api('catalogs');await poll();if(screen==='library')openSession(sessionId(result.session));}
+    catch(error){demoStatus(t('Не удалось открыть демо-сессию: {reason}',{reason:diagnostic(error)}));}
+    finally{control.disabled=false;}
+  });
   for(const id of ['import','emptyImport'])$(id).addEventListener('click',()=>{try{clearReport();native('import');}catch(error){report(error);}});
   $('downloadSource').addEventListener('click',()=>{try{native('saveOriginal',{session_id:currentId});}catch(error){report(error);}});
-  $('export').addEventListener('click',()=>{try{native('export',{session_ids:[...selected]});}catch(error){report(error);}});
-  $('compare').addEventListener('click',()=>{libraryScroll=global.scrollY;remember();location.href=viewerURL([...selected],{view:'compare'});});
+  $('export').addEventListener('click',()=>{if(!requireSelection())return;try{native('export',{session_ids:[...selected]});}catch(error){report(error);}});
+  $('compare').addEventListener('click',()=>{if(!requireSelection())return;libraryScroll=global.scrollY;remember();location.href=viewerURL([...selected],{view:'compare'});});
   $('search').value=typeof saved.search==='string'?saved.search:'';$('search').addEventListener('input',()=>{renderSessions();remember();});
   $('clearSelection').addEventListener('click',()=>{selected.clear();renderSessions();});
   for (const node of document.querySelectorAll('#sessionTable [data-sort]')) {
@@ -658,6 +1268,7 @@
   }
   const bulkFields = ['driver_name','vehicle_name','event_name'];
   $('bulkEditSessions').addEventListener('click',()=>{
+    if(!requireSelection())return;
     $('bulkError').textContent='';$('bulkContext').textContent=tr`Выбрано сессий: ${selected.size}`;
     for(const key of bulkFields){const input=document.querySelector('[data-bulk-value="'+key+'"]');input.value='';input.disabled=true;document.querySelector('[data-bulk-apply="'+key+'"]').checked=false;}
     $('bulkDialog').showModal();
@@ -676,11 +1287,20 @@
       const updated=new Map(result.sessions.map(session=>[sessionId(session),session]));sessions=sessions.map(session=>updated.get(sessionId(session))||session);sessionSignature=JSON.stringify(sessions);renderSessions();$('bulkDialog').close();
     }catch(error){$('bulkError').textContent=diagnostic(error);}finally{$('saveBulk').disabled=$('cancelBulk').disabled=false;$('bulkForm').inert=false;}
   });
+  function showDeleteList() {
+    const chosen = sessions.filter(s => deleteIds.includes(sessionId(s))), many = chosen.length > 1, shown = 8;
+    $('deleteTitle').textContent = many ? tr`Удалить сессии из библиотеки: ${chosen.length}?` : t('Удалить сессию из библиотеки?');
+    $('confirmDelete').textContent = many ? tr`Удалить сессии: ${chosen.length}` : t('Удалить сессию');
+    $('deleteDescription').textContent = t(many ? 'Будут удалены локальные копии записей, результаты анализа и заметки.' : 'Будут удалены локальная копия записи, результаты анализа и заметки.');
+    const items = chosen.slice(0, shown).map(session => text('li', session.source_name + ' · ' + sessionTitle(session)));
+    if (chosen.length > shown) items.push(text('li', tr`и ещё ${chosen.length - shown}`, 'muted'));
+    $('deleteFilename').replaceChildren(...items);
+  }
   $('deleteSession').addEventListener('click', () => {
-    const session = sessions.find(s => selected.has(sessionId(s)));
-    if (selected.size !== 1 || !session) return;
-    deleteId = sessionId(session);
-    $('deleteFilename').textContent = session.source_name + ' · ' + sessionTitle(session);
+    if (!requireSelection()) return;
+    deleteIds = sessions.filter(s => selected.has(sessionId(s))).map(sessionId);
+    if (!deleteIds.length) return;
+    showDeleteList();
     $('deleteError').textContent = '';
     $('deleteDialog').showModal();
   });
@@ -688,24 +1308,33 @@
   $('deleteDialog').addEventListener('cancel', event => {
     if ($('confirmDelete').disabled) event.preventDefault();
   });
+  // Удаляем по одной: каждая сессия удаляется атомарно, при сбое в диалоге остаются только неудалённые.
   $('confirmDelete').addEventListener('click', async () => {
-    const id = deleteId;
+    const ids = deleteIds.slice(), failed = [];
+    let lastError = null;
     $('confirmDelete').disabled = $('cancelDelete').disabled = true;
+    $('deleteError').textContent = '';
     try {
-      await api('sessions/' + encodeURIComponent(id), null, 'DELETE');
-      selected.delete(id);
-      sessions = sessions.filter(s => sessionId(s) !== id);
+      for (const id of ids) {
+        try {
+          await api('sessions/' + encodeURIComponent(id), null, 'DELETE');
+          selected.delete(id);
+          sessions = sessions.filter(s => sessionId(s) !== id);
+        } catch (error) { failed.push(id); lastError = error; }
+      }
       sessionSignature = '';
       renderSessions();
-      $('deleteDialog').close();
+      if (failed.length) {
+        deleteIds = failed;
+        showDeleteList();
+        $('deleteError').textContent = (ids.length > 1 ? tr`Не удалось удалить сессий: ${failed.length}.` + ' ' : '') + diagnostic(lastError);
+      } else $('deleteDialog').close();
       await poll();
-    } catch (error) {
-      $('deleteError').textContent = diagnostic(error);
     } finally {
       $('confirmDelete').disabled = $('cancelDelete').disabled = false;
     }
   });
-  const community = global.PhastaCommunity.create({api, duration, t, goViewer});
+  const community = global.PhastaCommunity.create({api, duration, t, diagnostic, goViewer, nudge});
   function openCommunity(mode) {
     const info = sessionInfo() || detail || {};
     community.open(mode, {id:currentId, title:sessionTitle(info),
@@ -715,14 +1344,16 @@
   $('communityAccountEntry').addEventListener('click',()=>community.open('account'));
   $('communityShare').addEventListener('click',()=>openCommunity('publish'));
   $('communityBrowse').addEventListener('click',()=>openCommunity('browse'));
-  $('openLap').addEventListener('click',()=>goViewer({lapA:currentLap,view:'single'}));
-  $('lapB').addEventListener('change',()=>{bSelectionExplicit=true;});
-  $('compareLaps').addEventListener('click',()=>goViewer({lapA:currentLap,lapB:$('lapB').value,view:'compare'}));
+  $('compareLaps').addEventListener('click',()=>{const options=compareViewerOptions(compareOrder(detail?.laps||[],compareState.ids));if(options)goViewer(options);});
   $('editSession').addEventListener('click',()=>{location.hash='details='+encodeURIComponent(currentId);});
   $('reanalyze').addEventListener('click',async()=>{const control=$('reanalyze');control.disabled=true;try{await api('sessions/'+encodeURIComponent(currentId)+'/reanalyze',{});await poll();}catch(error){control.disabled=false;report(error);}});
   $('detailsForm').addEventListener('input',()=>editorDirty=true);$('detailsForm').addEventListener('change',()=>editorDirty=true);
   $('kartType').addEventListener('change',()=>{const type=$('kartType').value;refreshCatalogOptions({kart_id:'',tire_id:type==='rental'?($('tireId').value||'rental-default'):($('tireId').value==='rental-default'?'':$('tireId').value)});$('catalogEditor').hidden=true;});
-  $('newKart').addEventListener('click',()=>startCatalog('karts'));$('newTire').addEventListener('click',()=>startCatalog('tires'));$('cancelCatalog').addEventListener('click',()=>{catalogGeneration++;$('catalogEditor').hidden=true;});
+  // Модель карта зависит от типа: без типа ведём к полю «Тип карта».
+  function requireKartType(){if($('kartType').value)return true;nudge($('kartType'),t('Сначала выбери тип карта.'),$('kartHint'));return false;}
+  $('kartId').addEventListener('mousedown',event=>{if(!requireKartType())event.preventDefault();});
+  $('kartId').addEventListener('keydown',event=>{if(!['Tab','Shift','Escape'].includes(event.key)&&!requireKartType())event.preventDefault();});
+  $('newKart').addEventListener('click',()=>{if(requireKartType())startCatalog('karts');});$('newTire').addEventListener('click',()=>startCatalog('tires'));$('cancelCatalog').addEventListener('click',()=>{catalogGeneration++;$('catalogEditor').hidden=true;});
   $('addCatalog').addEventListener('click',async()=>{
     const name=$('catalogName').value.trim();if(!name){$('catalogStatus').textContent=t('Введи название.');return;}
     const kind=catalogKind,type=$('kartType').value,token=generation,requestGeneration=catalogGeneration;const isCurrent=()=>screen==='details'&&generation===token&&catalogGeneration===requestGeneration&&catalogKind===kind&&$('kartType').value===type;
@@ -742,19 +1373,125 @@
   $('keepEditing').addEventListener('click',()=>{$('unsavedDialog').close();});
   $('discardChanges').addEventListener('click',()=>{const destination=pendingDestination;editorDirty=false;tracksUI.discard();$('unsavedDialog').close();if(destination)location.hash=destination;});
   $('unsavedDialog').addEventListener('close',()=>{pendingDestination='';});
-  for(const id of ['wifiSetup','changeWifi'])$(id).addEventListener('click',()=>{try{native('wifiSetup');}catch(error){report(error);}});
-  $('listDevice').addEventListener('click',()=>connect($('foundDevice').value).catch(report));
-  $('manualConnect').addEventListener('click',()=>connect($('host').value).catch(report));
+  // Перед первым действием, после которого macOS спрашивает разрешения (геолокация — имена сетей
+  // Wi-Fi, «Локальная сеть» — поиск и подключение к прибору), один раз — предупреждение в стиле приложения.
+  function withPermissionsNotice(action){
+    if(permissionsNoticeSeen||!global.webkit?.messageHandlers?.native){action();return;}
+    permissionsNoticeAction=action;$('permissionsDialog').showModal();
+  }
+  $('permissionsContinue').addEventListener('click',()=>{
+    const action=permissionsNoticeAction;permissionsNoticeAction=null;permissionsNoticeSeen=true;$('permissionsDialog').close();
+    api('settings',{device_permissions_notice:true},'PUT').catch(report);
+    action?.();
+  });
+  $('permissionsCancel').addEventListener('click',()=>$('permissionsDialog').close());
+  $('permissionsDialog').addEventListener('close',()=>{permissionsNoticeAction=null;});
+  for(const id of ['wifiSetup','changeWifi'])$(id).addEventListener('click',()=>{cancelWifiAutoDiscovery();withPermissionsNotice(()=>{addressBeforeWifiSetup=networkData?.address||null;try{native('wifiSetup');}catch(error){report(error);}});});
+  $('listDevice').addEventListener('click',()=>withPermissionsNotice(()=>connect($('foundDevice').value).catch(report)));
+  $('manualConnect').addEventListener('click',()=>{if(!$('host').value.trim()){nudge($('host'),t('Сначала введи IP-адрес прибора.'),$('deviceStatus'));return;}withPermissionsNotice(()=>connect($('host').value).catch(report));});
   $('foundDevice').addEventListener('change',()=>{renderDeviceStep();});
-  for(const [id,full]of [['discover',false],['retryDiscovery',false],['fullDiscovery',true]])$(id).addEventListener('click',async()=>{
-    const epoch=deviceEpoch;
+  let lastDiscoveryFull=false;
+  async function startDiscovery(full){
+    const epoch=deviceEpoch;lastDiscoveryFull=full;
     knownDevices=[];listedHost='';deviceFiles=[];renderFoundDevices();
     pendingDeviceRequests++;syncDeviceBusy();$('deviceStatus').textContent=t('Поиск прибора…');renderDeviceStep();
     try{const result=await api('discovery',{full});deviceJobs.add(result.job.id);deviceRequestEpochs.set(result.job.id,epoch);}
-    catch(error){$('deviceStatus').textContent=diagnostic(error);report(error);}
+    catch(error){$('deviceStatus').textContent=diagnostic(error);setDeviceFlow(null);report(error);}
     finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();
+  }
+  // Поиск закончился: один прибор (в сети AiM он один) — сразу подключиться и прочитать список;
+  // несколько — выбор в «Найденный прибор»; ни одного — подсказка, что проверить.
+  function discoveryFinished(){
+    const host=autoConnectHost(knownDevices);
+    if(host){$('foundDevice').value=host;connect(host).catch(report);return;}
+    $('deviceStatus').textContent=knownDevices.length?'':t('Прибор не найден. Проверь, что MyChron включён, а Mac подключён к его сети Wi-Fi, затем повтори поиск или укажи IP прибора в «Дополнительно».');
+    setDeviceFlow(null);
+  }
+  function setDeviceFlow(flow){deviceFlow=flow;renderDeviceStep();}
+  // Экран «Устройство» уже в сети AIM: поиск запускается сам, один раз на сеть (deviceEpoch),
+  // если ничего не идёт и адрес в сети уже есть. Повторный поиск после «не найден» — кнопкой.
+  function maybeAutoFindDevice(){
+    if(!permissionsNoticeSeen||screen!=='device'||document.hidden||autoFoundEpoch===deviceEpoch||wifiAutoDiscovery||localNetwork||pendingDeviceRequests||deviceJobs.size)return;
+    if(listedHost||knownDevices.length||!networkData?.address||deviceConnectionStep(wifiState,$('foundDevice').value,listedHost)!=='discover')return;
+    findDevice(false);
+  }
+  // Разрешение macOS «Локальная сеть»: до поиска оболочка проверяет доступ (LocalNetworkProbe.swift).
+  // Пока запрос не отвечен — «ждём разрешения», а не «не найдено»; после «Разрешить» поиск
+  // повторяется сам. localNetwork — текущая проба: {requestID,state,started,full,epoch,deniedByDiscovery}.
+  // discoveryDenials — сколько раз подряд поиск Python получил отказ после «granted» пробы (защита от цикла).
+  function cancelLocalNetwork(){
+    clearTimeout(localNetworkTimer);
+    if(localNetwork&&global.webkit?.messageHandlers?.native){try{native('localNetworkProbeCancel');}catch(_){/* Нет оболочки — нечего отменять. */}}
+    localNetwork=null;$('openLocalNetworkSettings').hidden=true;syncDeviceBusy();
+  }
+  function renderLocalNetwork(){
+    clearTimeout(localNetworkTimer);
+    const model=localNetworkModel(localNetwork);
+    $('openLocalNetworkSettings').hidden=!(model?.settings&&global.webkit?.messageHandlers?.native);
+    if(!model||model.phase==='search')return;
+    $('deviceStatus').textContent=model.message;renderDeviceStep();
+    // «Ждём ответа» сменяется подсказкой о настройках, если ответа нет дольше LOCAL_NETWORK_GRACE_MS.
+    if(model.phase==='pending')localNetworkTimer=setTimeout(renderLocalNetwork,Math.max(50,LOCAL_NETWORK_GRACE_MS-(Date.now()-localNetwork.started)+20));
+    if(model.phase==='checking')localNetworkTimer=setTimeout(()=>{if(localNetwork?.state==='checking')localNetworkUpdate({requestID:localNetwork.requestID,state:'unavailable'});},3000);
+  }
+  function requestDiscovery(full,deniedByDiscovery=false){
+    cancelLocalNetwork();
+    if(!global.webkit?.messageHandlers?.native){
+      if(!deniedByDiscovery)return startDiscovery(full);
+      localNetwork={requestID:'',state:'denied',started:Date.now(),full,epoch:deviceEpoch,deniedByDiscovery};renderLocalNetwork();return;
+    }
+    if(!deniedByDiscovery){knownDevices=[];listedHost='';deviceFiles=[];renderFoundDevices();}
+    localNetwork={requestID:global.crypto.randomUUID(),state:'checking',started:Date.now(),full,epoch:deviceEpoch,deniedByDiscovery};
+    try{native('localNetworkProbe',{requestID:localNetwork.requestID});}
+    catch(error){localNetwork=null;syncDeviceBusy();return startDiscovery(full);}
+    syncDeviceBusy();renderLocalNetwork();
+  }
+  function localNetworkUpdate(detail){
+    if(!localNetwork||detail?.requestID!==localNetwork.requestID)return;
+    if(localNetwork.epoch!==deviceEpoch){cancelLocalNetwork();return;}
+    const state=['granted','unavailable','pending','waiting','timeout'].includes(detail.state)?detail.state:'unavailable';
+    if(state==='granted'||state==='unavailable'){
+      const {full}=localNetwork;clearTimeout(localNetworkTimer);localNetwork=null;$('openLocalNetworkSettings').hidden=true;
+      startDiscovery(full).catch(report);return;
+    }
+    localNetwork={...localNetwork,state};syncDeviceBusy();renderLocalNetwork();
+  }
+  global.addEventListener('lapscope-local-network',event=>localNetworkUpdate(event.detail));
+  // Поиск Python получил мгновенный EHOSTUNREACH/EPERM на всех адресах: это запрет macOS, а не «не найдено».
+  function discoveryDenied(full){
+    discoveryDenials++;
+    if(discoveryDenials>1){cancelLocalNetwork();localNetwork={requestID:'',state:'denied',started:Date.now(),full,epoch:deviceEpoch,deniedByDiscovery:true};renderLocalNetwork();return;}
+    requestDiscovery(full,true);
+  }
+  // «Найти прибор» / «Полный поиск» и автоматический поиск после подключения Wi-Fi — один путь.
+  function findDevice(full){cancelWifiAutoDiscovery();discoveryDenials=0;autoFoundEpoch=deviceEpoch;deviceFlow='device';Promise.resolve(requestDiscovery(full)).catch(report);}
+  for(const [id,full]of [['discover',false],['retryDiscovery',false],['fullDiscovery',true]])$(id).addEventListener('click',()=>withPermissionsNotice(()=>findDevice(full)));
+  // Окно Wi-Fi закрылось после успешного подключения (App.swift → lapscope-wifi-connected).
+  function cancelWifiAutoDiscovery(){clearTimeout(wifiAutoDiscoveryTimer);if(wifiAutoDiscovery){wifiAutoDiscovery=null;syncDeviceBusy();}if(deviceFlow==='network')setDeviceFlow(null);}
+  global.addEventListener('lapscope-wifi-connected',()=>{
+    cancelWifiAutoDiscovery();if(screen!=='device')return;
+    cancelLocalNetwork();knownDevices=[];listedHost='';deviceFiles=[];renderDeviceFiles(new Set());renderFoundDevices();
+    // Свежий статус Wi-Fi: смена SSID меняет deviceEpoch до старта поиска, а не после.
+    wifiAutoDiscovery={started:Date.now(),previous:addressBeforeWifiSetup,wifiRequest:null,wifiFresh:!global.webkit?.messageHandlers?.native};
+    if(!wifiAutoDiscovery.wifiFresh){wifiRequest={id:global.crypto.randomUUID(),started:Date.now()};wifiAutoDiscovery.wifiRequest=wifiRequest.id;native('wifiStatus',{requestID:wifiRequest.id});}
+    $('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');syncDeviceBusy();deviceFlow='network';renderDeviceStep();
+    wifiAutoDiscoveryTick();
   });
-  $('download').addEventListener('click',async()=>{const names=selectedDeviceNames();if(!names.length)return;pendingDeviceRequests++;syncDeviceBusy();$('deviceStatus').textContent=t('Скачано {count} из {total}', {count:0, total:names.length});try{const result=await api('downloads',{host:listedHost,names});deviceJobs.add(result.job.id);}catch(error){report(error);}finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();});
+  async function wifiAutoDiscoveryTick(){
+    const auto=wifiAutoDiscovery;if(!auto)return;
+    if(screen!=='device'){cancelWifiAutoDiscovery();return;}
+    let address=null;
+    try{networkData=await api('network');networkError=null;address=networkData?.address||null;}catch(error){networkError=error;}
+    renderNetwork();
+    if(auto!==wifiAutoDiscovery)return;
+    if(wifiAutoDiscoveryStep({...auto,address,elapsed:Date.now()-auto.started})==='wait'){
+      $('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');renderDeviceStep();
+      wifiAutoDiscoveryTimer=setTimeout(wifiAutoDiscoveryTick,700);return;
+    }
+    findDevice(false);
+  }
+  $('openLocalNetworkSettings').addEventListener('click',()=>{try{native('openLocalNetworkSettings');}catch(error){report(error);}});
+  $('download').addEventListener('click',async()=>{const names=selectedDeviceNames();if(!names.length){nudge($('deviceSessions').querySelector('input:not(:disabled)'),t('Сначала отметь записи для скачивания.'),$('deviceStatus'));return;}pendingDeviceRequests++;syncDeviceBusy();$('deviceStatus').textContent=t('Скачано {count} из {total}', {count:0, total:names.length});clearTimeout(toastHideTimer);toastDownload={id:null,requested:names.length};showDownloadToast(null);try{const result=await api('downloads',{host:listedHost,names});deviceJobs.add(result.job.id);toastDownload.id=result.job.id;}catch(error){report(error);showDownloadToast({status:'failed',error:{message:error?.message||String(error)}});}finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();});
   function renderFoundDevices() {
     const select=$('foundDevice'),previous=select.value;select.replaceChildren();
     for(const device of knownDevices){const option=text('option',device.host+(device.status==='aim_hello'?' · MyChron':t(' · не подтверждён')));option.value=device.host;select.append(option);}
@@ -766,11 +1503,17 @@
     $('deviceStep').textContent=t({wifi:'Настройка Wi-Fi',discover:'Поиск прибора',connect:'Подключение',connected:'Прибор подключён'}[step]);
     $('deviceHint').textContent=t({wifi:'Подключись к сети прибора с именем AIM… Интернет не нужен.',discover:'Сеть AIM подключена. Найди прибор в этой сети.',connect:'Прибор найден. Подключись, чтобы получить список записей.',connected:'Выбери записи для скачивания в библиотеку.'}[step]);
     if(step==='wifi' && wifiState?.powered && !wifiState.ssid)$('deviceHint').textContent+=' '+t('Если сеть уже подключена, но её имя недоступно, запусти поиск через «Дополнительно».');
+    if(step==='wifi' && wifiState && !wifiState.powered)$('deviceHint').textContent=t('Wi-Fi на этом Mac выключен или недоступен. Включи Wi-Fi в строке меню или в Системных настройках, затем нажми «Настроить Wi-Fi».');
     $('wifiSetup').hidden=step!=='wifi';$('discover').hidden=step!=='discover';$('listDevice').hidden=step!=='connect';
     $('devices').hidden=step!=='connect';$('deviceRecords').hidden=!listedHost;
     $('deviceNetworkName').hidden=!wifiState?.ssid;$('deviceNetworkName').textContent=wifiState?.ssid||'';
-    $('deviceStatus').hidden=!$('deviceStatus').textContent;
-    $('manualConnect').disabled=deviceBusy||!$('host').value.trim();
+    // Лоадер автоматического пути заменяет подсказку, кнопки шага и строку статуса.
+    const progress=deviceProgressModel(listedHost?null:deviceFlow,localNetworkModel(localNetwork)?.phase);
+    $('deviceProgress').hidden=!progress;
+    if(progress){$('deviceProgressTitle').textContent=progress.title;for(const item of progress.steps)$('deviceProgress').querySelector('[data-step="'+item.step+'"]').dataset.state=item.state;}
+    $('deviceHint').hidden=!!progress;$('deviceNext').hidden=!!progress;if(progress)$('devices').hidden=true;
+    $('deviceStatus').hidden=!$('deviceStatus').textContent||!!progress;
+    $('manualConnect').disabled=deviceBusy;
   }
   $('host').addEventListener('input',renderDeviceStep);
   async function refreshDeviceNetwork() {
@@ -780,72 +1523,85 @@
     }
     if(networkRefreshing)return;networkRefreshing=true;
     try{networkData=await api('network');networkError=null;}catch(error){networkError=error;}
-    finally{networkRefreshing=false;renderNetwork();}
+    finally{networkRefreshing=false;renderNetwork();maybeAutoFindDevice();}
   }
   global.addEventListener('lapscope-wifi-status',event=>{
     const state=event.detail;if(!wifiRequest||state?.requestID!==wifiRequest.id)return;
     wifiRequest=null;
     const next={ssid:typeof state.ssid==='string'?state.ssid:null,powered:state.powered===true,interface:state.interface||null};
     if(wifiState && JSON.stringify(wifiState)!==JSON.stringify(next)){
-      deviceEpoch++;knownDevices=[];listedHost='';deviceFiles=[];$('host').value='';$('deviceStatus').textContent='';
+      deviceEpoch++;cancelLocalNetwork();knownDevices=[];listedHost='';deviceFiles=[];$('host').value='';$('deviceStatus').textContent='';
+      if(deviceFlow!=='network')deviceFlow=null;
       renderDeviceFiles(new Set());renderFoundDevices();
     }
-    wifiState=next;renderDeviceStep();
+    wifiState=next;
+    if(wifiAutoDiscovery&&state.requestID===wifiAutoDiscovery.wifiRequest){wifiAutoDiscovery.wifiFresh=true;$('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');}
+    renderDeviceStep();maybeAutoFindDevice();
   });
   function renderNetwork() {
     $('network').textContent=networkError?diagnostic(networkError):networkData ? (networkData.address?`${networkData.interface||t('Сеть')} · ${networkData.address} · ${networkData.network||''}`:t('Активная локальная сеть не найдена. Подключи Wi-Fi прибора.')):t('Проверка сети…');
   }
   function applyLanguage(language) {
-    I.setLanguage(language);I.apply();
+    I.setLanguage(language);I.apply();paintDemoPreview();
     try { if(global.webkit?.messageHandlers?.native)native('setLanguage',{language:I.language}); } catch (_) { /* Web preview has no native menus. */ }
     renderSessions();renderJobs();showScreen(screen);
     if(screen==='session'&&sessionInfo()){renderSessionHeader(sessionInfo());if(detail)renderLaps();}
     tracksUI.refreshLanguage();
     renderNetwork();
     if(listedHost){renderDeviceFiles();const downloading=jobs.find(job=>job.kind==='download'&&active(job));$('deviceStatus').textContent=downloading?.total?downloadProgress(downloading):t('Подключено: ')+listedHost+t(' · записей: ')+deviceFiles.length;syncDeviceBusy();}
+    else if(localNetwork)renderLocalNetwork();
     else $('deviceStatus').textContent=t($('deviceStatus').textContent);
     $('message').textContent=diagnostic($('message').textContent);
   }
   function settingsValues(settings) {
-    $('language').value=settings.language==='en'?'en':'ru';
-    $('smoothingSetting').value=String(Number.isInteger(settings.smoothing) && settings.smoothing >= 1 && settings.smoothing <= 8 ? settings.smoothing : 1);
-    $('drivingZones').checked=settings.driving_zones===true;
+    $('language').value=settings.language==='ru'?'ru':'en';
+    $('smoothingSetting').value=String(Number.isInteger(settings.smoothing) && settings.smoothing >= 1 && settings.smoothing <= 8 ? settings.smoothing : 4);
     savedSettings=settingsDraft();
   }
-  let savedSettings=null;
+  let savedSettings=null,settingsSaving=false;
+  function settingsDirty() { return Object.keys(changedSettings(savedSettings,settingsDraft())).length>0; }
   function settingsDraft() {
-    return {language:$('language').value,smoothing:Number($('smoothingSetting').value),driving_zones:$('drivingZones').checked};
+    return {language:$('language').value,smoothing:Number($('smoothingSetting').value)};
   }
   function disableSettings(disabled) {
-    for(const id of ['language','smoothingSetting','drivingZones','saveSettings','settingsReturn']) $(id).disabled=disabled;
+    for(const id of ['language','smoothingSetting','saveSettings','settingsReturn']) $(id).disabled=disabled;
   }
   async function saveSettings(returnPath='') {
     const initialHash=location.hash;
-    const changed=Object.fromEntries(Object.entries(settingsDraft()).filter(([key,value])=>savedSettings && value!==savedSettings[key]));
-    disableSettings(true);
+    const changed=changedSettings(savedSettings,settingsDraft());
+    disableSettings(true);settingsSaving=true;
     try {
       if(Object.keys(changed).length){
         $('settingsStatus').textContent=t('Сохранение настроек…');
         const result=await api('settings',changed,'PUT');
-        settingsValues(result);applyLanguage(result.language);
+        settingsValues(result);applyLanguage(result.language);if(result.device_permissions_notice===true)permissionsNoticeSeen=true;
       }
       $('settingsStatus').textContent=t('Настройки сохранены.');
       if(returnPath && location.hash===initialHash) location.assign(returnPath);
     }
     catch(error){$('settingsStatus').textContent=diagnostic(error);}
-    finally{if(savedSettings) disableSettings(false);}
+    finally{settingsSaving=false;if(savedSettings) disableSettings(false);}
   }
   $('saveSettings').addEventListener('click',()=>saveSettings());
+  // Уход с экрана настроек с несохранёнными правками: сохранить и уйти, отменить правки и уйти, или остаться.
+  $('settingsSaveAndLeave').addEventListener('click',()=>{const destination=pendingDestination;$('settingsUnsavedDialog').close();saveSettings(destination);});
+  $('settingsDiscardAndLeave').addEventListener('click',()=>{const destination=pendingDestination;if(savedSettings)settingsValues(savedSettings);$('settingsStatus').textContent='';$('settingsUnsavedDialog').close();if(destination)location.hash=destination;});
+  $('settingsStay').addEventListener('click',()=>$('settingsUnsavedDialog').close());
+  $('settingsUnsavedDialog').addEventListener('close',()=>{pendingDestination='';});
   $('settingsReturn').addEventListener('click',()=>saveSettings($('settingsReturn').dataset.returnPath));
+  // «Сообщить о проблеме»: кнопка в настройках, меню «Справка» (событие оболочки) и #settings&report=1.
+  const reportUI=global.PhastaDiagnostics?.createReportDialog({document,win:global,api,native,t,describeError:diagnostic,buffer:global.PhastaDiagnostics.buffer,language:()=>I.language});
+  $('reportProblem').addEventListener('click',()=>reportUI?.open());
+  global.addEventListener('lapscope-report-problem',event=>{if(!reportUI)return;event.preventDefault();reportUI.open();});
   global.addEventListener('lapscope-native-result',event=>{if(event.detail?.error)report(event.detail.error);else{clearReport();poll();}});
   global.addEventListener('hashchange',()=>route().catch(report));global.addEventListener('pagehide',()=>{if(screen==='library')libraryScroll=global.scrollY;remember();});
   global.addEventListener('resize',()=>{if(screen==='session'&&detail)renderProgression();});
   disableSettings(true);
-  api('settings').then(settings=>{settingsValues(settings);applyLanguage(settings.language);disableSettings(false);})
+  api('settings').then(settings=>{settingsValues(settings);applyLanguage(settings.language);permissionsNoticeSeen=settings.device_permissions_notice===true;disableSettings(false);maybeAutoFindDevice();})
     .catch(error=>{report(error);$('settingsReturn').disabled=false;});
   api('catalogs').then(result=>{catalogs=result;renderSessions();}).catch(report);
   renderDeviceStep();setInterval(refreshDeviceNetwork,3000);
   global.addEventListener('focus',refreshDeviceNetwork);
-  route().catch(report);poll();setInterval(()=>{if(!document.hidden)poll();},1500);
+  route().catch(report);poll();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();refreshDeviceNetwork();}});
 })(typeof window !== 'undefined' ? window : globalThis);

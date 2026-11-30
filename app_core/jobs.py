@@ -4,6 +4,8 @@ import threading
 import time
 import uuid
 
+from .diagnostics import ERRORS
+
 
 class Cancelled(Exception):
     pass
@@ -65,6 +67,7 @@ class Jobs:
             except Cancelled:
                 job.update(status='cancelled', message='Задание отменено')
             except Exception as exc:
+                ERRORS.record('job ' + job['kind'], '%s: %s' % (type(exc).__name__, exc), exc)
                 job.update(status='failed', message=str(exc), error={'code': 'operation_failed', 'message': str(exc)})
             finally:
                 job['finished'] = time.time()

@@ -25,23 +25,24 @@ const waitFor = async (test, label) => {
   }
 };
 const $ = id => iframe.contentDocument?.getElementById(id);
-await waitFor(() => $('readingA')?.textContent.match(/km\/h|км\/ч/) && !$('workspace').hidden, 'standalone boot');
+await waitFor(() => $('cursorLapA')?.textContent.match(/km\/h|км\/ч/) && !$('workspace').hidden, 'standalone boot');
 const frame = () => new Promise(resolve => iframe.contentWindow.requestAnimationFrame(() => iframe.contentWindow.requestAnimationFrame(resolve)));
 const errors = [];
 iframe.contentWindow.addEventListener('error', event => errors.push(event.message));
 if (iframe.contentWindow.LapScopeApp) throw new Error('Export depends on app loader');
 $('addLap').click();
-await waitFor(() => !$('choiceC').hidden && !$('workspace').hidden, 'third embedded lap');
+await waitFor(() => !$('chipC').hidden && !$('lapPopover').hidden && !$('workspace').hidden, 'third embedded lap');
 await frame();
 $('addLap').click();
-await waitFor(() => !$('choiceD').hidden && !$('workspace').hidden, 'fourth embedded lap');
+await waitFor(() => !$('chipD').hidden && !$('workspace').hidden, 'fourth embedded lap');
 await frame();
-const ids = ['reference','comparison','comparisonC','comparisonD'].map(id => $(id).value);
+const shown = () => ['A','B','C','D'].map(side => $('lapChip' + side).dataset.lap).filter(Boolean);
+const ids = shown();
 if (new Set(ids).size !== 4 || !$('addLap').hidden) throw new Error('Export four-lap limit/uniqueness failed');
-$('swapC').click(); await frame();
-if ($('reference').value !== ids[2] || $('comparisonC').value !== ids[0]) throw new Error('Export C reference swap failed');
-$('comparisonMode').value = 'ghost';
-$('comparisonMode').dispatchEvent(new iframe.contentWindow.Event('change', {bubbles:true}));
+if ($('lapPopover').dataset.lane !== 'd') $('lapChipC').click(); else { $('lapChipD').click(); $('lapChipC').click(); }
+$('lapPopoverReference').click(); await frame();
+if (shown()[0] !== ids[2] || shown()[2] !== ids[0]) throw new Error('Export C reference swap failed');
+$('axisSeconds').click();
 $('cursor').value = '500';
 $('cursor').dispatchEvent(new iframe.contentWindow.Event('input', {bubbles:true}));
 await frame();

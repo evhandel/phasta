@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -13,6 +14,19 @@ from .jobs import Cancellation, Cancelled
 from .library import EXTENSIONS
 from .paths import resources
 from .session_info import recording_sort_key
+
+
+# Поля живого прогресса скачивания, которые попадают в статус задания и API.
+TRANSFER_FIELDS = ('current', 'current_bytes', 'current_size', 'bytes_done', 'bytes_total')
+
+# Доля одной записи: копирование в библиотеку → worker → публикация. Копирование и
+# публикация занимают сотые доли секунды, основное время — worker (см. analysis_progress).
+ANALYSIS_START, ANALYSIS_END = .03, .98
+
+
+def analysis_fraction(counts):
+    """Ход worker (analysis-progress.json) → доля записи; этап — в поле stage задания."""
+    return ANALYSIS_START + (ANALYSIS_END - ANALYSIS_START) * min(1, max(0, counts.get('progress', 0)))
 
 
 class AnalysisService:
@@ -35,7 +49,7 @@ class AnalysisService:
                                            cwd=stage, env=environment)
                 process.stdin.write(json.dumps(request).encode() + b'\n')
                 process.stdin.close()
-                progress_path = stage / 'download-progress.json'
+                progress_path = stage / ('analysis-progress.json' if request['kind'] == 'analyze' else 'download-progress.json')
                 previous = None
                 while True:
                     cancel.check()
@@ -95,7 +109,7 @@ class AnalysisService:
         results, errors = [], []
         for index, source in enumerate(sources):
             cancel.check()
-            update(index / len(sources), 'Копирование: ' + source.name)
+            update(index / len(sources), 'Копирование: ' + source.name, stage='copy')
             row = None
             try:
                 row, ready = self.library.ingest(source, cancel, attributes=attributes)
@@ -106,12 +120,16 @@ class AnalysisService:
                         pass  # A leftover staging copy does not invalidate the original.
                 if ready:
                     results.append({**self.library.describe(row), 'duplicate': True})
+                    update((index + 1) / len(sources), 'Анализ: ' + source.name, stage=None)
                     continue
                 self.library.state(row['id'], 'analyzing')
-                update((index + .1) / len(sources), 'Анализ: ' + source.name)
+                update((index + ANALYSIS_START) / len(sources), 'Анализ: ' + source.name, stage='start')
                 request = {'kind': 'analyze', 'source': str(self.paths.root / row['original']),
                            'manifest': json.loads((self.paths.manifests / (row['id'] + '.json')).read_text())}
-                result, stage = self.worker(request, cancel)
+                result, stage = self.worker(request, cancel, lambda counts: update(
+                    (index + analysis_fraction(counts)) / len(sources), 'Анализ: ' + source.name,
+                    stage=counts.get('stage') or 'start'))
+                update((index + ANALYSIS_END) / len(sources), 'Анализ: ' + source.name, stage='save')
                 try:
                     results.append(self.library.publish(row['id'], Path(result['output']), result['summary']))
                 finally:
@@ -124,6 +142,7 @@ class AnalysisService:
                 if row:
                     self.library.state(row['id'], 'failed', str(exc))
                 errors.append({'source_name': source.name, 'message': str(exc)})
+            update((index + 1) / len(sources), 'Анализ: ' + source.name, stage=None)
         return results, errors
 
     @staticmethod
@@ -148,23 +167,52 @@ class AnalysisService:
         stage = self.paths.staging / uuid.uuid4().hex
         tasks, results, errors = [], [], []
         names = []
+        progress_lock = threading.Lock()
+        analysis_progress = {}
+        downloaded, total = 0, 1
+        # Живой ход передачи из device worker: текущий файл и байты (см. device_service).
+        transfer = {}
+        # Этап анализа текущей записи (None — между записями); показывается после передачи.
+        analysis_stage = None
+
+        def report_progress(message):
+            if transfer.get('bytes_total'):
+                received = min(1, transfer.get('bytes_done', 0) / transfer['bytes_total'])
+            else:
+                received = downloaded / total
+            update(min(.99, .5 * received + .5 * sum(analysis_progress.values()) / total),
+                   message, downloaded=downloaded, total=total, stage=analysis_stage, **transfer)
+
+        def analysis_update(index, progress, message, stage=None):
+            nonlocal analysis_stage
+            with progress_lock:
+                # Ход записи не откатывается: шкала задания остаётся монотонной.
+                analysis_progress[index] = max(progress, analysis_progress.get(index, 0))
+                analysis_stage = stage
+                report_progress(message if downloaded == total else 'Скачивание заездов')
+
         try:
             with ThreadPoolExecutor(max_workers=1, thread_name_prefix='download-analysis') as decoder:
                 def transfer_progress(counts):
-                    downloaded, total = counts['downloaded'], counts['total']
+                    nonlocal downloaded, total
+                    with progress_lock:
+                        downloaded, total = counts['downloaded'], counts['total']
+                        transfer.update({key: counts[key] for key in TRANSFER_FIELDS if key in counts})
+                        report_progress('Скачивание заездов')
                     if not names:
                         # The device worker validated and deduplicated this ordered list.
                         names.extend(dict.fromkeys(body['names']))
                     for name in names[len(tasks):downloaded]:
                         source = Path(counts['directory']) / name
+                        index = len(tasks)
                         tasks.append(decoder.submit(self.import_files, [source], cancel,
-                                                    lambda p, message: None, remove_staged=True))
-                    update(.5 * downloaded / total, 'Скачивание заездов', downloaded=downloaded, total=total)
+                                                    lambda p, message, index=index, **details: analysis_update(
+                                                        index, p, message, details.get('stage')),
+                                                    remove_staged=True))
 
                 self.worker({'kind': 'download', **body}, cancel, transfer_progress, stage=stage)
-                for index, task in enumerate(tasks):
+                for task in tasks:
                     cancel.check()
-                    update(.5 + .5 * index / len(tasks), 'Анализ: ' + names[index])
                     imported, failed = task.result()
                     results.extend(imported)
                     errors.extend(failed)
@@ -189,11 +237,14 @@ class AnalysisService:
             row = self.library.row(session_id)
             manifest = json.loads(manifest_path.read_text())
             self.library.state(session_id, 'analyzing')
-        update(.1, 'Повторный анализ: ' + row['source_name'])
+        message = 'Повторный анализ: ' + row['source_name']
+        update(ANALYSIS_START, message, stage='start')
         stage = None
         try:
             result, stage = self.worker({'kind': 'analyze', 'source': str(self.paths.root / row['original']),
-                                         'manifest': manifest}, cancel)
+                                         'manifest': manifest}, cancel, lambda counts: update(
+                                             analysis_fraction(counts), message, stage=counts.get('stage') or 'start'))
+            update(ANALYSIS_END, message, stage='save')
             with self.library.lock:
                 published = self.library.publish(session_id, Path(result['output']), result['summary'])
             return {'sessions': [published]}

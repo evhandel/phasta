@@ -35,6 +35,22 @@ class AppViewerTests(unittest.TestCase):
         self.assertIn('href="/"', document)
         self.assertIn('<script id="comparison-data" type="application/json">{}</script>', document)
         self.assertNotIn('@@', document)
+        # Сглаживание и маркеры в приложении настраиваются на экране настроек; справка «?» остаётся.
+        self.assertNotIn('id="standaloneSettings"', document)
+        self.assertNotIn('id="smoothing"', document)
+        self.assertIn('id="analysisHelp"', document)
+        self.assertIn('id="analysisSettings"', document)
+
+    def test_standalone_report_keeps_local_analysis_settings_inside_help(self):
+        document = comparison.render_payload({'track': 'Test', 'laps': []})
+        help_panel = document[document.index('id="analysisHelp"'):]
+        help_panel = help_panel[:help_panel.index('</div>')]
+        self.assertIn('id="standaloneSettings"', help_panel)
+        self.assertIn('id="smoothing"', help_panel)
+        # Маркеры включаются флажками A–D в легенде карты, отдельной настройки нет.
+        self.assertNotIn('id="standaloneZones"', document)
+        self.assertEqual(document.count('id="chartAxis"'), 1)
+        self.assertNotIn('id="comparisonMode"', document)
 
     def test_bundled_map_key_is_injected_only_into_app_and_escaped(self):
         from app_core.viewer_page import render_app_viewer

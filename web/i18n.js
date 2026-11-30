@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const dictionaries = {ru:Object.create(null), en:Object.create(null)};
-  let language = 'ru';
+  let language = 'en';
   function register(catalog) {
     for (const code of ['ru','en']) Object.assign(dictionaries[code], catalog[code] || {});
   }
@@ -14,8 +14,16 @@
     const key = strings.reduce((result, part, index) => result + (index ? '{'+(index-1)+'}' : '') + part, '');
     return t(key, values);
   }
+  // Формы числа в одном ключе через «|»: RU — «1 круг|2 круга|5 кругов», EN — «1 lap|2 laps».
+  // Выбор формы — по правилам языка интерфейса (Intl.PluralRules); лишние формы не нужны.
+  function plural(count, key, params = {}) {
+    const forms = t(key, {count, ...params}).split('|');
+    const category = new Intl.PluralRules(language === 'ru' ? 'ru-RU' : 'en-GB').select(count);
+    const index = language === 'ru' ? ({one:0, few:1}[category] ?? 2) : (category === 'one' ? 0 : 1);
+    return forms[Math.min(index, forms.length - 1)];
+  }
   function setLanguage(code) {
-    language = code === 'en' ? 'en' : 'ru';
+    language = code === 'ru' ? 'ru' : 'en';
     if (typeof document !== 'undefined') document.documentElement.lang = language;
     return language;
   }
@@ -25,7 +33,7 @@
       for (const node of root.querySelectorAll('[data-i18n-'+attribute+']')) node.setAttribute(attribute,t(node.getAttribute('data-i18n-'+attribute)));
     }
   }
-  const api = {register,t,tag,setLanguage,apply,get language(){return language;},get locale(){return language==='en'?'en-GB':'ru-RU';}};
+  const api = {register,t,tag,plural,setLanguage,apply,get language(){return language;},get locale(){return language==='en'?'en-GB':'ru-RU';}};
   if (typeof module !== 'undefined' && module.exports) module.exports=api;
   global.LapScopeI18n=api;
 })(typeof window !== 'undefined' ? window : globalThis);
