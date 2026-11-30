@@ -16,7 +16,7 @@ window.fetch = async (url, options = {}) => {
   if (!path) return originalFetch(url, options);
   calls.push([path, options.method || 'GET']);
   const json = (data, status=200) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}});
-  if (path === 'auth') return json({authenticated:signedIn,configured:true,providers:['google'],deletion_pending:deletion !== 'none' && deletion !== 'complete'});
+  if (path === 'auth') return json({authenticated:signedIn,configured:true,providers:['apple'],deletion_pending:deletion !== 'none' && deletion !== 'complete'});
   if (path === 'policy') return json({support_email:''});
   if (path === 'logout') { signedIn = false; return json({authenticated:false}); }
   if (path === 'account') {

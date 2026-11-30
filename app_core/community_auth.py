@@ -93,11 +93,12 @@ class DriverAuth:
         self.native_browser = native_browser
         # native_apple(True/False, attempt): открыть/закрыть системный лист Sign in with Apple
         # в оболочке; есть только у сборок с правом com.apple.developer.applesignin.
-        self.native_apple = native_apple if apple_enabled is True else None
+        self.native_apple = native_apple
         self.native_reply = None
         self.native_error = ""
         self.native_event = threading.Event()
-        self.apple_enabled = apple_enabled is True
+        # С 30.11.2026 единственный способ входа — Apple; флаг apple_enabled в публичной
+        # конфигурации оставлен только для совместимости старых community.json и не влияет.
         self.audience = audience
         self.issuer, self.client_id = issuer.rstrip("/"), client_id
         self.configured = bool(issuer and client_id)
@@ -170,8 +171,8 @@ class DriverAuth:
             return None
 
     def providers(self):
-        # Первый — основной способ входа («Войти и опубликовать» использует его).
-        return (["apple"] if self.apple_enabled else []) + ["google"]
+        # Вход через Google удалён 30.11.2026: только Apple (нативный лист или веб-окно Auth0).
+        return ["apple"]
 
     def status(self):
         with self.lock:
@@ -231,7 +232,7 @@ class DriverAuth:
             server.reply = None
             self.attempt, self.error = state, ""
             url = self.issuer + "/authorize?" + urlencode(dict(response_type="code", client_id=self.client_id,
-                redirect_uri=CALLBACK, audience=self.audience, scope="openid offline_access", connection="apple" if provider == "apple" else "google-oauth2",
+                redirect_uri=CALLBACK, audience=self.audience, scope="openid offline_access", connection="apple",
                 prompt="login",
                 state=state, code_challenge=challenge, code_challenge_method="S256"))
 
@@ -323,7 +324,7 @@ class DriverAuth:
         self.native_event.clear()
         url = self.issuer + "/authorize?" + urlencode(dict(response_type="code", client_id=self.client_id,
             redirect_uri=NATIVE_CALLBACK, audience=self.audience, scope="openid offline_access",
-            connection="apple" if provider == "apple" else "google-oauth2", prompt="login",
+            connection="apple", prompt="login",
             state=state, code_challenge=challenge, code_challenge_method="S256"))
 
         def run():

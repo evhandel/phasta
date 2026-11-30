@@ -10,10 +10,10 @@ async function waitFor(check, label) {
 await waitFor(() => byId('libraryLoading') && byId('libraryLoading').hidden, 'Library ready');
 byId('communityAccountEntry').click();
 await waitFor(() => byId('communityDialog').open && !byId('communityAccount').textContent.includes('…'), 'Account status');
-if (!byId('communityLogin').getClientRects().length || byId('communityCircuit').getClientRects().length)
+if (!byId('communityApple').getClientRects().length || byId('communityCircuit').getClientRects().length)
   throw new Error('Account dialog should show sign-in independently of circuit selection');
 const authStatus = await (await fetch('/api/v1/community/auth')).json();
-if (!authStatus.configured && (!byId('communityLogin').disabled || !byId('communityAccount').textContent.includes('Client ID')))
+if (!authStatus.configured && (!byId('communityApple').disabled || !byId('communityAccount').textContent.includes('Client ID')))
   throw new Error('Missing Auth0 setup reason');
 byId('communityClose').click();
 const response = await fetch(new URL('/api/v1/sessions', window.location.href).href);

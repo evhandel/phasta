@@ -111,7 +111,7 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(results,[400,200])
         self.assertEqual(store.refresh, "r1")
         for key, value in dict(response_type="code", code_challenge_method="S256", redirect_uri=CALLBACK,
-                               audience=AUDIENCE, connection="google-oauth2", scope="openid offline_access").items():
+                               audience=AUDIENCE, connection="apple", scope="openid offline_access").items():
             self.assertEqual(provider.authorization[key], value)
         restored = DriverAuth(issuer, "native", store)
         self.assertEqual(restored.token(), "A")

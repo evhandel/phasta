@@ -69,7 +69,7 @@
 (манифест и подпись обязательны для новых приложений с 12.02.2025) из нашего
 бандла есть только **OpenSSL** (`libssl.3.dylib`, `libcrypto.3.dylib` из Python
 runtime); остальные позиции (Firebase, Flutter, GoogleSignIn и т. п.) не
-используются — Google-вход идёт через Auth0 в ASWebAuthenticationSession. Список
+используются — вход только с Apple (AuthenticationServices; Google-вход удалён 30.11.2026). Список
 не называет платформы. OpenSSL у нас — голые dylib, а не framework с собственным
 манифестом, и добавить ему «манифест SDK» по правилам Apple нельзя (манифест
 лежит внутри бандла SDK). Подтверждение на практике: 0.3.3 (9) загружена и

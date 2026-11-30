@@ -92,14 +92,14 @@ class AuthFailureTests(unittest.TestCase):
         driver.store.delete.assert_called_once()
         self.assertIsNone(driver.access)
 
-    def test_apple_is_disabled_until_explicitly_configured(self):
+    def test_apple_is_the_only_provider(self):
+        # Вход через Google удалён 30.11.2026; apple_enabled больше ни на что не влияет.
         driver = self.driver()
         driver.store.read.return_value = None
-        self.assertEqual(driver.status()['providers'],['google'])
-        with self.assertRaises(CommunityError):
-            driver.login('apple')
-        driver.apple_enabled = True
-        self.assertEqual(driver.status()['providers'],['apple','google'])
+        self.assertEqual(driver.status()['providers'],['apple'])
+        with self.assertRaises(CommunityError) as caught:
+            driver.login('google')
+        self.assertEqual(caught.exception.status,422)
 
 class NativeAuthTests(unittest.TestCase):
     def test_native_pkce_apple_callback_state_and_logout(self):
@@ -196,12 +196,18 @@ class NativeAppleTests(unittest.TestCase):
             driver.exchange.assert_not_called()
             self.assertIn(message,driver.status()['error'])
 
-    def test_google_and_web_apple_without_native_sheet(self):
+    def test_web_apple_without_native_sheet(self):
         driver = self.driver(None)
         self.assertFalse(driver.status()['native_apple'])
-        self.assertEqual(driver.status()['providers'],['apple','google'])
-        apple_off = DriverAuth('https://provider.invalid','native',Mock(),native_apple=Mock())
-        self.assertIsNone(apple_off.native_apple)  # без apple_enabled нативный лист не используется
+        self.assertEqual(driver.status()['providers'],['apple'])
+        import time
+        self.assertTrue(driver.login()['pending'])  # без листа — веб-окно Auth0 с connection=apple
+        deadline = time.monotonic()+2
+        while not driver.native_browser.called and time.monotonic()<deadline:
+            time.sleep(.01)
+        url = driver.native_browser.call_args_list[0].args[0]
+        driver.logout()
+        self.assertIn('connection=apple', url)
 
     def test_token_exchange_requires_refresh_token(self):
         from app_core.community_auth import TOKEN_EXCHANGE

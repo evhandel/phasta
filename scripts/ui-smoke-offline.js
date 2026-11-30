@@ -184,7 +184,7 @@ let mark=performance.now();
 $('communityAccountEntry').click();
 await waitFor(()=>$('communityDialog').open&&$('communityAccount').textContent.trim()&&$('communityAccount').textContent!==t('Проверка входа…')&&$('communitySupport').textContent.trim(),'account status',15000);
 const account={seconds:Math.round(performance.now()-mark)/1000,status:$('communityAccount').textContent,support:$('communitySupport').textContent};
-require(!$('communityLogin').hidden,'Sign-in action missing');
+require(!$('communityApple').hidden,'Sign-in action missing');
 $('communityClose').click();
 require(!$('communityDialog').open,'Account dialog does not close');
 

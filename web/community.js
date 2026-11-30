@@ -131,10 +131,10 @@
       login();
     }
     function showAuth() {
-      // «Вход с Apple» — основной способ (нативный лист у подписанных сборок), Google — мелкой ссылкой.
-      const apple = !auth.authenticated && !!auth.providers?.includes('apple');
-      node('Apple').hidden = !apple;
-      node('Login').classList.toggle('text-button', apple);
+      // Единственный способ входа — «Вход с Apple» (нативный лист у подписанных сборок);
+      // кнопка communityLogin после входа служит только для «Выйти».
+      node('Apple').hidden = !!auth.authenticated || !('configured' in auth);
+      node('Login').hidden = !auth.authenticated;
       node('Apple').disabled = signingIn || publishing || !auth.configured;
       node('Delete').hidden = !auth.authenticated;
       node('Delete').disabled = publishing || signingIn;
@@ -142,7 +142,6 @@
       for (const toggle of node('List').querySelectorAll('.community-report-toggle')) toggle.hidden = !auth.authenticated;
       if (!auth.authenticated) closeReportPanels();
       node('DeletionCheck').hidden = !auth.deletion_pending;
-      node('Login').textContent = t(auth.authenticated ? 'Выйти' : 'Войти через Google');
       const waiting = signingInWith === 'apple' && auth.native_apple ? 'Подтверди вход в окне Apple.' : 'Заверши вход в открывшемся окне.';
       const label = auth.authenticated ? 'Вход выполнен' : signingIn ? waiting : !('configured' in auth) ? 'Проверка входа…' :
         auth.configured ? 'Для публикации войди в аккаунт.' : 'Для входа нужны Domain и Client ID приложения Phasta в Auth0.';
@@ -196,7 +195,7 @@
           await loadAuth(token);
           if (token === generation && mode === 'browse') await loadPublications();
         } else {
-          provider = provider || auth.providers?.[0] || 'google';
+          provider = provider || 'apple';
           signingInWith = provider;
           await api('community/login', {provider});
           if (token !== generation) return;
@@ -209,7 +208,7 @@
         if (token === generation) { afterLogin = null; signingIn = false; showAuth(); node('Account').textContent = error.message; }
       }
     }
-    node('Login').addEventListener('click', () => login(auth.authenticated ? undefined : 'google'));
+    node('Login').addEventListener('click', () => login());
     node('Apple').addEventListener('click', () => login('apple'));
     node('Delete').addEventListener('click', () => { node('DeleteConfirm').hidden = false; node('DeleteCancel').focus(); });
     node('DeleteCancel').addEventListener('click', () => { node('DeleteConfirm').hidden = true; node('Delete').focus(); });
@@ -442,7 +441,6 @@
       waitingSince = Date.now();
       showMode(next);
       node('Account').textContent = t('Проверка входа…');
-      node('Login').textContent = t('Войти через Google');
       setStatus('');
       node('DeleteConfirm').hidden = true;
       node('DeletionStatus').textContent = '';

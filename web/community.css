@@ -19,7 +19,7 @@
 .community-account { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px }
 .community-sign-in { display: flex; flex-wrap: wrap; gap: 8px }
 /* Кнопка по правилам Apple (HIG «Sign in with Apple»): чёрная, логотип + «Sign in with Apple»,
-   не меньше и не ниже кнопки Google. Логотип — системный символ U+F8FF шрифта macOS. */
+   единственная кнопка входа. Логотип — системный символ U+F8FF шрифта macOS. */
 .apple-sign-in { display: inline-flex; align-items: center; gap: 5px; background: #000; color: #fff; border-color: #000 }
 .apple-sign-in:hover:not(:disabled) { background: #1d1d1f; border-color: #1d1d1f }
 .apple-sign-in .apple-logo { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.1em; line-height: 1 }

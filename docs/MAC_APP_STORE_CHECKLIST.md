@@ -39,7 +39,7 @@ Apple Developer Program ещё не оформлена — подтвержде�
 18.11.2026. Локальных сертификатов и provisioning profiles нет; карточка
 App Store Connect не создана в рамках этой работы. Основные локальные сценарии проверены в ad-hoc
 Sandbox, полная готовность к магазинной поставке ещё не подтверждена.
-[LAP_SHARING.md](LAP_SHARING.md) описывает облако staging и Google-вход.
+[LAP_SHARING.md](LAP_SHARING.md) описывает облако staging и вход с Apple (Google удалён 30.11.2026).
 Исторические локальные проверки не закрывают проверки магазинной сборки.
 
 TestFlight [не обязателен](https://developer.apple.com/help/glossary/testflight-beta-testing/).
@@ -418,7 +418,8 @@ App Sandbox обязателен для Mac App Store; требования к �
 Правила Apple: [1.2, 4.8, 5.1.1](https://developer.apple.com/app-store/review/guidelines/).
 
 - [x] Проверить применимость Apple 4.8 по фактическому Google-входу. На 19.11.2026
-  исключения не найдено; выбран Sign in with Apple. Подготовлены выключенная по
+  исключения не найдено; выбран Sign in with Apple. С 30.11.2026 Google удалён,
+  Sign in with Apple — единственный вход, 4.8 больше не применяется. Подготовлены выключенная по
   умолчанию Apple connection и нативный ASWebAuthenticationSession.
 - [x] Настроить Sign in with Apple (веб-вариант через Auth0), 24.11.2026: Services ID
   `io.github.evhandel.phasta.signin`, ключ Sign in with Apple (Key ID — в phasta-cloud), Auth0 connection `apple` только

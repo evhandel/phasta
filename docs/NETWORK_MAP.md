@@ -19,13 +19,13 @@
    библиотека, импорт, анализ, сравнение, экспорт и «Сообщить о проблеме» —
    только loopback `127.0.0.1`. Внешние соединения начинаются при: выборе
    подложки Satellite (Esri), открытии окна «Аккаунт»/«Опубликовать»/«Сессии
-   сообщества» (наше облако и Auth0), входе (Auth0 → Google), публикации и
+   сообщества» (наше облако и Auth0), входе (Apple → Auth0), публикации и
    загрузке чужого круга (облако + S3-хранилище Tigris через Railway).
 2. **Аналитики и крэш-репортов нет**: ни SDK, ни собственных событий, ни
    отправки диагностики (проверено поиском по коду и lock-файлам зависимостей).
-3. **Сторонние получатели**: Esri (ArcGIS), Auth0 (Okta) и Google как IdP,
-   Railway (API + PostgreSQL, инфраструктура GCP, США по DPA), Tigris (Railway
-   Buckets). Apple — при входе через Sign in with Apple (включено 24.11.2026).
+3. **Сторонние получатели**: Esri (ArcGIS), Auth0 (Okta), Apple как единственный IdP
+   (Sign in with Apple; вход через Google удалён 30.11.2026), Railway (API + PostgreSQL,
+   инфраструктура GCP, США по DPA), Tigris (Railway Buckets).
 4. **Через публикацию кругов уходит точная GPS-траектория** (широта/долгота
    1001 точки на круг) вместе с публичным ником и идентификатором аккаунта;
    пакеты доступны любому, кто знает UUID публикации. Решение пользователя
@@ -45,7 +45,7 @@
 | 2 | Python backend, `app_backend/community.py` | Открыто окно сообщества (любой режим): `GET /v1/policy`; в режимах публикации/каталога ещё `GET /v1/tracks` | Наше облако `phasta-api-staging.up.railway.app` (Railway) | IP, `User-Agent: Phasta/<версия>`, `X-Phasta-Version`, `X-Phasta-Build` (с 30.11.2026, во всех запросах к `/v1/`, не к подписанным ссылкам хранилища); без токена | Работает: каталог трасс из локального кэша или списка в сборке |
 | 3 | Python backend, `app_core/community_auth.py` | Окно сообщества проверяет вход (`/api/v1/community/auth`), если access token истёк, а refresh token есть в Keychain | Auth0 tenant (регион US по имени домена), `POST /oauth/token`; при «Выйти» — `POST /oauth/revoke` (таймаут 5 с, с 24.11.2026) | refresh token, `client_id`; IP, User-Agent Python | Локальная часть работает; сообщество — как гость; выход локален при любой ошибке отзыва |
 | 4a | Оболочка, нативный лист Sign in with Apple (`AppleSignIn.swift`, только при праве applesignin, с 30.11.2026) | «Вход с Apple» / «Войти и опубликовать» | Apple (системный лист), затем backend → Auth0 `POST /oauth/token` (token exchange, код авторизации Apple) | Apple: подтверждение входа на Mac; Auth0: одноразовый код Apple, `client_id`, `audience`, `scope=openid offline_access`; имя и e-mail не запрашиваются | Работает без аккаунта |
-| 4 | Оболочка (ASWebAuthenticationSession, флаг `native_auth`) **или** системный браузер через `/usr/bin/open` (текущая сборка, loopback `127.0.0.1:43821`) | «Войти через Google» (и «Вход с Apple» без права applesignin) | Auth0 `/authorize` → Google OAuth → обратно; затем backend `POST /oauth/token` (code + PKCE) | Google-аккаунт пользователя (выбор и согласие у Google), IP, UA браузера, cookies браузера; `scope=openid offline_access`, `prompt=login` | Работает без аккаунта |
+| 4 | Оболочка (ASWebAuthenticationSession, флаг `native_auth`) **или** системный браузер через `/usr/bin/open` (текущая сборка, loopback `127.0.0.1:43821`) | «Вход с Apple» в сборке без права applesignin | Auth0 `/authorize` (`connection=apple`) → Apple → обратно; затем backend `POST /oauth/token` (code + PKCE) | Apple ID пользователя (вход на странице Apple), IP, UA, эфемерная сессия браузера; `scope=openid offline_access`, `prompt=login` | Работает без аккаунта |
 | 5 | Python backend | Публикация | Облако `POST /v1/drafts`, `POST /v1/drafts/{id}/complete` (Bearer JWT) | ник, `configuration_id`, номера кругов, размер и SHA-256 пакетов, `request_id` | — |
 | 6 | Python backend | Публикация (после черновика) | S3-хранилище (Railway Buckets на Tigris, endpoint вида `t3.storageapi.dev`) по presigned PUT, срок 300 с | gzip-пакет круга: номер, официальное время, длина, 1001 точка `time_ms`, `speed_kmh`, `latitude_deg`, `longitude_deg`, при наличии `rpm`; IP, UA Python | — |
 | 7 | Python backend | Выбор трассы/конфигурации в «Сессиях сообщества» | Облако `GET /v1/publications?configuration_id=…` (с JWT, если вошёл) | `configuration_id`; JWT (subject) при входе | — |
@@ -130,7 +130,7 @@ PostgreSQL (Railway, том проекта):
 
 | Таблица | Поля с персональными данными | Срок хранения в коде |
 | --- | --- | --- |
-| `publications` | `owner_subject` (Auth0 `sub`, для Google вида `google-oauth2|<Google ID>`), `nickname`, `configuration_id`, `request_id`, даты | Пока аккаунт существует. Снятые (`withdrawn`) строки с ником и subject остаются ради идемпотентности до удаления аккаунта — решение 24.11.2026 (вопрос №5); объекты удаляются через ~310 с |
+| `publications` | `owner_subject` (Auth0 `sub` вида `apple|<Apple ID>`; у публикаций до 30.11.2026 возможен `google-oauth2|<Google ID>`), `nickname`, `configuration_id`, `request_id`, даты | Пока аккаунт существует. Снятые (`withdrawn`) строки с ником и subject остаются ради идемпотентности до удаления аккаунта — решение 24.11.2026 (вопрос №5); объекты удаляются через ~310 с |
 | `laps` | хэш, размер, официальное время, `has_rpm` | вместе с публикацией |
 | `nickname_reviews` | subject, ник, решение | до удаления аккаунта (в том числе отклонённые) |
 | `reports` | subject автора жалобы, UUID публикации, причина, даты | открытые — до решения оператора или удаления аккаунта (автора жалобы или публикации); закрытые — 30 дней после решения |
@@ -146,7 +146,7 @@ PostgreSQL (Railway, том проекта):
 записи хранятся, пока оператор не удалит их вручную (исходный `sub` в журнал
 не попадает).
 
-Сервер **не получает** e-mail, имя или фото из Google: API видит только JWT
+Сервер **не получает** e-mail, имя или фото: API видит только JWT
 (`sub`, `iss`, `aud`, `iat`, `exp`). Публичный каталог
 (`GET /v1/publications`) отдаёт гостям ник, дату, время кругов и наличие RPM;
 пакеты (с траекторией) — любому, кто знает UUID и номер круга, через
@@ -208,8 +208,8 @@ presigned-ссылку (гость тоже может, `required=False`).
 снимки, если они были сделаны (≤ 30 дней), а также вне нашего
 контроля — Railway HTTP-логи (7 дней, Hobby), журналы Auth0 (1 день на Free),
 резервные копии Railway и Auth0 (сроки не опубликованы), уже скачанные другими
-пользователями пакеты, разрешение «Phasta/Auth0» в Google-аккаунте пользователя
-(удаление профиля Auth0 его не отзывает).
+пользователями пакеты, запись «Phasta» в разделе «Вход с Apple» настроек Apple ID
+(удаление профиля Auth0 её не убирает; пользователь может удалить её сам).
 
 ### Сторонние процессоры облака
 
@@ -217,9 +217,8 @@ presigned-ссылку (гость тоже может, `required=False`).
 | --- | --- | --- | --- | --- |
 | Railway Corp. (Сан-Франциско, США) | Хостинг API, PostgreSQL, HTTP-ingress, логи; тариф Hobby | Основная обработка в США; инфраструктура GCP ([DPA](https://railway.com/legal/dpa)). Регионы: Калифорния, Вирджиния, Амстердам, Сингапур; по умолчанию сервис создаётся в «preferred region» из Account Settings аккаунта ([регионы](https://docs.railway.com/reference/deployment-regions)), фиксированного региона по умолчанию нет. **Проект phasta-cloud — EU West (Амстердам, Нидерланды)**: Postgres (`europe-west4`) и `phasta-api`, проверено в кабинете 24.11.2026 | всё из таблиц выше; IP/UA/путь в HTTP-логах | Логи 7 дней (Hobby); ежедневные бэкапы платформы, срок не указан |
 | Tigris (через Railway Buckets) | Хранилище пакетов кругов и журнала удалений | Бакет `phasta-laps` — EU West (Амстердам, Нидерланды), проверено в кабинете 24.11.2026; регион бакета не меняется после создания | пакеты с GPS, журнал; IP/UA при presigned-запросах | Логи доступа Tigris не описаны |
-| Auth0 (Okta) | Вход, профили, refresh tokens; тариф Free (на 24.11.2026 — пробный период с функциями сверх Free, осталось 10 дней, затем Free) | Tenant в регионе US (US-5, Development), проверено в кабинете 24.11.2026 | профиль Google (e-mail, имя, фото, `last_ip`, `last_login`, `logins_count`, identities), журналы входа | Журналы: Free 1 день ([pricing](https://auth0.com/pricing), «Log Retention»); Starter 1, Essentials 5, Professional 10, Enterprise 30 ([Auth0](https://auth0.com/docs/deploy-monitor/logs/log-data-retention)); бэкапы — не найдены |
-| Google | IdP | Google | факт входа в приложение Phasta/Auth0; Google передаёт Auth0 e-mail, признак подтверждения, имя и фото ([Auth0 Google](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/google)) | по политике Google |
-| Apple | IdP Sign in with Apple (через Auth0) | Apple | только идентификатор Apple (`sub`); имя и e-mail не запрашиваются | по политике Apple |
+| Auth0 (Okta) | Вход, профили, refresh tokens; тариф Free (на 24.11.2026 — пробный период с функциями сверх Free, осталось 10 дней, затем Free) | Tenant в регионе US (US-5, Development), проверено в кабинете 24.11.2026 | профиль Apple без имени и e-mail (`user_id`, `last_ip`, `last_login`, `logins_count`, identities), журналы входа; у двух прежних Google-аккаунтов — профиль Google до их удаления | Журналы: Free 1 день ([pricing](https://auth0.com/pricing), «Log Retention»); Starter 1, Essentials 5, Professional 10, Enterprise 30 ([Auth0](https://auth0.com/docs/deploy-monitor/logs/log-data-retention)); бэкапы — не найдены |
+| Apple | Единственный IdP: Sign in with Apple (нативный лист или веб-окно, затем Auth0) | Apple | только идентификатор Apple (`sub`); имя и e-mail не запрашиваются | по политике Apple |
 | Esri | Спутниковая подложка (клиент, не облако) | ArcGIS Online — Azure и AWS ([Trust Center](https://trust.arcgis.com/en/privacy/privacy-tab-intro.htm)); данные могут обрабатываться в США и других странах | IP, UA, ключ приложения, координаты тайлов | Лог-файлы с IP Esri описывает общо, срока нет ([Privacy Statement](https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement)); Customer Data не используется для рекламы ([Supplement](https://www.esri.com/en-us/privacy/privacy-statements/privacy-supplement)) |
 
 ## 4. Получатели подробнее
@@ -237,16 +236,16 @@ presigned-ссылку (гость тоже может, `required=False`).
   при включении спутниковой подложки Esri получает IP-адрес, User-Agent и
   координаты запрошенных тайлов.
 
-### Auth0 и Google
+### Auth0 и Apple
 
-- `scope=openid offline_access` — приложение не просит `email`/`profile`, но
-  Auth0 Google connection сама получает профиль Google и хранит его в Auth0
-  (e-mail, имя, фото, `last_ip`, `last_login`, счётчик входов, identities;
-  иногда — access token провайдера) ([структура профиля](https://auth0.com/docs/manage-users/user-accounts/user-profiles/user-profile-structure)).
-  Значит, e-mail и имя **собираются нашим процессором**, хотя наш сервер их не видит.
-- Текущий поток входа — системный браузер (loopback): cookies Auth0/Google
-  остаются в браузере пользователя. Нативный ASWebAuthenticationSession
-  (`native_auth`) использует эфемерную сессию.
+- С 30.11.2026 вход только через Apple; Google connection выключена для «Phasta».
+  `scope=openid offline_access`, у Apple не запрашиваются ни имя, ни e-mail, поэтому
+  в Auth0 профиль без них (`user_id`, `last_ip`, `last_login`, счётчик входов,
+  identities) ([структура профиля](https://auth0.com/docs/manage-users/user-accounts/user-profiles/user-profile-structure)).
+  Два прежних Google-профиля (с e-mail, именем и фото) остаются в Auth0, пока
+  оператор их не удалит.
+- Подписанная сборка входит нативным листом Apple без браузера; без права
+  applesignin — ASWebAuthenticationSession с эфемерной сессией (`native_auth`).
 - «Выйти» (с 24.11.2026): backend читает refresh token через Keychain-мост
   оболочки, удаляет его из Keychain и затем вне блокировки отправляет
   `POST https://<domain>/oauth/revoke` с JSON `{client_id, token}` (публичный
@@ -306,8 +305,8 @@ Apple — передача с устройства с доступом для н
 
 | Категория Apple → тип | Собирается? | Связано с пользователем | Tracking | Что именно / комментарий |
 | --- | --- | --- | --- | --- |
-| Contact Info → Email Address | Да, при входе через Google (Auth0 хранит профиль Google; Apple e-mail не передаёт) | Да | Нет | Наш сервер e-mail не видит, но Auth0 — наш процессор. **Решение:** раскрывать (рекомендуется) |
-| Contact Info → Name | Да (имя из профиля Google в Auth0) | Да | Нет | То же. **Решение:** раскрывать; альтернатива — ограничить атрибуты Google connection в Auth0 и проверить |
+| Contact Info → Email Address | Нет (с 30.11.2026: вход только с Apple без запроса e-mail) | — | Нет | Прежде собирался Auth0 при входе через Google. Перед заполнением App Privacy удалить два прежних Google-профиля из Auth0 |
+| Contact Info → Name | Нет (у Apple имя не запрашивается) | — | Нет | То же |
 | Identifiers → User ID | Да: Auth0 `sub` и публичный ник | Да | Нет | Ник Apple относит к User ID (screen name/handle) |
 | Location → Precise Location | Да, при публикации кругов: GPS 1001 точка/круг | Да (через subject и ник) | Нет | Траектория — место пользователя во время заезда с точностью лучше 3 знаков; пакеты доступны любому, кто знает UUID публикации. **Решено 24.11.2026:** раскрывать как Precise Location, цель App Functionality, связано с пользователем, без трекинга |
 | Location → Coarse Location | Нет | — | Нет | IP в логах Railway/Auth0 не используется для геолокации; координаты тайлов Esri — просматриваемая область, не положение устройства. **Решено 24.11.2026:** не раскрывать; Esri описывается в Privacy Policy (вопрос №6) |
@@ -377,9 +376,10 @@ Privacy Policy (вопрос №6).
     ников на production не развёрнуты. **Остаётся условием (24.11.2026):** App
     Privacy и политику заполнять по кандидату и развёрнутому серверу. 25.11.2026 эти
     функции на сервере развёрнуты.
-11. **Google-разрешение** остаётся в аккаунте Google пользователя после удаления
-    профиля Auth0. **Решено 24.11.2026:** указать в инструкции по удалению и в
-    политике (как отозвать доступ в настройках Google-аккаунта).
+11. **Разрешение у провайдера входа** остаётся после удаления профиля Auth0.
+    **Решено 24.11.2026** для Google; с 30.11.2026 Google удалён, и то же относится к
+    Apple: в инструкции по удалению и в политике указать, как убрать Phasta в
+    настройках Apple ID («Вход с Apple»).
 12. **Бэкапы облака.** **Решено 24.11.2026:** собственного расписания нет;
     ручной снимок сервера перед рискованными операциями, удаляется
     после них (не старше 30 дней). В политике — ежедневные бэкапы платформы Railway
