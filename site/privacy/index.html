@@ -12,147 +12,148 @@
 <header class="top"><a class="brand" href="../">Phasta</a><nav><a href="../support/">Support</a><a href="../map-terms/">Map terms</a></nav></header>
 
 <h1>Privacy Policy</h1>
-<p class="meta">Effective: [DATE OF PUBLICATION] · Draft of 30 November 2026</p>
+<p class="meta">Last updated: 30 November 2026</p>
+
+<p>Phasta is a free app, made by one person in their spare time. It is not made by a company. There are no ads, no
+analytics and no tracking, and I don’t sell anything to anyone. This page explains what happens to your data. If
+anything is unclear, write to me at <a href="mailto:evhandel@gmail.com">evhandel@gmail.com</a>.</p>
 
 <div class="note">
-<p><strong>In short.</strong> Phasta works on your Mac. Your recordings, library, notes and settings stay on your Mac.
-Phasta has no analytics, no advertising, no tracking, and we do not sell data.
-Data leaves your Mac only when you choose to do one of these things: turn on the satellite map, sign in to the
-community, publish laps or view other people’s laps.</p>
+<p><strong>The short version.</strong> Everything stays on your Mac unless you decide otherwise. Data leaves your
+Mac only in these cases:</p>
+<ul>
+<li>you turn on the satellite map;</li>
+<li>you sign in to the community;</li>
+<li>you publish laps;</li>
+<li>you look at laps other people published.</li>
+</ul>
 </div>
 
-<h2>Who we are</h2>
-<p>Phasta is developed by [OWNER LEGAL NAME], an individual developer (“we”). For any question about this policy or your data,
-write to <a href="mailto:evhandel@gmail.com">evhandel@gmail.com</a>.</p>
-
-<h2>Data that stays on your Mac</h2>
+<h2>What stays on your Mac</h2>
 <ul>
-<li><strong>Your library.</strong> This covers recordings imported from files or downloaded from a MyChron device,
-the analysis results, lap and sector layouts, driver, vehicle and event notes, and settings. All of it is stored in
-the app’s folder on your Mac. We do not receive it.</li>
-<li><strong>Diagnostic reports.</strong> “Report a Problem” saves a text report to a file you choose. Phasta does not send it.
-If you email it to us, we receive what you sent. We use it only to answer you and fix the problem, and we delete it
-when it is no longer needed. Before saving, the report is cleaned of tokens, keys, passwords, email addresses and
-your user and Mac names. It never contains recordings or GPS data.</li>
-<li><strong>Sign-in token.</strong> If you sign in, a sign-in (refresh) token is stored in the macOS Keychain on your Mac.</li>
+<li><strong>Your library.</strong> This means your recordings, the analysis, the lap and sector layouts, your notes
+about drivers, cars and events, and your settings. All of it lives in the app’s folder on your Mac, and I never see it.</li>
+<li><strong>Problem reports.</strong> “Report a Problem” saves a text file wherever you choose. Phasta doesn’t send it
+anywhere. If you email it to me, I use it only to help you and fix the bug, and I delete it afterwards. Before
+saving, the report removes tokens, keys, passwords, email addresses, and your user and Mac names. It never contains
+recordings or GPS data.</li>
+<li><strong>Your sign-in.</strong> If you sign in, your sign-in token is kept in the macOS Keychain.</li>
 </ul>
 
-<h2>MyChron and your local network</h2>
-<p>Phasta connects to your MyChron directly over its Wi-Fi network and only reads data from it: the list of recordings
-and the files you choose to download. This traffic stays on your local network and does not go to the internet.</p>
+<h2>Your MyChron</h2>
+<p>Phasta talks to your MyChron directly over the device’s own Wi-Fi. It only reads the list of recordings and the
+files you choose to download. This traffic stays on your local network and never goes to the internet.</p>
+<p>macOS asks for two permissions:</p>
 <ul>
-<li><strong>Location permission.</strong> macOS requires it for apps that show the names of nearby Wi-Fi networks.
-Phasta uses it only for that. It does not request your coordinates and does not store network names.</li>
-<li><strong>Local Network permission.</strong> Needed to find the device on your network.</li>
+<li><strong>Location.</strong> macOS only shows nearby Wi-Fi network names to apps that have this permission. That’s
+the only reason Phasta asks for it. It doesn’t read your coordinates and doesn’t store network names.</li>
+<li><strong>Local Network.</strong> Phasta needs this to find the device on the network.</li>
 </ul>
 
-<h2>Satellite map (Esri)</h2>
-<p>By default, the map shows only lap trajectories on a plain background. If you switch the map to “Satellite”,
-your Mac requests imagery tiles directly from Esri’s ArcGIS service. Like any web server, Esri receives your
-IP address and standard request information (user agent, language). It also receives the app’s access credential
-and the coordinates and zoom level of the tiles, which show the area you are viewing (usually the track).
-Esri does not receive your recordings, telemetry, or driver names. Esri processes this data under its own
-<a href="https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement">Privacy Statement</a> and
-does not publish how long it keeps these logs. See also the <a href="../map-terms/">Map terms</a>.</p>
-
-<h2>Community account (optional)</h2>
-<p>You do not need an account to use Phasta. To publish laps or to report and block other users’ publications,
-you sign in with Apple.</p>
+<h2>Satellite map</h2>
+<p>By default, laps are drawn on a plain background. If you switch the map to “Satellite”, your Mac downloads imagery
+directly from Esri’s ArcGIS service. Like any website, Esri then sees:</p>
 <ul>
-<li>Sign-in is handled by Apple and by our authentication provider, Auth0 (Okta). We do not ask Apple for your name or email,
-so neither we nor Auth0 receive them.</li>
-<li>Auth0 keeps an account identifier linked to your Apple ID, along with the date of your last sign-in, the number of
-sign-ins and the IP address of your last sign-in. Auth0 keeps its sign-in logs for about 1 day on our current plan.</li>
-<li>Our server only sees that account identifier. It never sees your Apple ID email.</li>
+<li>your IP address and basic request details, such as your browser and language;</li>
+<li>the app’s access key;</li>
+<li>which map tiles you look at, which usually means the track you’re viewing.</li>
+</ul>
+<p>Esri never gets your recordings, telemetry or names. Esri handles this data under its own
+<a href="https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement">privacy statement</a>, and it doesn’t
+say how long it keeps these logs. See also the <a href="../map-terms/">map terms</a>.</p>
+
+<h2>Community (optional)</h2>
+<p>You don’t need an account to use Phasta. You need one only to publish laps, or to report or block other people’s
+publications.</p>
+<ul>
+<li>You sign in with Apple. The sign-in goes through Auth0 (Okta), a sign-in provider.</li>
+<li>Phasta asks Apple for neither your name nor your email, so neither I nor Auth0 receive them.</li>
+<li>Auth0 keeps an account ID linked to your Apple ID, when you last signed in, how many times you have signed in,
+and the IP address of your last sign-in. Its sign-in logs are kept for about a day.</li>
+<li>My server only sees that account ID.</li>
 </ul>
 
 <h2>Publishing laps</h2>
-<p>When you publish, Phasta sends the following to our server:</p>
+<p>When you publish, Phasta sends these to my server:</p>
 <ul>
-<li>the public nickname you choose;</li>
-<li>the track and configuration;</li>
-<li>the selected laps, each with its number, official lap time and length;</li>
-<li>for each lap, about 1,000 points of time, speed and <strong>GPS position</strong>, plus engine RPM if the recording has it.</li>
+<li>the nickname you choose;</li>
+<li>the track and its configuration;</li>
+<li>for each lap you pick, its number, official time and length;</li>
+<li>for each lap, about 1,000 samples of time, speed and <strong>GPS position</strong>, plus RPM if your recording has it.</li>
 </ul>
-<p>Your notes, original recording files and the rest of your library are never sent.</p>
-<p><strong>Published laps are public.</strong> The community catalog shows your nickname, date and lap times to anyone.
-Anyone who opens a published lap can see and download its GPS trajectory, which shows where you drove on the track
-during that lap. Other users can keep copies they have already downloaded, and we cannot delete those copies.
-You can withdraw a publication at any time.</p>
+<p>Your notes, your original files and the rest of your library are never sent.</p>
+<p><strong>Published laps are public.</strong> Anyone can see your nickname, the date and your lap times. Anyone who
+opens a published lap can see and download its GPS line, that is, where you drove on the track during that lap. You
+can withdraw a publication at any time. I can’t delete copies that other people have already downloaded.</p>
 
 <h2>Reports and blocks</h2>
-<p>If you report a publication, we store your account identifier, the publication and the reason you selected from
-the list. If you block an author, we store that block so their publications stay hidden for you. We use reports only
-to moderate content. We may hide a nickname or publication, or block an author who breaks the rules.</p>
+<p>If you report a publication, I store your account ID, which publication you reported and the reason you picked. If
+you block someone, I store the block so their laps stay hidden from you. I read reports only to keep the community
+clean. If someone breaks the rules, I can hide a nickname or publication, or block its author.</p>
 
-<h2>Technical data on our server</h2>
-<p>Our server receives your IP address and the app version with each request. Our hosting provider’s HTTP logs record
-the IP address, user agent, request path and time. They are kept for 7 days. We do not use them to track
-users. We use them only to keep the service running and secure.</p>
+<h2>Server logs</h2>
+<p>My server sees your IP address and the app version with each request. The hosting provider keeps basic HTTP logs
+(IP address, user agent, request path and time) for 7 days. I don’t use them to follow anyone. They exist to keep the
+service running and safe.</p>
 
-<h2>Where data is stored and who processes it</h2>
+<h2>Who handles the data</h2>
 <table>
-<tr><th>Provider</th><th>Purpose</th><th>Location</th></tr>
-<tr><td>Railway Corp.</td><td>Hosting of our API and database, HTTP logs</td><td>EU (Amsterdam, Netherlands); the company is in the USA</td></tr>
-<tr><td>Tigris Data (via Railway)</td><td>Storage of published lap files</td><td>EU (Amsterdam, Netherlands)</td></tr>
-<tr><td>Auth0 (Okta)</td><td>Sign-in and accounts</td><td>USA</td></tr>
-<tr><td>Apple</td><td>Sign in with Apple</td><td>Under <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a></td></tr>
-<tr><td>Esri</td><td>Satellite imagery, only if you turn it on</td><td>USA and other countries</td></tr>
+<tr><th>Service</th><th>What for</th><th>Where</th></tr>
+<tr><td>Railway</td><td>Runs my server and database, and keeps the HTTP logs</td><td>EU (Amsterdam). The company is based in the USA.</td></tr>
+<tr><td>Tigris (via Railway)</td><td>Stores published lap files</td><td>EU (Amsterdam)</td></tr>
+<tr><td>Auth0 (Okta)</td><td>Handles sign-in and accounts</td><td>USA</td></tr>
+<tr><td>Apple</td><td>Sign in with Apple</td><td>See <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a></td></tr>
+<tr><td>Esri</td><td>Provides satellite imagery, only if you turn it on</td><td>USA and other countries</td></tr>
 </table>
-<p>Some of these providers process data outside your country, including in the USA. They do so under their data processing terms.</p>
+<p>Some of these services process data outside your country, including in the USA, under their own data processing terms.</p>
 
-<h2>How long we keep data</h2>
+<h2>How long things are kept</h2>
 <table>
-<tr><th>Data</th><th>Kept</th></tr>
+<tr><th>What</th><th>For how long</th></tr>
 <tr><td>Published laps</td><td>Until you withdraw them or delete your account. The files are removed within about 5 minutes.</td></tr>
-<tr><td>Withdrawn publications (record without lap files: nickname, account identifier, dates)</td><td>Until you delete your account</td></tr>
-<tr><td>Nickname review decisions, your blocks</td><td>Until you delete your account (blocks also until you reset them)</td></tr>
-<tr><td>Reports</td><td>Open reports until a moderator resolves them or the account is deleted; resolved reports for 30 days</td></tr>
-<tr><td>Hosting HTTP logs</td><td>7 days</td></tr>
+<tr><td>Withdrawn publications (nickname, account ID and dates, without the lap files)</td><td>Until you delete your account</td></tr>
+<tr><td>Nickname decisions and your blocks</td><td>Until you delete your account. You can also reset your blocks at any time.</td></tr>
+<tr><td>Reports</td><td>Open reports stay until I resolve them or the account is deleted. Resolved reports are kept for 30 days.</td></tr>
+<tr><td>Server HTTP logs</td><td>7 days</td></tr>
 <tr><td>Auth0 sign-in logs</td><td>About 1 day</td></tr>
-<tr><td>Provider backups</td><td>Our hosting provider makes daily platform backups. It does not publish how long it keeps them.</td></tr>
+<tr><td>Hosting backups</td><td>The hosting provider makes daily backups and doesn’t say how long it keeps them.</td></tr>
 </table>
 
 <h2>Deleting your account</h2>
-<p>In Phasta, open Account → “Delete account…”. Deletion starts within a few minutes. It removes:</p>
+<p>In Phasta, go to Account → “Delete account…”. Within a few minutes, everything tied to your account is deleted from
+my server and from Auth0:</p>
 <ul>
-<li>your Auth0 profile;</li>
-<li>all your publications and lap files;</li>
-<li>reports you filed and reports about your publications;</li>
-<li>blocks in both directions;</li>
+<li>your profile;</li>
+<li>your publications and lap files;</li>
+<li>reports you made and reports about your laps;</li>
+<li>blocks, in both directions;</li>
 <li>moderation records.</li>
 </ul>
-<p>Your local library is not touched. Phasta gives you a receipt to check the status of the deletion.
-After deletion, the following remain:</p>
+<p>Your local library isn’t touched. Phasta gives you a receipt, so you can check that the deletion has finished.</p>
+<p>A few things remain for a while:</p>
 <ul>
-<li>a record that a deletion took place. It contains a one-way hash of the account identifier, the request ID and the
-date, and it lets us re-apply the deletion if a backup is ever restored. We keep the hash of the request and its receipt
-for 30 days and the deletion record until we remove it manually;</li>
-<li>provider logs and backups, until they expire;</li>
-<li>copies that other users downloaded earlier.</li>
+<li>A note that a deletion happened. It holds a one-way hash of your account ID, the request ID and the date, so the
+deletion can be repeated if I ever restore a backup. The hash of the request and its receipt is kept for 30 days. The
+note itself stays until I remove it by hand.</li>
+<li>Provider logs and backups, until they expire.</li>
+<li>Copies other people already downloaded.</li>
 </ul>
-<p>To also remove Phasta from your Apple ID, open Apple ID settings → Sign in with Apple, choose Phasta and stop using it.</p>
+<p>To also remove Phasta from your Apple ID, open your Apple ID settings → Sign in with Apple.</p>
 
-<h2>Legal bases and your rights</h2>
-<p>We process community data to provide the features you ask for (performance of a contract). We process logs,
-reports and blocks for security and to moderate content (legitimate interests). Depending on where you live, you may
-have these rights:</p>
-<ul>
-<li>access your data, correct it or delete it;</li>
-<li>restrict or object to its processing;</li>
-<li>receive your data in a portable form;</li>
-<li>complain to your data protection authority.</li>
-</ul>
-<p>Write to <a href="mailto:evhandel@gmail.com">evhandel@gmail.com</a>. Most data can be withdrawn or deleted directly in the app.</p>
+<h2>Your rights</h2>
+<p>Wherever you live, you can ask me what data I have about you. You can also ask me to correct it, to delete it, or
+to give you a copy. Just write to <a href="mailto:evhandel@gmail.com">evhandel@gmail.com</a>. Most of it you can withdraw or delete yourself in the app. If you’re in
+the EU or UK, you can also complain to your local data protection authority.</p>
+<p>For the record: I process community data because you asked to use those features. I keep logs, reports and blocks
+to keep the service secure and the community clean.</p>
 
-<h2>Children</h2>
-<p>Community features are not intended for children under 16. We do not knowingly collect data from them.</p>
+<h2>Kids</h2>
+<p>The community features aren’t meant for children under 16, and I don’t knowingly collect their data.</p>
 
 <h2>Changes</h2>
-<p>If this policy changes, we will publish the new version on this page with a new effective date. We will mention
-significant changes in the app’s release notes.</p>
+<p>If this policy changes, I’ll update this page and its date. I’ll also mention bigger changes in the app’s release notes.</p>
 
-<footer>Phasta is an independent app and is not affiliated with, endorsed by or sponsored by AiM Tech.</footer>
+<footer>Phasta is an independent app. It isn’t made by, or connected with, AiM Tech.</footer>
 </main>
 </body>
 </html>
