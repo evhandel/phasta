@@ -34,7 +34,7 @@
     return result.version.sector_names.map((name,index)=>({name,ms:lap?.sector_ms?.[index]??null,
       best:!!(active&&result.summary?.sources?.[index]?.lap_ids?.includes(lapId)),reason:lap?.reason_code||lap?.reason||''}));
   }
-  // Совпадает с серверной проверкой уникальности: регистр и лишние пробелы не важны.
+  // Matches the server-side uniqueness check: case and extra spaces do not matter.
   const trackKey=name=>String(name||'').trim().split(/\s+/).join(' ').toLocaleLowerCase();
   function trackForName(tracks, name) {const key=trackKey(name);return key?tracks.find(track=>trackKey(track.name)===key)||null:null;}
   function duplicateTrackIds(tracks) {
@@ -46,10 +46,10 @@
     const latest=[...sessions].sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''))[0];
     return latest?.status==='ready'&&latest.full_lap_count>0&&!latest.sector_binding?.configuration_id?latest:null;
   }
-  // Карточки списка «Трассы»: каждая трасса из сессий библиотеки (по названию, без учёта регистра и
-  // лишних пробелов) и каждая локальная трасса с конфигурациями, даже без сессий. Сначала — трассы
-  // с самыми свежими сессиями, затем трассы без сессий по названию. У тёзок в local_tracks сессии
-  // достаются первой из них.
+  // Cards of the "Tracks" list: each track from the library sessions (by name, ignoring case and
+  // extra spaces) and each local track with configurations, even without sessions. First the tracks
+  // with the freshest sessions, then tracks without sessions by name. For namesakes in local_tracks the
+  // sessions go to the first of them.
   function trackCards(tracks, sessions) {
     const sessionName=session=>session.track_display||session.track||'';
     const cards=new Map(), byRecent=[...sessions].sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
@@ -60,7 +60,7 @@
       if(!card.outline.length&&Array.isArray(session.track_outline)&&session.track_outline.length>=2)card.outline=session.track_outline;
     }
     const result=[...cards.values()], extra=[];
-    // Порядок API (название, id) стабилен: сессии достаются одной и той же из тёзок.
+    // The API order (name, id) is stable: sessions always go to the same one of the namesakes.
     for(const track of tracks) {
       const card=cards.get(trackKey(track.name));
       if(card&&!card.track){card.track=track;card.name=track.name;card.configurations=track.configurations;continue;}
@@ -68,8 +68,8 @@
     }
     return [...result,...extra.sort((a,b)=>String(a.name).localeCompare(String(b.name))||a.key.localeCompare(b.key))];
   }
-  // Плашка пересчёта сессий конфигурации: доля — завершённые задания плюс ход идущих; задание,
-  // которого уже нет в очереди, считается завершённым. Ошибки перечисляются, плашка с ними не прячется сама.
+  // Configuration session recalculation badge: the fraction is finished jobs plus the progress of running ones; a job
+  // no longer in the queue counts as finished. Errors are listed; a badge with them does not hide by itself.
   function recalcToastModel(ids, jobs) {
     const byId=new Map(jobs.map(job=>[job.id,job])), total=ids.length;
     const rows=ids.map(id=>byId.get(id)||{id,status:'completed',progress:1});
@@ -79,24 +79,24 @@
     const fraction=total?(done+failed.length+active.reduce((sum,job)=>sum+Math.max(0,Math.min(1,Number(job.progress)||0)),0))/total:1;
     return {state:active.length?'running':failed.length?'warning':'done',total,done,failed,fraction};
   }
-  // Адрес новой разметки трассы (сразу черновик). Уникальный `new` гарантирует hashchange, даже если черновик уже открыт.
+  // URL of a new track layout (a draft right away). A unique `new` guarantees hashchange even if the draft is already open.
   function createTrackHash(name, sourceId, now) {
     return '#tracks&new='+now+(name!=null?'&track='+encodeURIComponent(name):'')+(sourceId?'&source='+encodeURIComponent(sourceId):'');
   }
-  // Куда уходит «Отмена» редактора разметки: правки отброшены, редактор закрыт. И у сохранённой
-  // конфигурации, и у несохранённого черновика — назад к сессии, из которой пришли, иначе к списку
-  // трасс без выбора. Черновик открывается сразу, без промежуточной формы, поэтому отмена не может
-  // вести на адрес создания: он снова открыл бы черновик. Адрес всегда отличается от текущего:
-  // раньше «Отмена» перерисовывала тот же редактор, и при неизменённой конфигурации ничего не происходило.
+  // Where the editor's "Cancel" goes: edits are discarded, the editor is closed. For both a saved
+  // configuration and an unsaved draft — back to the session we came from, otherwise to the track list
+  // without a selection. The draft opens right away, without an intermediate form, so cancel cannot
+  // lead to the creation URL: it would open the draft again. The URL always differs from the current one:
+  // "Cancel" used to redraw the same editor, and with an unchanged configuration nothing happened.
   function cancelEditorHash({hash='', sourceId='', now=Date.now()}={}) {
     const target=sourceId?'#session='+encodeURIComponent(sourceId):'#tracks';
     return target===hash?'#tracks&new='+now:target;
   }
   const sessionKey=session=>session.id||session.session_id;
   const sessionTrack=session=>session?.track_display||session?.track||'';
-  // Опорная сессия нового черновика: сессия-источник, если она готова и относится к этой трассе
-  // (или трасса не задана), иначе последняя готовая сессия трассы с полными кругами. Пустая
-  // строка — подставить нечего, тогда показывается форма выбора с пояснением.
+  // Reference session of a new draft: the source session if it is ready and belongs to this track
+  // (or no track is set), otherwise the track's latest ready session with full laps. An empty
+  // string means there is nothing to substitute, so the selection form with an explanation is shown.
   function draftReferenceSession(sessions, trackName, sourceId='') {
     const ready=sessions.filter(session=>session.status==='ready'&&(trackName==null||trackKey(sessionTrack(session))===trackKey(trackName)))
       .sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
@@ -105,7 +105,7 @@
     const latest=ready.find(session=>session.full_lap_count>0);
     return latest?sessionKey(latest):'';
   }
-  // Имя новой конфигурации по умолчанию не повторяет уже существующие у трассы: «Основная конфигурация 2» и т. д.
+  // The default name of a new configuration does not repeat existing ones of the track: "Основная конфигурация 2", etc.
   function uniqueConfigurationName(base, names=[]) {
     const taken=new Set(names.map(trackKey));
     if(!taken.has(trackKey(base)))return base;
@@ -153,12 +153,12 @@
     }
     let calculationJobs=[], calculationSignature='', starting=new Set(), handledJobs=new Set(), calculationErrors=new Map();
     let recalcBatch=null, recalcHideTimer=0, braking={key:'',data:null}, showBraking=true, createTrack=null, notice='', sessionId='', result=null, sessionEpoch=0, editorEpoch=0, tracks=[], draft=null, configuration=null, dirty=false, sourceId='', activeGate=0, busy=false, fetchedSessions=[], draftMoreOpen=false;
-    // Список сессий приложения; если «Трассы» открыты по адресу до первого опроса библиотеки — свой запрос.
+    // The app session list; if "Tracks" is opened by URL before the first library poll — its own request.
     const allSessions=()=>{const rows=getSessions();return rows.length?rows:fetchedSessions;};
     const reasonKeys={raw_gps_unavailable:'Исходные GPS-данные недоступны. Повтори анализ записи.',partial_lap:'Неполный круг',invalid_boundaries:'Некорректные официальные границы круга',missing_boundary:'Нет достоверных соседних GPS-отсчётов на границе круга',invalid_gps:'Недостоверный GPS-отсчёт внутри круга или у его границы',gps_time:'Дубликат или обратный ход времени GPS',gps_gap:'Разрыв GPS превышает допустимый интервал записи',gps_jump:'Скачок GPS: скорость перемещения превышает допустимую',start_mismatch:'Официальный старт/финиш несовместим с разметкой',geometry_mismatch:'Траектория несовместима с конфигурацией трассы',reverse_direction:'Обратное направление движения',missing_gate:'Нет пересечения границы в нужном участке трассы',ambiguous_gate:'Неоднозначное или повторное пересечение границы',reverse_gate:'Пересечение границы против направления движения',gate_order:'Нарушен порядок прохождения границ'};
     function reason(value) {return t(reasonKeys[value]||value||'Недостаточно данных');}
     function configureURL(id, configId=''){return '#tracks&source='+encodeURIComponent(id)+(configId?'&configuration='+encodeURIComponent(configId):'');}
-    // Пока секторы загружаются, их действий и уведомлений нет: чтение быстрое и не запускает расчёт.
+    // While sectors are loading there are no actions or notices for them: reading is fast and does not start a calculation.
     function resetSession(id) {sessionId=id;sessionEpoch++;result=null;$('sessionSectors').replaceChildren();renderActions('none');return sessionEpoch;}
     async function loadSession(id) {
       const token=resetSession(id);
@@ -198,7 +198,7 @@
     function renderCalculation(host,offer) {
       const job=currentJob(), running=starting.has(sessionId)||jobActive(job);
       const progress=node('div','','sector-calculation');progress.id='sectorCalculationStatus';progress.setAttribute('role','status');
-      // Пересчёт предлагается только при неготовых секторах: компактное уведомление над таблицей, не зелёная кнопка.
+      // Recalculation is offered only when sectors are not ready: a compact notice above the table, not a green button.
       if(offer||running) {
         const fraction=Math.max(0,Math.min(1,job?.progress||0));
         const line=node('p','','sector-notice'), recalculate=button('Пересчитать сектора',startCalculation,'sector-notice-action');
@@ -221,8 +221,8 @@
     function menuItem(label,handler,disabled=false) {const el=button(label,handler);el.setAttribute('role','menuitem');el.tabIndex=-1;el.disabled=disabled;return el;}
     function menuLink(label,href) {const el=link(label,href);el.setAttribute('role','menuitem');el.tabIndex=-1;return el;}
     let menuSignature='';
-    // Действия секторов — в шапке блока «Круги»: без разметки — тихая ссылка «Настроить сектора»,
-    // с разметкой — меню «Секторы ⚙». Меню перерисовывается только при изменении содержимого, чтобы не сбить фокус.
+    // Sector actions are in the header of the "Laps" block: without a layout — a quiet "Set up sectors" link,
+    // with a layout — the "Sectors ⚙" menu. The menu is redrawn only when its content changes, so as not to lose focus.
     function renderActions(mode,running=false) {
       const setup=$('sectorSetup'), anchor=$('sectorMenuAnchor'), menu=$('sectorMenu');
       setup.hidden=mode!=='setup';anchor.hidden=mode!=='menu';
@@ -242,9 +242,9 @@
       const host=$('sessionSectors');host.replaceChildren();
       if(!result)return;
       if(!result.version){renderActions('setup');return;}
-      // Лучший, теоретический лучший (с оговоркой о сумме лучших секторов во всплывающей подсказке) и разница —
-      // в строке показателей шапки сессии (web/app.js); источники видны по фиолетовым ячейкам таблицы.
-      // Здесь — только уведомления о расчёте и оговорки, когда они применимы.
+      // Best, theoretical best (with a caveat about the sum of best sectors in a tooltip) and the difference are
+      // in the metrics row of the session header (web/app.js); the sources are visible from the purple table cells.
+      // Here — only calculation notices and caveats, when applicable.
       const running=renderCalculation(host,result.status!=='ready');
       renderActions('menu',running);
       if(result.status==='unavailable')host.append(node('p',reason(result.reason),'warning'));
@@ -296,22 +296,22 @@
         let configId=params.get('configuration')||'';
         if(!configId&&sourceId&&!params.has('new')){const sectors=await api('sessions/'+sourceId+'/sectors');if(token!==editorEpoch)return;configId=sectors.configuration?.id||'';}
         const message=notice;notice='';
-        // Без разметки — сразу черновик: из сессии («Настроить сектора», в том числе `setup=1` из подсказки
-        // на старте) и из карточки трассы (`track`). `new` без трассы (после удаления, после отмены) — обзор.
+        // Without a layout — a draft right away: from a session ("Set up sectors", including `setup=1` from the hint
+        // at startup) and from a track card (`track`). `new` without a track (after deletion, after cancel) — the overview.
         if(configId){await selectConfiguration(configId,token);if(token===editorEpoch)$('tracksStatus').textContent=message;}
         else if(params.has('track')||(sourceId&&!params.has('new'))){$('tracksStatus').textContent=message;await startDraft(token,params.has('track')?params.get('track'):undefined);}
         else{showOverview();$('tracksStatus').textContent=message;}
       }catch(error){if(token===editorEpoch)$('tracksStatus').textContent=error.message;}
     }
-    // Новый черновик без формы настроек: трасса — из сессии-источника или карточки, опорная сессия —
-    // источник или последняя подходящая сессия трассы, опорный круг — лучший пригодный (выбирает backend),
-    // название конфигурации — по умолчанию. Если подставить нечего или опорный круг не строится —
-    // форма выбора опорной сессии с понятной причиной.
+    // A new draft without a settings form: the track is from the source session or card, the reference session is
+    // the source or the track's latest suitable session, the reference lap is the best usable one (chosen by the backend),
+    // the configuration name is the default. If there is nothing to substitute or the reference lap cannot be built —
+    // the reference session selection form with a clear reason.
     async function startDraft(token, trackName) {
       if(!getSessions().length){fetchedSessions=(await api('sessions')).sessions||[];if(token!==editorEpoch)return;}
       if(trackName===undefined&&sourceId){const session=allSessions().find(row=>sessionKey(row)===sourceId);trackName=session?sessionTrack(session):undefined;}
       createTrack=trackName??null;draftMoreOpen=false;
-      // Сессия-источник, которой нет в списке, всё равно пробуется: backend сам скажет, если круга нет.
+      // A source session missing from the list is still tried: the backend will say itself if there is no lap.
       const id=trackName===undefined?sourceId:draftReferenceSession(allSessions(),trackName,sourceId);
       if(!id){showCreate(token,trackName);$('tracksStatus').textContent=t('Для разметки нужна готовая сессия этой трассы с полным кругом.');return;}
       $('trackEditor').replaceChildren(node('p',t('Подготовка опорного круга…'),'small muted'));renderCatalog();
@@ -320,7 +320,7 @@
     }
     const svgBox=(cls,label)=>svg('svg',{viewBox:'0 0 100 100',class:cls,role:'img','aria-label':label});
     const scaled=points=>points.map(([x,y])=>`${6+x*88},${6+y*88}`).join(' ');
-    // Мини-схема трассы: линия лучшего круга сессии (Library.track_outline) или опорная линия разметки.
+    // Track mini map: the session's best lap line (Library.track_outline) or the layout reference line.
     function trackThumb(card) {
       const box=node('span','','track-card-thumb'), points=card.outline.length>=2?card.outline:(card.configurations.find(config=>config.preview)?.preview.sectors.flat()||[]);
       if(points.length<2)return box;
@@ -328,7 +328,7 @@
       drawing.append(svg('polyline',{points:scaled(points),fill:'none',stroke:'currentColor','stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'}));
       drawing.append(svg('circle',{cx:6+points[0][0]*88,cy:6+points[0][1]*88,r:5,fill:'var(--a)'}));box.append(drawing);return box;
     }
-    // Мини-схема конфигурации: те же цвета секторов, что на большой карте, и точки границ.
+    // Configuration mini map: the same sector colors as on the large map, and boundary points.
     function layoutThumb(config) {
       const box=node('span','','track-config-thumb'), preview=config.preview;
       if(!preview?.sectors?.length)return box;
@@ -353,7 +353,7 @@
           item.append(layoutThumb(config),text);if(configuration?.id===config.id)item.setAttribute('aria-current','true');group.append(item);
         }
         if(!card.configurations.length)group.append(node('p',t('Разметки секторов пока нет.'),'small muted track-card-empty'));
-        // Новая разметка — из карточки трассы: опорная запись выбирается только среди сессий этой трассы.
+        // A new layout from a track card: the reference recording is chosen only among sessions of this track.
         if(ready.length&&!card.key.startsWith('track:')) {
           const add=button(card.configurations.length?'+ Конфигурация':'Создать разметку',()=>{location.hash=createTrackHash(card.name,sourceId,Date.now());},'track-add-configuration');
           add.dataset.track=card.name;group.append(add);
@@ -365,8 +365,8 @@
       const select=node('select');select.id='trackSourceSession';
       const ready=allSessions().filter(item=>item.status==='ready'&&(trackName==null||trackKey(item.track_display||item.track)===trackKey(trackName)))
         .sort((a,b)=>(b.recording_sort_key||'').localeCompare(a.recording_sort_key||''));
-      // Для своей трассы опорная — последняя сессия с полными кругами; общий список (без трассы) начинается с подсказки.
-      // Сессия-источник другой трассы (форма из карточки другой трассы) не выбирается: её нет в списке.
+      // For its own track the reference is the latest session with full laps; the general list (without a track) starts with a hint.
+      // A source session of another track (a form from another track's card) is not selected: it is not in the list.
       const own=ready.length&&!ready.some(item=>(item.id||item.session_id)===selectedId)?'':selectedId;
       const latest=ready.find(item=>item.full_lap_count>0)||ready[0], preferred=own||(trackName!=null&&latest?latest.id||latest.session_id:'');
       if(!preferred)select.append(option(t('Выбери опорную сессию'),''));
@@ -374,7 +374,7 @@
       select.value=preferred;return select;
     }
     function refreshSources() {if(!$('tracksScreen').hidden&&!busy)renderCatalog();const select=$('trackSourceSession');if(!select||select.disabled)return;const value=select.value||sourceId, fresh=sourceChoice(value,createTrack??undefined);select.replaceChildren(...fresh.children);select.value=value;if($('trackSourceEmpty'))$('trackSourceEmpty').hidden=!!select.value||select.options.length>1;}
-    // Без выбранной конфигурации справа — короткая подсказка, а не форма с выбором из всех сессий.
+    // Without a selected configuration there is a short hint on the right, not a form with a choice from all sessions.
     function showOverview() {
       const host=$('trackEditor');host.replaceChildren();configuration=null;draft=null;dirty=false;createTrack=null;renderCatalog();
       host.append(node('h2',t('Секторы трасс'),'track-create-title'),node('p',t('Выбери конфигурацию слева, чтобы изменить разметку, или создай разметку в карточке трассы.'),'small muted track-create-hint'));
@@ -386,14 +386,14 @@
       host.append(node('h2',t('Новая конфигурация'),'track-create-title'));
       if(trackName!=null)host.append(node('p',trackName||t('Без названия трека'),'track-create-track'));
       host.append(node('p',t(trackName!=null?'Опорная линия строится по лучшему полному кругу выбранной записи. Нужны полный круг и достоверный GPS.':'Выбери запись с полным кругом и достоверным GPS. Название само по себе не подтверждает совпадение трассы.'),'small muted track-create-hint'));
-      // Форма создания — узкая колонка: поле выбора не растягивается на всю панель, кнопка и ссылка — одной строкой.
+      // The creation form is a narrow column: the select does not stretch over the whole panel, the button and link are on one line.
       const form=node('div','','track-create');host.append(form);
       if(sourceId&&tracks.some(track=>track.configurations.length)) {
         const select=node('select');select.id='trackBindConfiguration';select.append(option(t('Выбрать существующую конфигурацию'),''));
         for(const track of tracks)for(const config of track.configurations)select.append(option(configName(config),config.id));
         form.append(field('Существующая конфигурация',select));select.onchange=()=>{if(select.value)location.hash=configureURL(sourceId,select.value);};
       }
-      // Без опорной сессии кнопка ведёт к выбору; если готовых сессий нет, подсказывает сначала добавить запись.
+      // Without a reference session the button leads to the selection; if there are no ready sessions, it suggests adding a recording first.
       const source=sourceChoice(sourceId,trackName), start=button('Создать черновик',()=>{
         if(source.value){loadReference(source.value,token);return;}
         if(source.options.length>1)nudge(source,t('Сначала выбери опорную сессию.'),$('tracksStatus'));
@@ -403,8 +403,8 @@
       const actions=node('div','','button-row track-create-actions');actions.append(start,empty);
       form.append(field('Опорная сессия',source),actions);
     }
-    // Опорный круг сессии → черновик. `keep` — трасса, название и направление, которые остаются при смене
-    // опорной сессии в самом редакторе. Возвращает текст ошибки или пустую строку.
+    // Session reference lap → draft. `keep` — track, name and direction that stay when the
+    // reference session is changed in the editor itself. Returns an error text or an empty string.
     async function loadReference(id,token,keep=null) {
       if(!id)return '';
       if($('trackCreateDraft'))$('trackCreateDraft').disabled=true;
@@ -413,10 +413,10 @@
       try {const data=await api('sessions/'+id+'/sector-reference');if(token!==editorEpoch)return '';
         const session=allSessions().find(row=>sessionKey(row)===id), trackName=sessionTrack(session), existing=trackForName(tracks,trackName);
         if(createTrack===null&&session)createTrack=trackName;
-        // Трасса с тем же названием выбирается сразу: новая — только по явному выбору.
+        // A track with the same name is selected right away: a new one — only by explicit choice.
         const defaults={track_name:existing?.name||trackName,track_id:existing?.id||'',direction:'as_recorded',
           name:uniqueConfigurationName(session?.configuration||t('Основная конфигурация'),(existing?.configurations||[]).map(config=>config.name))};
-        // Нетронутый черновик не считается несохранённой правкой: его можно снова открыть тем же действием.
+        // An untouched draft is not counted as an unsaved edit: it can be opened again with the same action.
         draft={...data,...(keep||defaults),session_id:id};activeGate=0;dirty=!!keep;renderEditor();$('tracksStatus').textContent='';return '';
       }catch(error){
         if(token!==editorEpoch)return '';
@@ -434,15 +434,15 @@
       const host=$('trackEditor');host.replaceChildren();
       const title=node('div','','panel-head');title.append(node('h2',configuration?configName(configuration):t('Новая конфигурация')),node('span',configuration?t('Версия {number}',{number:draft.number}):t('Несохранённый черновик'),'small muted'));host.append(title);
       if(!configuration) {
-        // Черновик открывается сразу, без формы настроек: всё подставлено. На виду — трасса, опорный круг и
-        // название конфигурации; выбор трассы, направление и опорная сессия — в свёрнутом блоке ниже.
+        // The draft opens right away, without a settings form: everything is filled in. In view — the track, reference lap and
+        // configuration name; the track choice, direction and reference session are in the collapsed block below.
         const session=allSessions().find(row=>sessionKey(row)===draft.session_id), trackLabel=node('p',draft.track_name||t('Без названия трека'),'track-create-track');
         trackLabel.id='trackDraftTrack';host.append(trackLabel);
         const lap=String(draft.source_lap_id||'').split(':').pop(), when=session?[session.date,session.start_time].filter(Boolean).join(' ')||session.source_name||'':'';
         if(lap)host.append(node('p',t(when?'Опорный круг — лучший пригодный: круг {lap}, сессия {session}.':'Опорный круг — лучший пригодный: круг {lap}.',{lap,session:when}),'small muted track-draft-reference'));
         const name=node('input');name.id='trackDraftConfiguration';name.maxLength=160;name.required=true;name.value=draft.name;name.oninput=()=>{draft.name=name.value;dirty=true;};
         const nameField=field('Название конфигурации',name);nameField.classList.add('track-draft-name');host.append(nameField);
-        // У трассы уже есть разметка — ссылки на неё: из сессии её можно применить вместо создания новой.
+        // The track already has a layout — links to it: from a session it can be applied instead of creating a new one.
         const known=tracks.find(item=>item.id===draft.track_id)||trackForName(tracks,draft.track_name);
         if(known?.configurations?.length) {
           const hint=node('p','','small muted track-draft-existing');hint.id='trackDraftExisting';
@@ -474,22 +474,22 @@
       const cancel=button('Отмена',cancelEditor);cancel.id='trackCancelDraft';actions.append(save,cancel);
       if(sourceId&&configuration){const bind=button('Применить к этой сессии',bindConfiguration);bind.id='trackBindSession';actions.append(bind);}if(sourceId&&configuration)actions.append(link('К сессии и пересчёту',returnLink(),'button'));host.append(actions);
       if(configuration) {
-        // Перенос в другую трассу и объединение конфигураций из интерфейса убраны (API остаётся): здесь только удаление.
+        // Moving to another track and merging configurations are removed from the UI (the API remains): only deletion here.
         const manage=node('details','','track-manage'), row=node('div','','button-row');manage.append(node('summary',t('Управление конфигурацией')));
         const remove=button('Удалить конфигурацию',openDelete);remove.id='trackDeleteConfiguration';
         row.append(remove);manage.append(row);host.append(manage);
       }
       const status=node('p','','warning');status.id='trackEditorStatus';status.setAttribute('role','status');host.append(status);renderMap();renderGateTools();loadBraking();
     }
-    // «Отмена» — выход из редактора через адрес (см. cancelEditorHash): маршрутизатор откроет нужный экран,
-    // а replace не оставляет в истории адрес отменённого черновика (по «Назад» он открылся бы снова).
+    // "Cancel" leaves the editor via a URL (see cancelEditorHash): the router opens the right screen,
+    // and replace leaves no cancelled draft URL in history (on "Back" it would open again).
     function cancelEditor() {
       if(busy)return;
       dirty=false;editorEpoch++;
       location.replace(cancelEditorHash({hash:location.hash,sourceId,now:Date.now()}));
     }
-    // Новая разметка привязывается к сессии-источнику, только если та относится к трассе черновика
-    // (карточка другой трассы, открытая из сессии, её не трогает).
+    // A new layout is bound to the source session only if it belongs to the draft's track
+    // (a card of another track, opened from a session, does not touch it).
     function bindsSource() {
       if(!sourceId||configuration)return false;
       const session=allSessions().find(row=>sessionKey(row)===sourceId);
@@ -507,7 +507,7 @@
       const legend=node('div','','sector-map-legend');draft.sector_names.forEach((name,index)=>{const label=node('span',name);label.style.color=colors[index];legend.append(label);});host.append(legend,node('p',t('GPS-траектория · работает офлайн'),'small muted'));
       const toggle=node('div');toggle.id='sectorBrakingToggle';host.append(toggle);renderBrakingToggle();
     }
-    // Маркеры торможения лучшего круга трассы — только ориентиры для границ: не сохраняются и на времена не влияют.
+    // Braking markers of the track's best lap are only landmarks for boundaries: they are not saved and do not affect times.
     async function loadBraking() {
       const reference=draft?.reference;if(!reference)return;
       const key=JSON.stringify([trackKey(draft.track_name),reference.origin,reference.points.length,reference.length_m]);
@@ -549,8 +549,8 @@
       if(showBraking&&braking.data?.markers?.length) {
         const marks=svg('g',{class:'sector-braking-markers','aria-hidden':'true'});
         for(const marker of braking.data.markers) {
-          // Как маркер круга A в анализе: треугольник слева по ходу движения, вершина касается края цветной
-          // линии сектора (полуширина 2 + обводка), основание — от линии. В SVG ось Y вниз: левая нормаль (dy, −dx).
+          // Like the lap A marker in the analysis: a triangle on the left along the direction of travel, its apex touches the edge of the colored
+          // sector line (half-width 2 + stroke), the base is away from the line. In SVG the Y axis points down: the left normal is (dy, −dx).
           const {center,tangent}=pointAt(reference,marker.position_m),p=project(center),dx=tangent[0],dy=-tangent[1],nx=dy,ny=-dx;
           const tip=[p[0]+3*nx,p[1]+3*ny],base=[tip[0]+11*nx,tip[1]+11*ny];
           marks.append(svg('path',{d:`M ${tip[0]} ${tip[1]} L ${base[0]+5.5*dx} ${base[1]+5.5*dy} L ${base[0]-5.5*dx} ${base[1]-5.5*dy} Z`,fill:'#ff747c',stroke:'#121113','stroke-width':2,'stroke-linejoin':'round'}));
@@ -567,7 +567,7 @@
         group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();activeGate=index;renderGateTools();renderMap();$('sectorGate-position_m').focus();}};drawing.append(group);
       });host.replaceChildren(drawing);
     }
-    // Строка статуса редактора: ошибки и предупреждения — красным (`warning`), ход и успех — нейтрально.
+    // Editor status line: errors and warnings in red (`warning`), progress and success neutral.
     function editorStatus(message,kind) {
       const status=$('trackEditorStatus');if(!status)return;
       status.className=kind==='success'?'editor-status success':kind==='progress'?'editor-status muted':'warning';status.textContent=message;
@@ -584,12 +584,12 @@
         if(token!==editorEpoch)return;
         dirty=false;configuration=data.configuration;draft={...structuredClone(data.version),track_name:configuration.track_name,name:configuration.name,direction:configuration.direction};
         tracks=(await api('tracks')).tracks;if(token!==editorEpoch)return;renderCatalog();renderEditor();
-        // Новая версия существующей конфигурации: сразу спросить про пересчёт сессий, следующих текущей версии.
+        // A new version of an existing configuration: immediately ask about recalculating the sessions that follow the current version.
         if(existing&&configuration.following_session_count>0)renderRecalcPrompt(configuration,draft.number);
         else editorStatus(t(existing?'Разметка сохранена.':'Разметка сохранена. Запусти пересчёт на странице сессии.'),'success');
       }catch(error){if(token===editorEpoch)editorStatus(error.message);}finally{if(token===editorEpoch){setEditorBusy(false);$('saveTrackSectors').disabled=false;}}
     }
-    // Плашка внизу справа поверх любого экрана: ход пересчёта всех сессий конфигурации по заданиям из опроса.
+    // A badge at the bottom right over any screen: the progress of recalculating all of the configuration's sessions from the polled jobs.
     function startRecalcToast(config,jobs) {
       clearTimeout(recalcHideTimer);
       recalcBatch={ids:jobs.map(job=>job.id),name:configName(config),finished:false};
@@ -651,7 +651,7 @@
       dialog.showModal();
     }
     for(const [buttonId,dialogId] of [['sectorCancelLaps','sectorSelectionDialog'],['sectorCancelVersion','sectorVersionDialog'],['trackManageCancel','trackManageDialog']])$(buttonId).onclick=()=>$(dialogId).close();
-    // Последний ответ секторного API текущей сессии — для шапки страницы сессии (теоретический лучший); чтение не запускает расчёт.
+    // The last sector API response of the current session — for the session page header (theoretical best); reading does not start a calculation.
     const sectors=()=>result?{sessionId,status:result.status,summary:result.summary||null,excludedLapIds:result.excluded_lap_ids||[],configurationId:result.configuration?.id||''}:null;
     return {open,refreshSources,loadSession,syncJobs,checkStartup,resetSession,renderSession,headers,cells,configureURL,get sectors(){return sectors();},get dirty(){return dirty;},get busy(){return busy;},discard(){dirty=false;editorEpoch++;},refreshLanguage(){renderStartupPrompt();renderSession();if(draft){renderCatalog();renderEditor();}},reason};
   }

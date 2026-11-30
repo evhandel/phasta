@@ -7,7 +7,7 @@ const waitFor = async (test, description) => {
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 await waitFor(() => window.LapScopeApp && !$('workspace').hidden && $('cursorLapA').textContent.match(/км\/ч|km\/h/), 'pair loaded and drawn');
 const errors = []; window.addEventListener('error',event => errors.push(event.message));
-// Чипы кругов: круги на экране — data-lap чипов; поповер чипа выбирает сессию/круг и делает круг опорным.
+// Lap chips: laps on screen are the chips' data-lap; a chip popover picks the session/lap and makes the lap the reference.
 const shown=()=>['A','B','C','D'].map(s=>$('lapChip'+s).dataset.lap).filter(Boolean);
 const openChip=s=>{if($('lapPopover').hidden||$('lapPopover').dataset.lane!==s.toLowerCase())$('lapChip'+s).click();};
 const pickLap=(s,id)=>{openChip(s);const b=[...$('lapPopoverLaps').children].find(n=>n.dataset.lap===id);if(!b)throw new Error('Lap '+id+' not offered for '+s);b.click();};

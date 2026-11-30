@@ -31,13 +31,13 @@ a = Analysis([str(root / 'packaging/macos/backend_entry.py')], pathex=[str(root)
     datas=datas, hiddenimports=['app_backend.worker', 'libxrk.base', 'libxrk.gps', 'pyarrow.parquet'],
     excludes=['libxrk._aim_xrk_rs', 'tkinter', 'PyQt5', 'PyQt6', 'PySide2', 'PySide6'],
     hooksconfig={'matplotlib': {'backends': ['Agg']}})
-# Хук pyarrow забирает его тестовые данные (*.parquet/*.orc/*.feather, *.pyx); приложению
-# они не нужны, а scripts/check-bundle-contents.py запрещает tests/ и *.parquet в бандле.
+# The pyarrow hook picks up its test data (*.parquet/*.orc/*.feather, *.pyx); the app
+# doesn't need it, and scripts/check-bundle-contents.py forbids tests/ and *.parquet in the bundle.
 a.datas = [entry for entry in a.datas if not entry[0].replace(os.sep, '/').startswith('pyarrow/tests/')]
 # Select notices using the resolved graph, not every installed build tool.
 collector = runpy.run_path(str(root / 'scripts/collect-macos-licenses.py'))
-# Неиспользуемые backend Agg данные matplotlib (иконки GUI, примеры, AFM не-core
-# шрифтов Adobe) не поставляются; список и обоснование — UNUSED_DATA в сборщике.
+# matplotlib data unused by the Agg backend (GUI icons, examples, AFM files of non-core
+# Adobe fonts) is not shipped; the list and rationale are in UNUSED_DATA in the collector.
 a.datas = collector['exclude_unused_data'](a.datas)
 collector['collect'](root / 'build/licenses', [*a.pure, *a.scripts, *a.datas], a.binaries)
 for notice in sorted((root / 'build/licenses').rglob('*')):

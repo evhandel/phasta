@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Собрать готовый пакет демо-сессии в demo/ из записи demo/demo_session.xrk.
+"""Build the ready-made demo session package in demo/ from the recording demo/demo_session.xrk.
 
-Запись анализируется обычным конвейером импорта во временной библиотеке; результат
-(без отчёта CLI, CSV и превью) с заменённым именем пилота и без серийного номера
-логгера сохраняется в demo/prepared/ и demo/demo.json вместе с готовой разметкой
-секторов (app_core/demo_session.DEMO_GATES_M) и её временами. Запускать после замены записи,
-смены ANALYSIS_VERSION или sectors.ALGORITHM_VERSION:
+The recording is analyzed by the regular import pipeline in a temporary library; the result
+(without the CLI report, CSV and preview), with the driver name replaced and the logger serial
+number removed, is saved to demo/prepared/ and demo/demo.json together with the ready sector
+layout (app_core/demo_session.DEMO_GATES_M) and its times. Run after replacing the recording or
+changing ANALYSIS_VERSION or sectors.ALGORITHM_VERSION:
 
-    .venv/bin/python scripts/build-demo-session.py [путь/к/новой/записи.xrk]
+    .venv/bin/python scripts/build-demo-session.py [path/to/new/recording.xrk]
 
-Рабочая библиотека пользователя не используется.
+The user's working library is not used.
 """
 import argparse
 import os
@@ -36,7 +36,7 @@ def main():
         source = Path(args.recording).expanduser().resolve() if args.recording else destination / demo_session.DEMO_RECORDING
         if source.suffix.lower() not in ('.xrz', '.hrz', '.xrk'):
             raise SystemExit('Нужна запись XRZ, HRZ или XRK')
-        # Имя в пакете фиксированное: копия под ним, чтобы source_name в библиотеке был одинаковым.
+        # The name inside the package is fixed: copy under it so source_name in the library stays the same.
         staged = Path(tmp) / demo_session.DEMO_RECORDING
         shutil.copyfile(source, staged)
         from app_core.analysis_service import AnalysisService

@@ -4,7 +4,7 @@ const errors = []; window.addEventListener('error', e => errors.push(e.message))
 const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 const wait = async (test, label) => { const until = Date.now() + 30000; while (!test()) { if (Date.now() > until) throw new Error(label + ': ' + $('warning')?.textContent); await new Promise(r => setTimeout(r, 80)); } await frame(); };
 const change = async (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('change', {bubbles:true})); await wait(() => !$('workspace').hidden, id); };
-// Чипы кругов: поповер чипа выбирает сессию и круг; круги на экране — data-lap чипов.
+// Lap chips: a chip popover picks the session and lap; laps on screen are the chips' data-lap.
 const openChip = side => { if ($('lapPopover').hidden || $('lapPopover').dataset.lane !== side.toLowerCase()) $('lapChip' + side).click(); };
 const pickSession = async (side, session) => { openChip(side); await change('lapPopoverSession', session); };
 const pickLap = async (side, lap) => { openChip(side); [...$('lapPopoverLaps').children].find(node => node.dataset.lap === lap).click(); await wait(() => !$('workspace').hidden, 'lap ' + side); };

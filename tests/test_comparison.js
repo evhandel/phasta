@@ -93,7 +93,7 @@ test('session dropdowns, lap choices, swap and reference imagery offset are wire
     addEventListener:()=>{}, requestAnimationFrame:()=>{}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
   assert.deepEqual(shownLaps(get),['one:1','two:1']);
-  // Поповер чипа: короткие подписи сессий (без трассы и файла), полная подпись — в подсказке.
+  // Chip popover: short session labels (no track or file), full label in the tooltip.
   openChip(get,'A');
   assert.equal(get('lapPopover').hidden,false);assert.equal(get('lapChipA').getAttribute('aria-expanded'),'true');
   assert.deepEqual(get('lapPopoverSession').children.map(option=>option.textContent),['today','today','today']);
@@ -102,7 +102,7 @@ test('session dropdowns, lap choices, swap and reference imagery offset are wire
   assert.equal(get('lapPopoverSession').children[2].disabled,true);
   assert.equal(get('lapPopoverReference').hidden,true,'A has no make-reference action');
   pickSession(get,'A','two');
-  // Лучший круг сессии two уже показан как B — круги меняются местами, без повтора.
+  // Session two's best lap is already shown as B, so the laps swap places without repeating.
   assert.deepEqual(shownLaps(get),['two:1','one:1']);
   assert.deepEqual(get('lapPopoverLaps').children.map(o=>o.dataset.lap),['two:1','two:2']);
   assert.equal(calls.offset.east,2);
@@ -157,11 +157,11 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
   draw();
   assert.equal(get('axisMetres').getAttribute('aria-pressed'),'true');assert.equal(get('axisSeconds').getAttribute('aria-pressed'),'false');
   assert.equal(get('rpmPanel').hidden,false);
-  // Деления оси Y RPM — круглые (шаг 500), подписи без дробных хвостов.
+  // RPM Y-axis ticks are round (step 500), labels without fractional tails.
   assert.deepEqual([...new Set(paths.filter(p=>p[0]==='fillText'&&p[3]===44).map(p=>p[2]))],['1000','1500','2000','2500','3000']);
   // Partial coverage keeps the caption visible; the chart title carries the same text as a tooltip.
   assert.equal(get('rpmStatus').hidden,false);assert.match(get('rpmTitle').title,/A: RPM · 20 Гц · покрытие круга 66.7%/);
-  // В строке курсора единица RPM только у A; круг без RPM — прочерк с пояснением в подсказке.
+  // In the cursor row the RPM unit appears only on A; a lap without RPM shows a dash, explained in the tooltip.
   assert.match(get('cursorRpmA').textContent,/^\d[\d\s\u00a0\u202f]* об\/мин$/);
   assert.equal(get('cursorRpmB').textContent,'—');assert.equal(get('cursorRpmB').title,'RPM — нет данных');
   assert.ok(paths.some(p=>p[0]==='moveTo' && p[1]==='#71d083'));
@@ -189,7 +189,7 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
   assert.equal(get('section').hidden,true);
   pickLap(get,'A','with:2');draw();
   assert.ok(paths.some(p=>p[0]==='lineTo' && p[1]==='#71d083'));
-  // Лучший круг сессии without уже показан как B: A и B меняются местами, RPM остаётся у B.
+  // Session without's best lap is already shown as B: A and B swap places, RPM stays with B.
   pickSession(get,'A','without');draw();
   assert.deepEqual(shownLaps(get),['without:1','with:2']);assert.equal(get('rpmPanel').hidden,false);
   // A and B coincide in the last session. Their comparison lines still use A/B colours.
@@ -197,7 +197,7 @@ test('RPM plot renders gaps and a single available sensor, shares cursor and zoo
   assert.deepEqual(shownLaps(get),['without:1','without:1']);
   assert.equal(get('rpmPanel').hidden,true);assert.equal(get('cursorRpmA').hidden,true);
   assert.ok(mapColors.has('#71d083') && mapColors.has('#6fa8ff'));
-  // Убрать B — анализ одного круга: линия окрашена по скорости; «+ Круг» возвращает сравнение.
+  // Remove B for single-lap analysis: the line is coloured by speed; «+ Круг» brings the comparison back.
   get('removeB').events.click();mapColors.clear();draw();
   assert.ok(mapColors.has(c.mapSpeedScale([36,36]).runs[0].color));
   assert.ok(!mapColors.has('#6fa8ff'));
@@ -279,12 +279,12 @@ test('common start toggle is shown only for laps whose start lines differ, and i
     localStorage:{getItem:()=>null}, addEventListener:()=>{}, requestAnimationFrame:()=>{},
     PhastaCommonStart:require('../web/common-start.js')};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
-  // Старт B на ~110 м дальше по ходу: линии разные, переключатель виден и включён.
+  // B starts ~110 m further along: the lines differ, the toggle is visible and on.
   assert.equal(get('commonStartControls').hidden,false);
   assert.equal(get('commonStart').checked,true);
   pickSession(get,'B','one');
   assert.deepEqual(shownLaps(get),['one:1','one:2']);
-  // Та же линия старта: блок скрыт, сохранённый флажок не применяется (официальные круги, без ошибки).
+  // Same start line: the block is hidden, the saved flag is not applied (official laps, no error).
   assert.equal(get('commonStartControls').hidden,true);
   assert.equal(get('commonStartTimes').hidden,true);
   assert.doesNotMatch(get('warning').textContent || '', /Общая линия старта недоступна/);

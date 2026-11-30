@@ -138,7 +138,7 @@ class LibraryTests(unittest.TestCase):
             connection.transfer.side_effect = transfer
             with self.assertRaises(ConnectionError):
                 execute({'kind':'download', 'stage':str(stage), 'names':names, 'host':'192.168.0.1'})
-        # Счётчик downloaded растёт только за целиком проверенные записи.
+        # The downloaded counter grows only for fully verified recordings.
         self.assertEqual(snapshots, [{'downloaded': 0, 'total': 2}, {'downloaded': 1, 'total': 2}])
         self.assertEqual(json.loads(progress.read_text())['downloaded'], 1)
 
@@ -151,13 +151,13 @@ class LibraryTests(unittest.TestCase):
         clock = [0.0]
 
         def transfer(command, stream, expected_size, on_bytes):
-            # Как настоящий Client.transfer: заголовок, затем блоки с подтверждёнными смещениями.
+            # Like the real Client.transfer: a header, then blocks with confirmed offsets.
             on_bytes(0, expected_size)
             snapshots.append(json.loads(progress.read_text()))
             for offset in range(0, expected_size, 65472):
                 block = min(65472, expected_size - offset)
                 stream.write(b'x' * block)
-                clock[0] += .3  # Каждый блок «идёт» дольше порога записи снимка.
+                clock[0] += .3  # Each block "takes" longer than the snapshot write threshold.
                 on_bytes(offset + block, expected_size)
                 snapshots.append(json.loads(progress.read_text()))
             return {'bytes': expected_size}
@@ -355,7 +355,7 @@ class APITests(unittest.TestCase):
         cookie = {'Cookie': 'lapscope_session=' + 'x' * 64}
         with patch('app_core.demo_session.demo_root', return_value=Path(self.tmp.name) / 'missing'):
             self.assertEqual(self.request('/api/v1/demo', 'POST', cookie, '{}')[0], 404)
-        with patch.object(self.api.service, 'worker', side_effect=AssertionError('Демо не запускает анализ')):
+        with patch.object(self.api.service, 'worker', side_effect=AssertionError('The demo does not run analysis')):
             status, body = self.request('/api/v1/demo', 'POST', cookie, '{}')
             self.assertEqual(status, 200, body)
             session = json.loads(body)['session']
@@ -394,12 +394,12 @@ class APITests(unittest.TestCase):
                          (True, 'RIM Kart', 13, '0:54.878'))
         self.assertGreaterEqual(len(info['outline']), 2)
         self.assertTrue(all(len(point) == 2 and all(0 <= value <= 1 for value in point) for point in info['outline']))
-        # Превью ничего не добавляет в библиотеку.
+        # The preview adds nothing to the library.
         self.assertEqual(self.library.sessions(), [])
-        # Схема в пакете совпадает с той, что библиотека рисует для установленной демо-сессии.
+        # The outline in the package matches the one the library draws for an installed demo session.
         session = demo_session.install(self.library)
         self.assertEqual(session['track_outline'], info['outline'])
-        # Пакет без схемы (старый формат) — строка демо без миниатюры, но превью доступно.
+        # A package without an outline (old format) gives a demo row without a thumbnail, but the preview is available.
         package = Path(self.tmp.name) / 'demo-no-outline'
         shutil.copytree(demo_session.demo_root(), package)
         manifest = json.loads((package / demo_session.DEMO_MANIFEST).read_text())
@@ -428,8 +428,8 @@ class APITests(unittest.TestCase):
         from app_core import demo_session
         manifest = json.loads((demo_session.demo_root() / demo_session.DEMO_MANIFEST).read_text())
         cookie = {'Cookie': 'lapscope_session=' + 'x' * 64}
-        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('Демо не пересчитывает секторы')), \
-                patch.object(self.api.jobs, 'submit', side_effect=AssertionError('Демо не запускает задания')):
+        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('The demo does not recalculate sectors')), \
+                patch.object(self.api.jobs, 'submit', side_effect=AssertionError('The demo does not start jobs')):
             session = json.loads(self.request('/api/v1/demo', 'POST', cookie, '{}')[1])['session']
             result = self.demo_sectors_ready(session['id'])
             status, body = self.request('/api/v1/sessions/' + session['id'] + '/sectors', headers=cookie)
@@ -442,7 +442,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(version['sector_names'], ['S1', 'S2', 'S3'])
         self.assertEqual(version['reference']['length_m'], manifest['sectors']['length_m'])
         eligible = [lap for lap in result['laps'] if lap['eligible']]
-        # Не каждый полный круг пригоден для секторов (в демозаписи круг 2 — скачок GPS).
+        # Not every full lap is suitable for sectors (in the demo recording lap 2 is a GPS jump).
         self.assertEqual(len(eligible), sum(1 for item in manifest['sectors']['results'] if item['eligible']))
         self.assertEqual(len(eligible), 10)
         for lap in eligible:
@@ -451,15 +451,15 @@ class APITests(unittest.TestCase):
         self.assertEqual(best['duration_ms'], 54878)
         self.assertEqual(result['summary']['theoretical_best_ms'], sum(item['sector_ms'] for item in result['summary']['sources']))
         self.assertEqual(result['summary']['theoretical_best_ms'], 54738)
-        # Повтор, а также удаление и новая установка не плодят трассы и конфигурации.
-        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('Демо не пересчитывает секторы')):
+        # Repeating, as well as deleting and reinstalling, does not multiply tracks and configurations.
+        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('The demo does not recalculate sectors')):
             self.assertEqual(json.loads(self.request('/api/v1/demo', 'POST', cookie, '{}')[1])['session']['id'], session['id'])
             self.assertEqual(self.request('/api/v1/sessions/' + session['id'], 'DELETE', cookie)[0], 200)
             again = demo_session.install(self.library, 'ru')
             self.assertEqual(self.demo_sectors_ready(again['id'])['configuration']['id'], configuration['id'])
         tracks = self.library.tracks()['tracks']
         self.assertEqual([(len(tracks), len(tracks[0]['configurations']))], [(1, 1)])
-        # Мини-схема разметки для списка трасс: три сектора подряд, координаты в квадрате 0…1.
+        # Mini layout outline for the track list: three sectors in a row, coordinates in the 0..1 square.
         preview = tracks[0]['configurations'][0]['preview']
         self.assertEqual(preview['sector_names'], ['S1', 'S2', 'S3'])
         self.assertEqual(len(preview['sectors']), 3)
@@ -469,7 +469,7 @@ class APITests(unittest.TestCase):
         self.assertTrue(all(0 <= value <= 1 for point in points for value in point))
         self.assertLessEqual(len(points), 110)
         self.assertEqual(tracks[0]['configurations'][0]['bound_session_count'], 1)
-        # Свой выбор пользователя (здесь — отвязка) повторная установка не перекрывает.
+        # The user's own choice (here, unlinking) is not overridden by a reinstall.
         self.library.update_session_sectors(again['id'], {'configuration_id': None})
         demo_session.install(self.library)
         self.assertEqual(self.library.session_sectors(again['id'])['status'], 'unconfigured')
@@ -487,7 +487,7 @@ class APITests(unittest.TestCase):
             self.assertEqual(status, 202, raw)
             self.assertEqual(submitted, [('sectors', session['id'])])
             self.assertEqual(len(json.loads(raw)['jobs']), 1)
-            # Закреплённая версия — не «следует текущей»: такие сессии не пересчитываются.
+            # A pinned version is not "follows current": such sessions are not recalculated.
             version = self.library.track_configuration(configuration['id'])['version']
             self.library.update_session_sectors(session['id'], {'configuration_id': configuration['id'], 'version_id': version['id']})
             self.assertEqual(self.library.following_sessions(configuration['id']), [])
@@ -504,13 +504,13 @@ class APITests(unittest.TestCase):
         status, raw = self.request('/api/v1/tracks/braking-markers', 'POST', cookie, json.dumps({'track_name': ' rim  KART ', 'reference': body}))
         self.assertEqual(status, 200, raw)
         result = json.loads(raw)
-        # Лучший полный круг демо и его торможения — по ходу круга, на опорной линии.
+        # The best full demo lap and its braking events: along the lap, on the reference line.
         self.assertEqual((result['lap']['lap'], result['lap']['time']), (9, '0:54.878'))
         positions = [marker['position_m'] for marker in result['markers']]
         self.assertGreaterEqual(len(positions), 5)
         self.assertEqual(positions, sorted(positions))
         self.assertTrue(all(0 <= value <= reference['length_m'] for value in positions))
-        # Другое название трассы и обратное направление опорной линии — без маркеров, а не чужие точки.
+        # A different track name and the reverse reference-line direction give no markers rather than foreign points.
         self.assertEqual(self.library.braking_markers({'track_name': 'Pomposa K2', 'reference': body}), {'lap': None, 'markers': []})
         reverse = {'origin': reference['origin'], 'points': reference['points'][::-1]}
         self.assertEqual(self.library.braking_markers({'track_name': 'RIM Kart', 'reference': reverse}), {'lap': None, 'markers': []})
@@ -549,7 +549,7 @@ class APITests(unittest.TestCase):
             'track_name': '  rim   KART ', 'name': 'Основная конфигурация', 'direction': 'clockwise',
             'reference': reference, 'gates': default_gates(reference), 'sector_names': ['A', 'B', 'C']})
         before = self.library.track_configuration(own['configuration']['id'])
-        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('Демо не пересчитывает секторы')):
+        with patch('app_core.sectors.calculate_laps', side_effect=AssertionError('The demo does not recalculate sectors')):
             session = demo_session.install(self.library, 'ru')
             result = self.demo_sectors_ready(session['id'])
             demo_session.install(self.library, 'ru')
@@ -574,10 +574,10 @@ class APITests(unittest.TestCase):
         (package / demo_session.DEMO_MANIFEST).write_text(json.dumps(manifest))
         with patch('app_core.demo_session.demo_root', return_value=package):
             session = demo_session.install(self.library)
-        # Синхронный расчёт текущим кодом совпадает с временами в пакете сборки.
+        # A synchronous calculation by the current code matches the times in the build package.
         result = self.demo_sectors_ready(session['id'])
         self.assertEqual(result['laps'], stored)
-        # Пользователь поменял разметку демо: новая установка следует его версии и считает сразу.
+        # The user changed the demo layout: a new install follows their version and calculates immediately.
         configuration = result['configuration']
         version = self.library.track_configuration(configuration['id'])['version']
         gates = [{'position_m': 400., 'width_m': 24., 'angle_deg': 0.}, {'position_m': 760., 'width_m': 24., 'angle_deg': 0.}]
@@ -611,18 +611,18 @@ class APITests(unittest.TestCase):
         package = root / demo_session.DEMO_DIR
         manifest = json.loads((package / demo_session.DEMO_MANIFEST).read_text())
         self.assertEqual(manifest['analysis_version'], ANALYSIS_VERSION,
-                         'Пересоберите демо: .venv/bin/python scripts/build-demo-session.py')
+                         'Rebuild the demo: .venv/bin/python scripts/build-demo-session.py')
         from app_core.sectors import ALGORITHM_VERSION
         self.assertEqual(manifest['sectors']['algorithm_version'], ALGORITHM_VERSION,
-                         'Пересоберите демо: .venv/bin/python scripts/build-demo-session.py')
+                         'Rebuild the demo: .venv/bin/python scripts/build-demo-session.py')
         self.assertEqual([gate['position_m'] for gate in manifest['sectors']['layout']['gates']],
                          list(demo_session.DEMO_GATES_M))
         self.assertEqual(hashlib.sha256((package / manifest['recording']).read_bytes()).hexdigest(), manifest['sha256'])
         on_disk = sorted(p.relative_to(package / demo_session.DEMO_ANALYSIS).as_posix()
                          for p in (package / demo_session.DEMO_ANALYSIS).rglob('*') if p.is_file())
         self.assertEqual(on_disk, sorted(manifest['files']))
-        # Схема трассы для строки демо на пустом экране (GET /api/v1/demo).
-        self.assertGreaterEqual(len(manifest.get('outline') or []), 2, 'Пересоберите демо: нет схемы трассы')
+        # Track outline for the demo row on the empty screen (GET /api/v1/demo).
+        self.assertGreaterEqual(len(manifest.get('outline') or []), 2, 'Rebuild the demo: no track outline')
         for path in [package / demo_session.DEMO_MANIFEST, *(package / demo_session.DEMO_ANALYSIS).rglob('*.json')]:
             text = path.read_text()
             for secret in ('evhandel', 'Logger ID', '/Users/', '/private/'):
@@ -663,7 +663,7 @@ class APITests(unittest.TestCase):
                 self.assertEqual(policy['connect-src'], ["'self'", 'https://ibasemaps-api.arcgis.com'])
                 self.assertEqual(policy['font-src'], ["'self'"])
                 self.assertEqual(policy['frame-ancestors'], ["'none'"])
-                # Политики пересекаются: всё, что страница разрешает в <meta>, должен разрешать и заголовок.
+                # The policies overlap: everything the page allows in <meta> must also be allowed by the header.
                 meta = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page)[1].replace('&#x27;', "'")
                 for directive in meta.split('; '):
                     name, *allowed = directive.split()
@@ -721,7 +721,7 @@ class APITests(unittest.TestCase):
             release.set()
             self.assertEqual((job['status'], job['downloaded'], job['total']), ('running', 0, 1))
             self.assertEqual((job['current'], job['current_bytes'], job['current_size']), ('a_7.xrz', 1000, 4000))
-            self.assertAlmostEqual(job['progress'], .125)  # Половина шкалы — передача, 1000 из 4000 байт.
+            self.assertAlmostEqual(job['progress'], .125)  # Half of the scale is transfer, 1000 of 4000 bytes.
             for _ in range(100):
                 job = next(j for j in json.loads(self.request('/api/v1/jobs', headers=cookie)[1])['jobs'] if j['id'] == job_id)
                 if job['status'] not in ('queued', 'running'):

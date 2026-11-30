@@ -1,4 +1,4 @@
-"""Мост refresh-токена backend → Swift-оболочка (KeychainStore.swift) по приватному stdin/stdout."""
+"""Refresh-token bridge backend -> Swift shell (KeychainStore.swift) over private stdin/stdout."""
 import http.client
 import io
 import json
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class FakeShell(io.StringIO):
-    """Отвечает на keychain-события как оболочка: хранит значения по account."""
+    """Answers keychain events like the shell: stores values by account."""
 
     def __init__(self, status=0, silent=False):
         super().__init__()
@@ -146,7 +146,7 @@ class BackendProtocolTests(unittest.TestCase):
                 process.stdout.close()
 
     def test_native_apple_sheet_round_trip(self):
-        """apple_native: 1 → backend просит лист Apple, отмена приходит ошибкой входа без обмена."""
+        """apple_native: 1 -> the backend asks for the Apple sheet; cancellation arrives as a sign-in error without an exchange."""
         import queue
         with tempfile.TemporaryDirectory() as data:
             env = dict(os.environ, LAPSCOPE_DATA_DIR=data, PYTHONPATH=str(ROOT))
@@ -155,7 +155,7 @@ class BackendProtocolTests(unittest.TestCase):
             process = subprocess.Popen([sys.executable, "-m", "app_backend", "--data-dir", data], cwd=ROOT, env=env,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:
-                # Из исходников встроенного community-public.json нет: включаем Apple локальной настройкой.
+                # There is no embedded community-public.json in the sources: enable Apple via a local setting.
                 Path(data, "community.json").write_text(json.dumps({"apple_enabled": True}))
                 token = "b" * 64
                 process.stdin.write(json.dumps({"protocol": 1, "token": token, "parent_pid": os.getpid(),
@@ -165,7 +165,7 @@ class BackendProtocolTests(unittest.TestCase):
                 events = queue.Queue()
 
                 def shell():
-                    # Оболочка: на Keychain отвечает «пусто», события Apple отдаёт тесту.
+                    # The shell answers Keychain with "empty" and hands Apple events to the test.
                     for line in process.stdout:
                         event = json.loads(line)
                         if event.get("event") == "keychain":

@@ -35,7 +35,7 @@ class AppViewerTests(unittest.TestCase):
         self.assertIn('href="/"', document)
         self.assertIn('<script id="comparison-data" type="application/json">{}</script>', document)
         self.assertNotIn('@@', document)
-        # Сглаживание и маркеры в приложении настраиваются на экране настроек; справка «?» остаётся.
+        # Smoothing and markers are configured on the settings screen in the app; the "?" help remains.
         self.assertNotIn('id="standaloneSettings"', document)
         self.assertNotIn('id="smoothing"', document)
         self.assertIn('id="analysisHelp"', document)
@@ -47,7 +47,7 @@ class AppViewerTests(unittest.TestCase):
         help_panel = help_panel[:help_panel.index('</div>')]
         self.assertIn('id="standaloneSettings"', help_panel)
         self.assertIn('id="smoothing"', help_panel)
-        # Маркеры включаются флажками A–D в легенде карты, отдельной настройки нет.
+        # Markers are toggled by the A-D checkboxes in the map legend; there is no separate setting.
         self.assertNotIn('id="standaloneZones"', document)
         self.assertEqual(document.count('id="chartAxis"'), 1)
         self.assertNotIn('id="comparisonMode"', document)

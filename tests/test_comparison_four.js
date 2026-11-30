@@ -43,18 +43,18 @@ test('distance ticks are actual multiples of 100 with correct data positions; sp
 });
 test('Y-axis ticks are round 1-2-5 steps, include zero where required and print without float noise',()=>{
   const labels=(min,max,options)=>c.niceTicks(min,max,options).ticks.map(t=>t.label);
-  // Дельта и ускорения: ноль — деление, ось расширяется наружу до ближайших делений.
+  // Delta and accelerations: zero is a tick, the axis expands outward to the nearest ticks.
   const delta=c.niceTicks(-.52,.2,{zero:true});
   assert.equal(delta.step,.2);assert.deepEqual(labels(-.52,.2,{zero:true}),['-0.6','-0.4','-0.2','0.0','0.2']);
   assert.ok(delta.min<=-.52&&delta.max>=.2);
   assert.deepEqual(labels(-1.84,1.78,{zero:true}),['-2','-1','0','1','2']);
   assert.deepEqual(labels(-.73,.3,{zero:true}),['-1.0','-0.5','0.0','0.5']);
   assert.ok(labels(.05,.4,{zero:true}).includes('0.0'),'zero is added when the data stay on one side');
-  // Скорость: без принудительного нуля, деления на круглых значениях.
+  // Speed: no forced zero, ticks at round values.
   assert.deepEqual(labels(31,81,{minSpan:3}),['20','40','60','80','100']);
-  // RPM: шаг 2000, а не 6000 / 8250 / 10500.
+  // RPM: step 2000, not 6000 / 8250 / 10500.
   const rpm=c.niceTicks(6000,15000,{minSpan:300});assert.equal(rpm.step,2000);assert.deepEqual(rpm.ticks.map(t=>t.value),[6000,8000,10000,12000,14000,16000]);
-  // Ровные и крошечные диапазоны: минимальный размах вокруг значения, без хвостов плавающей точки.
+  // Flat and tiny ranges: minimal span around the value, no floating-point tails.
   assert.deepEqual(labels(0,0,{zero:true,minSpan:.03}),['-0.02','-0.01','0.00','0.01','0.02']);
   assert.deepEqual(labels(50,50,{minSpan:3}),['48','49','50','51','52']);
   assert.deepEqual(labels(7,7),['6.6','6.8','7.0','7.2','7.4']);
@@ -78,8 +78,8 @@ test('legacy pair URL and C/D settings return selection preserve identity and re
   assert.deepEqual(selected.defaults,['four:1','two:1','three:1','one:1']);assert.equal(selected.initial_axis,'ghost');
   assert.throws(()=>loader.applySelection(data,new URLSearchParams('lapC=missing')),/недоступен/);
 });
-// Баг 29.11.2026: три сессии, отмеченные в библиотеке, открывали только два круга — combine
-// всегда возвращал пару A/B, а C/D брались лишь из lapC/lapD адреса, которых у библиотеки нет.
+// Bug 29.11.2026: three sessions marked in the library opened only two laps — combine
+// always returned an A/B pair, while C/D came only from the address's lapC/lapD, which the library does not have.
 test('library comparison of selected sessions opens the best lap of each (up to four) and explains the rest',async()=>{
   const {viewerURL}=require('../web/app.js');
   const meta=(session_id,times,configuration='Kart')=>({session_id,track:'RIM',configuration,full_lap_count:times.length,
@@ -91,13 +91,13 @@ test('library comparison of selected sessions opens the best lap of each (up to 
     const params=new URLSearchParams(viewerURL(ids,{view:'compare'}).split('?')[1]);
     return loader.applySelection(loader.combine(await loader.viewerSessions(params,request),{bestPerSession:true}),params);
   };
-  // Три сессии — три круга: лучший каждой, по времени (A — самый быстрый), а не в порядке выбора.
+  // Three sessions, three laps: each one's best, by time (A is the fastest), not in selection order.
   const three=await open(['one','two','three']);
   assert.deepEqual(three.defaults,['two:1','one:2','three:2']);assert.equal(three.selection_notice,undefined);
-  // Две сессии — пара лучших кругов, быстрый — A при любом порядке выбора.
+  // Two sessions: a pair of best laps, the fast one is A for any selection order.
   assert.deepEqual((await open(['two','one'])).defaults,['two:1','one:2']);
   assert.deepEqual((await open(['one','two'])).defaults,['two:1','one:2']);
-  // Сессия без пригодного круга и пятая сессия сверх лимита не отбрасываются молча.
+  // A session without a usable lap and a fifth session over the limit are not dropped silently.
   const I18n=require('../web/i18n.js');
   const many=await open(['one','empty','two','three','four','five']);
   assert.deepEqual(many.defaults,['two:1','one:2','three:2','four:1']);assert.equal(loader.MAX_LAPS,4);
@@ -106,12 +106,12 @@ test('library comparison of selected sessions opens the best lap of each (up to 
     :'В одной из выбранных сессий нет пригодного полного круга — она не попала в сравнение. Сравнить можно до 4 кругов: показаны лучшие круги первых 4 сессий, ещё 1 — нет.');
   const previous=I18n.language;I18n.setLanguage('ru');
   try{
-    // Меньше двух сессий с кругами — пара из одной сессии, но с пояснением.
+    // Fewer than two sessions with laps: a pair from one session, but with an explanation.
     const lonely=await open(['empty','one']);
     assert.deepEqual(lonely.defaults,['one:2','one:1']);assert.match(lonely.selection_notice,/^В одной из выбранных сессий нет пригодного полного круга/);
     assert.match((await open(['empty','empty2','one','two'])).selection_notice,/^Сессий без пригодного полного круга: 2/);
   }finally{I18n.setLanguage(previous);}
-  // Явный адрес кругов задаёт выбор целиком; трасса целиком (scope=track) по-прежнему открывает пару.
+  // An explicit laps address defines the whole selection; the whole track (scope=track) still opens a pair.
   const explicit=new URLSearchParams('session=one&session=two&session=three&lapA=three:1&lapB=one:1');
   assert.deepEqual(loader.applySelection(three,explicit).defaults,['three:1','one:1']);
   assert.deepEqual(loader.combine([library.one,library.two,library.three]).defaults,['one:2','two:1']);
@@ -205,18 +205,18 @@ function bootViewer({initialView='compare',appMode=true,defaults=['one:1','two:1
 }
 test('four-lap local viewer renders independent deltas, charts and colors; chips add, swap, remove and return every selected lap through Settings',async()=>{
   const ui=bootViewer(),{get,settle}=ui;await settle();
-  // Поповер A: сессии по дате записи, новые сверху; короткая подпись без трассы и файла, полная — в подсказке.
+  // Popover A: sessions by recording date, newest first; short label without track and file, full label in the tooltip.
   openChip(get,'A');
   assert.deepEqual(get('lapPopoverSession').children.map(o=>o.value),['three','two','one']);
   assert.match(get('lapPopoverSession').children[2].textContent,/^Alex · 1 янв\.( 2026 г\.)?, 10:00$/);
   assert.match(get('lapPopoverSession').children[2].title,/^Alex · 01\/01\/2026 · Test/);
   get('lapPopover').events.keydown({key:'Escape',preventDefault(){},stopPropagation(){}});
   assert.equal(get('lapPopover').hidden,true);assert.equal(get('lapChipA').getAttribute('aria-expanded'),'false');
-  // Чип: пилот и дата (круги разных сессий), «круг N», время и разница с A; у A нет «✕».
+  // Chip: pilot and date (laps of different sessions), «круг N», time and difference to A; A has no «✕».
   assert.match(get('chipLabelB').textContent,/^Bea · 2 янв\.( 2026 г\.)?, 10:00 · круг 1$/);
   assert.equal(get('chipTimeB').textContent,'0:11.000');assert.equal(get('chipDeltaB').textContent,'+1.000');
   assert.equal(get('removeB').getAttribute('aria-label'),'Убрать круг B');
-  // «+ Круг» берёт лучший ещё не показанный круг сессии A и открывает поповер нового чипа.
+  // «+ Круг» takes the best lap of session A not yet shown and opens the new chip's popover.
   get('addLap').events.click();await settle();
   assert.equal(get('chipC').hidden,false);assert.equal(get('lapPopover').hidden,false);assert.equal(get('lapPopover').dataset.lane,'c');
   assert.deepEqual(shownLaps(get),['one:1','two:1','one:2']);
@@ -226,32 +226,32 @@ test('four-lap local viewer renders independent deltas, charts and colors; chips
   assert.equal(get('chipDeltaD').textContent,'+2.000');
   for(const color of ['#71d083','#6fa8ff','#f0d267','#f06a5f'])assert.ok(ui.mapStrokes.some(s=>s.color===color),color);
   get('cursor').events.input({target:{value:'500'}});await settle();
-  // Строка курсора: Δ у каждого сравниваемого круга (X − A, «+» — X медленнее A, как в чипе), единицы только у A, ускорения — в подсказке.
+  // Cursor row: Δ for each compared lap (X − A, «+» means X is slower than A, as in the chip), units only on A, accelerations in the tooltip.
   assert.equal(get('cursorDeltaB').textContent,'+0.500');assert.equal(get('cursorDeltaC').textContent,'+1.500');
   assert.match(get('cursorDeltaB').title,/^Δt = B − A \+0.500 с · − быстрее A · \+ медленнее A$/);
   assert.match(get('cursorSpeedA').textContent,/^\d+\.\d км\/ч$/);assert.match(get('cursorSpeedB').textContent,/^\d+\.\d$/);assert.match(get('cursorTimeB').textContent,/^0:\d\d\.\d{3}$/);
   assert.match(get('cursorLapB').title,/^прод\. [+−-]?\d\.\d\d g · попер\. /);
   assert.match(get('warning').textContent,/D − A/);assert.match(get('cursorSpeedC').textContent,/^\d+\.\d$/);
-  // Ползунок курсора читается VoiceOver как позиция и дельты, а не 0…1000.
+  // The cursor slider is read by VoiceOver as position and deltas, not 0…1000.
   assert.match(get('cursor').getAttribute('aria-valuetext'),/^[\d.]+ м · B − A \+0\.500 · C − A \+1\.500 · D − A /);
-  // Разница на участке появляется только при выделении и в той же записи X − A; сброс зума её скрывает.
+  // The section difference appears only with a selection and in the same X − A notation; resetting the zoom hides it.
   assert.equal(get('section').hidden,true);
   get('speedPlot').events.pointerdown({button:0,clientX:150,pointerId:1});get('speedPlot').events.pointerup({clientX:350,pointerId:1});await settle();
   assert.equal(get('section').hidden,false);
   assert.equal(get('section').textContent,'Участок 18–56 м · B − A +0.376 · C − A +1.128 · D − A —');
   assert.match(get('section').title,/^A 3\.759 с · B 4\.135 с · C 4\.887 с · D — · Δ = X − A на участке: «−» — X быстрее A, «\+» — медленнее\. «—»: /);
   get('reset').events.click();await settle();assert.equal(get('section').hidden,true);assert.equal(get('section').textContent,'');
-  // Чип — легенда: графики рисуют совместимые круги цветом их чипа; несовместимый D не рисуется.
+  // The chip is the legend: charts draw compatible laps in their chip colour; the incompatible D is not drawn.
   assert.ok(ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#71d083'));
   assert.ok(ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#f0d267'));
   assert.ok(!ui.lines.some(line=>line[0]==='speedPlot'&&line[1]==='#f06a5f'));
   get('axisSeconds').events.click();await settle();assert.equal(get('axisSeconds').getAttribute('aria-pressed'),'true');assert.equal(get('axisMetres').getAttribute('aria-pressed'),'false');
   get('cursor').events.input({target:{value:'500'}});await settle();assert.match(get('cursorSpeedC').textContent,/^\d+\.\d$/);assert.match(get('cursorPosition').textContent,/^0:\d\d\.\d{3}$/);
-  // «Сделать опорным (A)» у C меняет C и A местами.
+  // «Сделать опорным (A)» on C swaps C and A.
   const before=shownLaps(get);openChip(get,'C');assert.equal(get('lapPopoverReference').hidden,false);
   get('lapPopoverReference').events.click();await settle();
   assert.deepEqual(shownLaps(get),[before[2],before[1],before[0],before[3]]);assert.equal(get('lapPopover').hidden,true);
-  // Цвет — у буквы D (trajectory_colors), толщина — общая; обе сохраняются в настройках.
+  // Colour belongs to the letter D (trajectory_colors), thickness is shared; both are saved in settings.
   openChip(get,'D');assert.equal(get('lapAppearance').hidden,false);assert.equal(get('lapPopoverColor').value,'#f06a5f');
   get('lapPopoverColor').value='#123456';get('lapPopoverColor').events.input({target:get('lapPopoverColor')});get('lapPopoverColor').events.change();
   get('trajectoryWidth').value='1.5';get('trajectoryWidth').events.input({target:get('trajectoryWidth')});get('trajectoryWidth').events.change();await settle();
@@ -263,10 +263,10 @@ test('four-lap local viewer renders independent deltas, charts and colors; chips
   assert.equal(params.get('axis'),'ghost');assert.equal(params.get('view'),'compare');
   get('removeC').events.click();await settle();assert.equal(get('chipD').hidden,true);assert.equal(get('addLap').hidden,false);
   get('removeB').events.click();await settle();assert.ok(!ui.mapStrokes.some(stroke=>stroke.color==='#123456'||stroke.color==='#f0d267'));assert.equal(get('chipC').hidden,true);
-  // Два круга: цвет и толщина в поповере, «✕» у B есть.
+  // Two laps: colour and thickness in the popover, B has «✕».
   openChip(get,'B');assert.equal(get('lapAppearance').hidden,false);assert.equal(get('lapAppearanceSingle').hidden,true);
   assert.equal(get('chipB').hidden,false);
-  // Убрать B из пары — анализ одного круга A: заголовок, адрес и поповер следуют за числом кругов.
+  // Remove B from the pair — single-lap analysis of A: the title, address and popover follow the lap count.
   const a=shownLaps(get)[0];get('removeB').events.click();await settle();
   assert.deepEqual(shownLaps(get),[a]);assert.equal(get('chipB').hidden,true);assert.equal(get('lapPopover').hidden,true);
   assert.equal(get('title').textContent,'Test · анализ круга');assert.equal(get('deltaPanel').hidden,true);
@@ -384,40 +384,40 @@ test('charts toolbar keeps one X-axis toggle, exclusive Charts…/help panels, t
   for(const id of ['chartOptions','analysisHelp'])get(id).hidden=true;
   await settle();
   assert.equal(get('title').textContent,'Test · сравнение кругов');assert.equal(get('backLink').textContent,'← Сессия');
-  // «Графики…» и «?» открывают одну панель за раз; сброс раскладки находится внутри «Графики…».
+  // «Графики…» and «?» open one panel at a time; the layout reset lives inside «Графики…».
   get('analysisHelpToggle').events.click();
   assert.equal(get('analysisHelp').hidden,false);assert.equal(get('analysisHelpToggle').getAttribute('aria-expanded'),'true');assert.equal(get('chartOptions').hidden,true);
   assert.match(get('method').textContent,/Анализ/);assert.match(get('smoothingStatus').textContent,/сглаживания/);assert.equal(get('analysisSettings').hidden,false);
   get('chartLayoutToggle').events.click();
   assert.equal(get('chartOptions').hidden,false);assert.equal(get('analysisHelp').hidden,true);assert.equal(get('analysisHelpToggle').getAttribute('aria-expanded'),'false');
   get('chartLayoutToggle').events.click();assert.equal(get('chartOptions').hidden,true);assert.equal(get('chartLayoutToggle').getAttribute('aria-expanded'),'false');
-  // Скрытие — в шапке карты; возврат — у оси графиков. Фокус следует за действием.
+  // Hiding is in the map header; restoring is at the chart axis. Focus follows the action.
   let focused;
   for(const id of ['hideMap','showMap'])get(id).focus=()=>{focused=id;};
   assert.equal(get('hideMap').textContent,'Скрыть карту');assert.equal(get('showMap').hidden,true);
   get('hideMap').events.click();
   assert.equal(get('mapPanel').hidden,true);assert.equal(get('showMap').textContent,'Показать карту');assert.equal(get('showMap').hidden,false);assert.equal(focused,'showMap');
   get('showMap').events.click();assert.equal(get('mapPanel').hidden,false);assert.equal(get('showMap').hidden,true);assert.equal(focused,'hideMap');
-  // Слежение за курсором — значок с aria-pressed, настройка сохраняется.
+  // Cursor following is an icon with aria-pressed, the setting is saved.
   assert.equal(get('followCursor').getAttribute('aria-pressed'),'true');
   get('followCursor').events.click();assert.equal(get('followCursor').getAttribute('aria-pressed'),'false');assert.deepEqual(ui.saves.at(-1),{follow_cursor:false});
-  // Ось X: повторное нажатие активного сегмента ничего не сбрасывает.
+  // X axis: pressing the active segment again resets nothing.
   get('cursor').events.input({target:{value:'300'}});await settle();
   get('axisMetres').events.click();await settle();assert.equal(get('cursor').value,300);
-  // D (three:1) несовместим: прочерк вместо фразы, пояснение — в подсказке.
+  // D (three:1) is incompatible: a dash instead of a phrase, the explanation is in the tooltip.
   get('addLap').events.click();await settle();get('addLap').events.click();await settle();
   get('cursor').events.input({target:{value:'500'}});await settle();
   assert.equal(get('cursorSpeedD').textContent,'—');assert.equal(get('cursorTimeD').textContent,'');assert.equal(get('cursorDeltaD').textContent,'');
   assert.equal(get('cursorLapD').title,'Нет совпадающей точки трассы');assert.equal(get('cursorLapD').dataset.unmatched,'');
   assert.match(get('cursorLapC').title,/^прод\. .* g · попер\. .* g$/);assert.equal(get('cursorLapC').dataset.unmatched,undefined);
-  // RPM покрыт не полностью (99%) только у C: подпись видна, текст продублирован в подсказке заголовка.
+  // RPM is not fully covered (99%) only on C: the caption is visible, the text is duplicated in the title tooltip.
   assert.equal(get('rpmStatus').hidden,false);assert.match(get('rpmTitle').title,/99.0%/);
   get('removeC').events.click();await settle();
-  // Без C RPM нет ни у одного круга: график скрыт, подпись остаётся объяснением.
+  // Without C no lap has RPM: the chart is hidden, the caption remains as an explanation.
   assert.equal(get('rpmPanel').hidden,true);
 });
-// Порядок A–D задаётся при открытии (из списка сессий — по времени круга); круг, добавленный уже
-// в просмотрщике, встаёт в конец, даже если он быстрее A, и букв остальных не меняет.
+// The A–D order is set on opening (from the session list, by lap time); a lap added already
+// in the viewer goes to the end even if it is faster than A, and does not change the other letters.
 test('a lap added inside the viewer goes last even when faster than A; A–D order is kept',async()=>{
   const {get,settle}=bootViewer({defaults:['two:1','three:1']});await settle();
   assert.deepEqual(shownLaps(get),['two:1','three:1']);

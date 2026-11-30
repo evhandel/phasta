@@ -2,13 +2,13 @@ import AppKit
 import AuthenticationServices
 import Security
 
-/// Нативный «Вход с Apple»: системный лист вместо веб-окна Auth0.
+/// Native “Sign in with Apple”: the system sheet instead of the Auth0 web window.
 ///
-/// Работает только у сборок с правом `com.apple.developer.applesignin` (подпись с профилем
-/// Development/App Store). Без него оболочка не объявляет возможность backend, и вход через
-/// Apple идёт прежним веб-потоком (ASWebAuthenticationSession).
-/// Phasta не запрашивает имя и почту: Apple отдаёт только код авторизации, который backend
-/// обменивает в Auth0 на токены (Native Social Login). Код в журнал не пишется.
+/// Works only in builds with the `com.apple.developer.applesignin` entitlement (signed with a
+/// Development/App Store profile). Without it the shell does not advertise the capability to the backend, and Apple
+/// sign-in goes through the former web flow (ASWebAuthenticationSession).
+/// Phasta does not request name or email: Apple returns only an authorization code, which the backend
+/// exchanges with Auth0 for tokens (Native Social Login). The code is not written to the log.
 final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     enum Outcome { case code(String), canceled, failed }
 
@@ -28,7 +28,7 @@ final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthoriz
     func start(attempt: String, finish: @escaping (String, Outcome) -> Void) {
         cancel()
         let request = ASAuthorizationAppleIDProvider().createRequest()
-        request.requestedScopes = []  // ни имени, ни почты; nonce Auth0 не допускает
+        request.requestedScopes = []  // no name, no email; Auth0 does not allow a nonce
         let controller = ASAuthorizationController(authorizationRequests: [request])
         controller.delegate = self
         controller.presentationContextProvider = self
@@ -38,7 +38,7 @@ final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthoriz
         controller.performRequests()
     }
 
-    /// Закрывает лист, если backend отменил попытку (выход, таймаут). Ответ не отправляется.
+    /// Closes the sheet if the backend cancelled the attempt (sign-out, timeout). No response is sent.
     func cancel(attempt expected: String? = nil) {
         guard controller != nil, expected == nil || expected == attempt else { return }
         finish = nil

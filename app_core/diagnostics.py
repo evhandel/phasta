@@ -1,18 +1,18 @@
-"""Диагностический отчёт «Сообщить о проблеме» (этап 4 чек-листа Mac App Store).
+"""Diagnostic report for «Report a problem» (stage 4 of the Mac App Store checklist).
 
-Отчёт — один текстовый файл UTF-8 не больше MAX_REPORT_BYTES. Его сохраняет сам
-пользователь (NSSavePanel в оболочке) и отправляет сам; приложение ничего не
-передаёт по сети. Перед сохранением интерфейс показывает ровно этот текст.
+The report is a single UTF-8 text file no larger than MAX_REPORT_BYTES. The user saves it
+themselves (NSSavePanel in the shell) and sends it themselves; the app sends nothing
+over the network. Before saving, the interface shows exactly this text.
 
-Состав: версия/сборка, macOS и архитектура, текущие и недавние задания,
-ограниченные кольцевые буферы ошибок оболочки (Swift), Python и JavaScript,
-хвосты журналов обработчиков и оболочки. Метаданные сессий (трассы, пилоты,
-машины, имена файлов записей) — только по явному выбору пользователя; записи и
-GPS не входят никогда. Время работы системы и свободное место на диске не
-собираются (иначе нужно менять privacy manifest, см. docs/PRIVACY_MANIFEST.md).
+Contents: version/build, macOS and architecture, current and recent jobs,
+bounded ring buffers of errors from the shell (Swift), Python and JavaScript,
+tails of the worker and shell logs. Session metadata (tracks, drivers,
+cars, recording file names) is included only at the user's explicit choice; recordings and
+GPS are never included. System uptime and free disk space are not
+collected (that would require changing the privacy manifest, see docs/PRIVACY_MANIFEST.md).
 
-Всё, что попадает в текст, проходит Redactor: токены, ключи, пароли, e-mail, ID аккаунтов,
-query-параметры с ключами, домашний каталог (→ ~), имя пользователя и Mac.
+Everything that ends up in the text goes through Redactor: tokens, keys, passwords, e-mails, account IDs,
+query parameters with keys, the home directory (→ ~), the user name and Mac name.
 """
 import collections
 import datetime
@@ -31,8 +31,8 @@ import traceback
 import uuid
 
 MAX_REPORT_BYTES = 256 * 1024
-ERROR_LIMIT = 40          # записей в каждом кольцевом буфере
-CLIENT_ERROR_LIMIT = 50   # записей, принимаемых от JS/оболочки
+ERROR_LIMIT = 40          # records in each ring buffer
+CLIENT_ERROR_LIMIT = 50   # records accepted from JS/the shell
 MESSAGE_LIMIT = 2000
 SESSION_LIMIT = 200
 WORKER_LOGS = 3
@@ -43,7 +43,7 @@ SECTION_LIMITS = {'header': 4096, 'operation': 12 * 1024, 'shell': 48 * 1024,
                   'python': 100 * 1024, 'javascript': 32 * 1024, 'sessions': 48 * 1024}
 RECORDING_EXTENSIONS = ('xrz', 'hrz', 'xrk', 'drk')
 ACTIVE = ('queued', 'running', 'pending', 'cancelling')
-# Поля заголовка записи AiM, которые описывают человека, машину или место.
+# AiM recording header fields that describe a person, a car or a place.
 PERSONAL_METADATA = ('Driver', 'Racer', 'Vehicle', 'Session', 'Venue', 'Championship', 'Comment', 'Track')
 
 
@@ -63,7 +63,7 @@ def clip(value, limit, tail=False):
 
 
 class ErrorLog:
-    """Потокобезопасный кольцевой буфер последних ошибок процесса."""
+    """Thread-safe ring buffer of the most recent process errors."""
 
     def __init__(self, limit=ERROR_LIMIT):
         self._entries = collections.deque(maxlen=limit)
@@ -90,7 +90,7 @@ ERRORS = ErrorLog()
 
 
 def install_hooks(log=ERRORS):
-    """Необработанные исключения потоков и главного потока тоже попадают в буфер."""
+    """Unhandled exceptions in threads and in the main thread also go into the buffer."""
     previous_thread, previous_main = threading.excepthook, sys.excepthook
 
     def thread_hook(args):
@@ -106,41 +106,41 @@ def install_hooks(log=ERRORS):
     threading.excepthook, sys.excepthook = thread_hook, main_hook
 
 
-# ---------------------------------------------------------------- очистка
+# ---------------------------------------------------------------- redaction
 
-# Имена, значения которых всегда секретны: и `name=value`, и `name: value`, и JSON.
+# Names whose values are always secret: `name=value`, `name: value`, and JSON.
 STRONG_KEYS = (r'(?:access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|token|'
                r'client[_-]?secret|secret|password|passwd|passphrase|psk|api[_-]?key|apikey|arcgis[_-]?api[_-]?key|'
                r'authorization|cookie|set-cookie|lapscope_session|code[_-]?verifier|private[_-]?key)')
-# Общие имена — только как query-параметр URL (`?code=…`, `&key=…`).
+# Generic names — only as a URL query parameter (`?code=…`, `&key=…`).
 WEAK_KEYS = r'(?:code|state|key|sig|signature|x-amz-[a-z-]+|auth|credential|nonce)'
-# Идентификатор аккаунта Auth0: `auth0|65a1…`, `google-oauth2|1122…`, `apple|001234.ab…`.
+# Auth0 account ID: `auth0|65a1…`, `google-oauth2|1122…`, `apple|001234.ab…`.
 ACCOUNT_ID = re.compile(r'(?<![\w|.-])[A-Za-z][\w.-]*\|(?=[A-Za-z0-9._-]{10,})[A-Za-z0-9._-]*[A-Za-z0-9]')
 
-# Пути в тексте. Сегмент пути может содержать пробелы и кириллицу, но не переходит
-# через начало следующего пути («… /a.json и /b.xrz»), кавычки и перевод строки.
+# Paths in text. A path segment may contain spaces and Cyrillic, but does not cross
+# the start of the next path («… /a.json and /b.xrz»), quotes or a newline.
 _SEGMENT = r'''(?:(?!\s[/~$])[^\n\t'"«»<>|*?/])'''
-_PATH_START = r'''(?<![^\s=(\[:,])'''  # начало строки, пробел или разделитель перед путём
+_PATH_START = r'''(?<![^\s=(\[:,])'''  # start of line, a space or a delimiter before the path
 _EXT = '|'.join(RECORDING_EXTENSIONS)
-# Путь к записи целиком, до расширения: ~/…, $TMPDIR/…, /Volumes/<volume>/… или любой абсолютный.
+# A whole recording path, up to the extension: ~/…, $TMPDIR/…, /Volumes/<volume>/… or any absolute path.
 RECORDING_PATH = re.compile(r'(?i)%s(~(?=/)|\$TMPDIR(?=/)|/Volumes/<volume>(?=/)|(?=/))(?:/%s*?)+?\.(%s)\b' % (_PATH_START, _SEGMENT, _EXT))
-# Содержимое кавычек, оканчивающееся расширением записи: '…', "…", «…».
+# Quoted content ending with a recording extension: '…', "…", «…».
 QUOTED_RECORDING = re.compile(r'''(?i)'([^'\n]*?)\.(%s)'|"([^"\n]*?)\.(%s)"|«([^»\n]*?)\.(%s)»''' % (_EXT, _EXT, _EXT))
-# Имя записи без пути и кавычек: только последнее слово перед расширением.
+# A recording name without a path or quotes: only the last word before the extension.
 BARE_RECORDING = re.compile(r'''(?i)[^\s/\\'"<>:|*?«»()\[\]]+\.(%s)\b''' % _EXT)
-# Путь под ~: промежуточные сегменты (за ними идёт /) могут содержать пробелы; последний —
-# только если оканчивается расширением («Petrov comparison.html»), иначе до пробела.
+# A path under ~: intermediate segments (followed by /) may contain spaces; the last one —
+# only if it ends with an extension («Petrov comparison.html»), otherwise up to a space.
 HOME_PATH = re.compile(r'''%s~((?:/%s+(?=/))*/(?:%s*?\.[A-Za-z0-9]{1,10}(?![\w-])|[^\s'"«»<>|*?/]*))''' % (_PATH_START, _SEGMENT, _SEGMENT))
 QUOTED_HOME_PATH = re.compile(r'''(['"«])~(/[^'"»\n]*)(['"»])''')
-# Стандартные папки домашнего каталога: их имена не личные и полезны для разбора.
+# Standard home-directory folders: their names are not personal and are useful for diagnosis.
 STANDARD_HOME = ('Library', 'Documents', 'Desktop', 'Downloads', 'Movies', 'Music', 'Pictures', 'Public', 'Applications')
-# В ~/Library — служебные каталоги приложений; личные файлы только в iCloud Drive и облачных папках.
+# In ~/Library — application service directories; personal files only in iCloud Drive and cloud folders.
 PERSONAL_LIBRARY = ('Mobile Documents', 'CloudStorage')
-# Пути к исходному коду (трассировки запуска из checkout) оставляются целиком.
+# Source-code paths (launch tracebacks from a checkout) are kept whole.
 CODE_SUFFIXES = ('.py', '.pyc', '.js', '.swift', '.so', '.dylib')
-# Обычные слова, которые встречаются в названиях сессий и ивентов («Race», «Practice») и
-# в служебном тексте самого отчёта. Как личные значения их не заменяют: они не указывают
-# на человека, а замена портила бы заголовки, пути (`library.py`) и подписи строк.
+# Common words that occur in session and event names («Race», «Practice») and
+# in the report's own service text. They are not replaced as personal values: they do not point
+# to a person, and replacing them would corrupt headings, paths (`library.py`) and line labels.
 GENERIC_WORDS = frozenset('''
     race practice qualifying qualification quali warmup warm-up training test testing heat final prefinal
     free run session sessions track tracks kart karting rental default unknown none null
@@ -152,7 +152,7 @@ GENERIC_WORDS = frozenset('''
 
 
 def _collapse_recording(prefix, ext):
-    """Путь или имя записи целиком → `~/…/<recording>.xrz`, `/Volumes/<volume>/…/<recording>.xrz`."""
+    """A whole path or recording name → `~/…/<recording>.xrz`, `/Volumes/<volume>/…/<recording>.xrz`."""
     if prefix.startswith('~/') or prefix == '~':
         root = '~/…/'
     elif prefix.startswith('$TMPDIR/'):
@@ -167,10 +167,10 @@ def _collapse_recording(prefix, ext):
 
 
 def _collapse_home(rest):
-    """Сегменты под ~ (rest начинается с /): личные имена папок и файлов → «…».
+    """Segments under ~ (rest starts with /): personal folder and file names → «…».
 
-    Остаются стандартные папки (~/Documents, ~/Desktop, …), служебная ~/Library,
-    пути к коду и часть пути внутри бандла `.app`.
+    Standard folders (~/Documents, ~/Desktop, …), the service ~/Library,
+    code paths and the part of a path inside an `.app` bundle are kept.
     """
     segments = rest.split('/')[1:]
     if not segments or segments == [''] or segments[0] in ('…', '') or '<' in rest:
@@ -194,10 +194,10 @@ def _collapse_home(rest):
 
 
 class Redactor:
-    """Убирает секреты и личные данные из произвольного текста.
+    """Removes secrets and personal data from arbitrary text.
 
-    personal — строки метаданных сессий (пилоты, машины, трассы, имена файлов);
-    их заменяют, пока пользователь не выбрал включить сведения о сессиях.
+    personal — session metadata lines (drivers, cars, tracks, file names);
+    they are replaced until the user chooses to include session details.
     """
 
     def __init__(self, home=None, user=None, full_name=None, host=None, secrets=(), personal=(), hide_recordings=True):
@@ -214,23 +214,23 @@ class Redactor:
         self.secrets = sorted({value for value in secrets if isinstance(value, str) and len(value) >= 6}, key=len, reverse=True)
         self.personal = sorted({value.strip() for value in personal if _personal_value(value)}, key=len, reverse=True)
         self.hide_recordings = hide_recordings
-        # Одно регулярное выражение на все строки: в библиотеке могут быть сотни сессий.
-        # Границы — как у слова: «Sochi» не задевает «Sochi2», а значение не задевает заглушки <…>.
+        # One regular expression for all lines: the library may hold hundreds of sessions.
+        # Boundaries work like word boundaries: «Sochi» does not touch «Sochi2», and a value does not touch <…> placeholders.
         self._personal = re.compile(r'(?<![\w<])(?:%s)(?![\w>])' % '|'.join(map(re.escape, self.personal)), re.I) if self.personal else None
 
     def __call__(self, value, personal=True):
-        """personal=False — для служебных строк (шапка, заголовки разделов): значения
-        метаданных сессий в них не ищутся, остальная очистка та же."""
+        """personal=False — for service lines (header, section titles): session metadata
+        values are not searched in them; the rest of the redaction is the same."""
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
         for secret in self.secrets:
             text = text.replace(secret, '<redacted>')
         text = re.sub(r'(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+', r'\1 <redacted>', text)
         text = re.sub(r'\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*', '<jwt>', text)
         text = ACCOUNT_ID.sub('<account-id>', text)
-        # JSON/Python-словари: "refresh_token": "…", 'password': '…'
+        # JSON/Python dicts: "refresh_token": "…", 'password': '…'
         text = re.sub(r'''(?i)(["'])(%s)\1(\s*:\s*)(["'])(?:\\.|(?!\4).)*\4''' % STRONG_KEYS, r'\1\2\1\3\4<redacted>\4', text)
         text = re.sub(r'''(?i)(["'])(%s)\1(\s*:\s*)(?!["'])[^\s,}\]]+''' % STRONG_KEYS, r'\1\2\1\3<redacted>', text)
-        # Заголовки и пары key=value / key: value
+        # Headers and key=value / key: value pairs
         text = re.sub(r'''(?i)(?<![\w-])(%s)(\s*[=:]\s*)(?!<redacted>|Bearer\b|Basic\b)[^\s&;,'"<>)]+''' % STRONG_KEYS, r'\1\2<redacted>', text)
         text = re.sub(r'''(?i)([?&](?:amp;)?)(%s)=[^&#\s'"<>]*''' % WEAK_KEYS, r'\1\2=<redacted>', text)
         text = re.sub(r'\bAAP[KTE][A-Za-z0-9_.-]{16,}', '<arcgis-key>', text)
@@ -244,29 +244,29 @@ class Redactor:
         text = re.sub(r'/Volumes/[^/\n\'"]+(?=/)', '/Volumes/<volume>', text)
         text = re.sub(r'/Volumes/(?!<volume>)[^/\s\'"]+', '/Volumes/<volume>', text)
         if self.hide_recordings:
-            # Сначала кавычки и пути целиком (в именах бывают пробелы), затем одиночные имена.
+            # First whole quoted strings and paths (names may contain spaces), then single names.
             text = QUOTED_RECORDING.sub(_quoted_recording, text)
             text = RECORDING_PATH.sub(lambda match: _collapse_recording(match.group(1) + '/', match.group(2)), text)
             text = BARE_RECORDING.sub(r'<recording>.\1', text)
-            # Имена личных папок под ~ («~/Racing/Petrov Ivan/…») — тоже сведения о сессиях.
+            # Personal folder names under ~ («~/Racing/Petrov Ivan/…») are session details too.
             text = QUOTED_HOME_PATH.sub(lambda match: match.group(1) + _collapse_home(match.group(2)) + match.group(3), text)
             text = HOME_PATH.sub(lambda match: _collapse_home(match.group(1)), text)
         for host in self.hosts:
             text = re.sub(r'(?i)(?<![\w<-])%s(?![\w>-])' % re.escape(host), '<mac-name>', text)
         for name in self.names:
             text = re.sub(r'(?i)(?<![\w<])%s(?![\w>])' % re.escape(name), '<user>', text)
-        # Идентификаторы (сессии, задания) укорачиваются; длинные смешанные строки похожи на ключи.
+        # Identifiers (sessions, jobs) are shortened; long mixed strings look like keys.
         text = re.sub(r'(?<![A-Za-z0-9])([a-fA-F0-9]{8})[a-fA-F0-9]{24,}(?![A-Za-z0-9])', r'\1…', text)
         text = re.sub(r'(?<![\w-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}(?![\w-])', '<redacted>', text)
         return text
 
 
 def _personal_value(value):
-    """Подходит ли значение метаданных для поиска по тексту отчёта.
+    """Whether a metadata value is suitable for searching the report text.
 
-    Нужны хотя бы 4 символа и буква: чисто цифровые значения (номер карта «100»,
-    год «2026») совпадают с процентами, датами, номерами строк и байтами, а сами
-    по себе человека не указывают. Обычные слова (GENERIC_WORDS) тоже пропускаются.
+    At least 4 characters and a letter are required: purely numeric values (kart number «100»,
+    year «2026») match percentages, dates, line numbers and bytes, and by
+    themselves do not identify a person. Common words (GENERIC_WORDS) are skipped too.
     """
     if not isinstance(value, str):
         return False
@@ -311,16 +311,16 @@ def _full_name():
 
 def _host_names():
     try:
-        host = socket.gethostname()  # локальный вызов, без сети
+        host = socket.gethostname()  # local call, no network
     except OSError:
         return []
     return [host, host.split('.')[0]]
 
 
-# ---------------------------------------------------------------- сбор данных
+# ---------------------------------------------------------------- data collection
 
 def library_snapshot(db):
-    """Задания, сессии и настройки прямо из SQLite (живой backend или read-only)."""
+    """Jobs, sessions and settings straight from SQLite (live backend or read-only)."""
     snapshot = {'jobs': [], 'sessions': [], 'settings': {}, 'schema': None, 'tracks': 0, 'catalog_names': [], 'track_names': []}
     snapshot['schema'] = db.execute('PRAGMA user_version').fetchone()[0]
     for (data,) in db.execute('SELECT data FROM jobs ORDER BY rowid DESC LIMIT 100'):
@@ -372,7 +372,7 @@ def library_snapshot(db):
 
 
 def read_only_snapshot(root):
-    """Для отчёта без работающего backend: открыть библиотеку только на чтение."""
+    """For a report without a running backend: open the library read-only."""
     database = Path(root) / 'library.sqlite'
     if not database.is_file():
         return None
@@ -384,7 +384,7 @@ def read_only_snapshot(root):
 
 
 def worker_logs(directory, count=WORKER_LOGS, tail=WORKER_LOG_TAIL):
-    """Хвосты последних журналов аварийно завершённых обработчиков (logs/*.log)."""
+    """Tails of the latest logs of crashed workers (logs/*.log)."""
     try:
         files = sorted((path for path in Path(directory).glob('*.log') if path.is_file()),
                        key=lambda path: path.stat().st_mtime, reverse=True)[:count]
@@ -413,10 +413,10 @@ def _field(value, limit=MESSAGE_LIMIT):
 
 def build_report(*, version, snapshot=None, include_sessions=False, client=None, shell=None,
                  python_errors=(), logs=(), secrets=(), redactor=None, now=None, support=None):
-    """Собрать отчёт. Возвращает {'text', 'filename', 'bytes', 'sections', 'include_sessions'}.
+    """Build the report. Returns {'text', 'filename', 'bytes', 'sections', 'include_sessions'}.
 
-    snapshot — library_snapshot(); client — данные интерфейса (ошибки JS, экран);
-    shell — данные оболочки (ошибки Swift, хвост controller.log, macOS).
+    snapshot — library_snapshot(); client — interface data (JS errors, screen);
+    shell — shell data (Swift errors, controller.log tail, macOS).
     """
     from .paths import ANALYSIS_VERSION
     from .support import support_contact
@@ -433,7 +433,7 @@ def build_report(*, version, snapshot=None, include_sessions=False, client=None,
     moment = time.time() if now is None else now
     sections = []
 
-    # --- окружение
+    # --- environment
     ui = client.get('ui') if isinstance(client.get('ui'), dict) else {}
     shell_os, shell_arch = _field(shell.get('os'), 200), _field(shell.get('arch'), 40)
     contact = ' / '.join(value for value in (support.get('email'), support.get('url')) if value) or 'not configured'
@@ -462,7 +462,7 @@ def build_report(*, version, snapshot=None, include_sessions=False, client=None,
     ]
     sections.append(('header', None, None, header))
 
-    # --- текущая операция
+    # --- current operation
     jobs = (snapshot or {}).get('jobs', []) if snapshot else []
     active = [job for job in jobs if isinstance(job, dict) and job.get('status') in ACTIVE]
     operation = ['Active jobs: %d' % len(active)] if snapshot else ['Jobs: library unavailable']
@@ -481,7 +481,7 @@ def build_report(*, version, snapshot=None, include_sessions=False, client=None,
         operation.append('Settings: ' + json.dumps(shown, ensure_ascii=False, sort_keys=True))
     sections.append(('operation', 'Current operation', len(active), operation))
 
-    # --- оболочка
+    # --- shell
     shell_errors = _list(shell.get('errors'), CLIENT_ERROR_LIMIT)
     lines = ['Recent shell errors: %d' % len(shell_errors)] if shell else ['Shell data unavailable (opened outside Phasta.app)']
     for entry in shell_errors:
@@ -531,7 +531,7 @@ def build_report(*, version, snapshot=None, include_sessions=False, client=None,
             lines += ['    ' + line for line in _field(entry.get('stack'), 3000).splitlines()[:15]]
     sections.append(('javascript', 'JavaScript', len(js_errors), lines))
 
-    # --- сессии: только по явному выбору
+    # --- sessions: only at the user's explicit choice
     if include_sessions:
         lines = ['Sessions (newest first, at most %d of %d):' % (min(len(sessions), SESSION_LIMIT), len(sessions))]
         for session in sessions[:SESSION_LIMIT]:
@@ -543,11 +543,11 @@ def build_report(*, version, snapshot=None, include_sessions=False, client=None,
                 session['status'])))
         sections.append(('sessions', 'Sessions (included by user choice)', len(sessions), lines))
 
-    # --- сборка текста с ограничениями
-    # Шапка и заголовки разделов — служебный текст: метаданные сессий в них не ищутся
-    # (иначе название сессии «Race» или «Python» испортит заголовок). Контакт поддержки —
-    # публичное проверенное значение (support_contact), он добавляется после очистки,
-    # чтобы e-mail поддержки не превратился в <email>.
+    # --- assembling the text with limits
+    # The header and section titles are service text: session metadata is not searched in them
+    # (otherwise a session named «Race» or «Python» would corrupt a title). The support contact is
+    # a public verified value (support_contact); it is added after redaction
+    # so that the support e-mail does not turn into <email>.
     plain = (lambda text: redact(text, personal=False)) if isinstance(redact, Redactor) else redact
     parts, meta = [], []
     for key, title, count, lines in sections:
@@ -590,7 +590,7 @@ def _limit(text, limit, keep_tail=False):
     marker = '\n[… truncated to %d KB …]\n' % (limit // 1024)
     room = limit - len(marker.encode('utf-8'))
     if keep_tail:
-        # Заголовок раздела сохраняется, обрезается его начало: последние ошибки важнее.
+        # The section title is kept, its beginning is truncated: the latest errors matter more.
         head, _, rest = text.partition('\n')
         rest_data = rest.encode('utf-8')
         room -= len(head.encode('utf-8')) + 1
@@ -603,7 +603,7 @@ def new_report_id():
 
 
 def standalone_report(data_dir, shell, cache_dir=None):
-    """Отчёт оболочки, когда локальный сервис не работает: без DB-записи и сети."""
+    """Shell report when the local service is not running: no DB record and no network."""
     from .app_version import app_version
     snapshot, logs, errors = None, [], []
     if data_dir:
@@ -613,7 +613,7 @@ def standalone_report(data_dir, shell, cache_dir=None):
             errors.append({'time': iso_time(), 'source': 'library', 'message': 'Library is unreadable: %s' % exc})
         logs = worker_logs(Path(data_dir) / 'logs')
     from .imagery import app_map_config
-    # Тот же ключ ArcGIS, что и в основном пути (app_backend/api.py): он мог попасть в журналы.
+    # The same ArcGIS key as in the main path (app_backend/api.py): it could have ended up in the logs.
     secrets = [app_map_config().get('arcgis_api_key', '')]
     return build_report(version=app_version(), snapshot=snapshot, shell=shell, python_errors=errors, logs=logs,
                         secrets=[value for value in secrets if isinstance(value, str) and value])

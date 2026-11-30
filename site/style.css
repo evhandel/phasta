@@ -1,4 +1,4 @@
-/* Публичные страницы Phasta (политика, поддержка, условия карт). Без внешних ресурсов. */
+/* Phasta public pages (policy, support, map terms). No external resources. */
 :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #d2d2d7; --accent: #0a6cff; --note: #f5f5f7; }
 @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #161617; --line: #3a3a3c; --accent: #4c9bff; --note: #222224; } }
 * { box-sizing: border-box; }

@@ -88,7 +88,7 @@ dialog::backdrop { background: rgb(4 4 11 / 78%) }
 .app-nav a:hover, .app-nav a[aria-current=page] { color: var(--ink); background: var(--raised) }
 .app-nav a[aria-current=page]::after { content: ""; position: absolute; bottom: -1px; right: 13px; left: 13px; height: 2px; background: var(--a) }
 .nav-icon { width: 17px; height: 17px; flex: none }
-/* «Аккаунт» в шапке — тихая текстовая кнопка справа: без рамки и заливки, подсветка при наведении и фокусе. */
+/* "Account" in the header is a quiet text button on the right: no border or fill, highlighted on hover and focus. */
 #communityAccountEntry {
   margin-left: auto; flex: none; padding: 6px 8px; border-color: transparent; background: transparent;
   font: 500 12px var(--body); letter-spacing: .02em; color: var(--silver);
@@ -102,7 +102,7 @@ dialog::backdrop { background: rgb(4 4 11 / 78%) }
 .app-header .button-row { gap: 8px }
 .app-header button, .app-header .button { font-size: 13px; padding: 9px 14px }
 .app-header .muted { max-width: 68ch }
-/* «← Сессии», «← К сессии», «← Сессия» в просмотрщике — одна и та же кнопка-ссылка. */
+/* "← Sessions", "← To session", "← Session" in the viewer are one and the same link button. */
 .back-link, #backLink {
   display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: max-content;
   margin-bottom: 16px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.4;
@@ -267,7 +267,7 @@ a.stat:hover strong, a.stat:focus-visible strong { text-decoration: underline }
   .track-panel #trackList { scrollbar-width: thin }
 }
 
-/* Чипы кругов над приборами: одна строка на поверхности панели, поповер выбора — под чипом. */
+/* Lap chips above the instruments: one row on the panel surface, the selection popover sits under the chip. */
 .analysis-controls {
   position: relative;
   margin: 18px 0 10px;

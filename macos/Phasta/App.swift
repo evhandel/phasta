@@ -37,8 +37,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var stopping = false
     var smokeOutput: String?
     var smokeNavigation: WKNavigation?
-    /// Первая загрузка страницы библиотеки после старта сервиса: если она не удалась,
-    /// лоадер запуска заменяется ошибкой (см. startupNavigationFailed).
+    /// First load of the library page after the service starts: if it fails,
+    /// the startup loader is replaced by an error (see startupNavigationFailed).
     var startupNavigation: WKNavigation?
     var smokeStarted = Date()
     var language = "en"
@@ -74,8 +74,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         makeMenu()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        // Версия и сборка — из Info.plist (их пишет build-macos.sh); стандартная панель
-        // «О Phasta» сама показывает CFBundleShortVersionString (CFBundleVersion).
+        // Version and build come from Info.plist (written by build-macos.sh); the standard
+        // “About Phasta” panel shows CFBundleShortVersionString (CFBundleVersion) on its own.
         configuration.applicationNameForUserAgent = "Phasta/" + appVersion.version
         configuration.userContentController.add(self, name: "native")
         viewer = DropWebView(frame: .zero, configuration: configuration)
@@ -92,7 +92,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         }
         window = NSWindow(contentRect: NSRect(origin: .zero, size: initialSize), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Phasta"
-        // Меньше 800×600 вёрстка библиотеки и просмотрщика теряет смысл.
+        // Below 800×600 the library and viewer layouts stop making sense.
         window.contentMinSize = NSSize(width: 800, height: 600)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = viewer
@@ -140,14 +140,14 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         appPaths?.controllerLog ?? FileManager.default.temporaryDirectory.appendingPathComponent("phasta-controller.log")
     }
     @objc func showLogs() { NSWorkspace.shared.activateFileViewerSelecting([logURL]) }
-    /// Отказ от связи с AiM — тот же текст, что в README и настройках (web/app.html).
+    /// AiM disclaimer — the same text as in the README and settings (web/app.html).
     var independenceNotice: String {
         l("Phasta — независимое приложение. Оно не связано с AiM Tech и не одобрено ею. AiM, MyChron и Race Studio — товарные знаки их правообладателей; названия указывают только на совместимость.",
           "Phasta is an independent app, not affiliated with or endorsed by AiM Tech. AiM, MyChron and Race Studio are trademarks of their respective owners and are used only to describe compatibility.")
     }
 
-    /// Стандартная панель «О Phasta»: версия и NSHumanReadableCopyright из Info.plist,
-    /// в credits — отказ от связи с AiM на языке интерфейса.
+    /// Standard “About Phasta” panel: version and NSHumanReadableCopyright from Info.plist,
+    /// credits hold the AiM disclaimer in the interface language.
     @objc func showAbout() {
         let style = NSMutableParagraphStyle(); style.alignment = .center
         let credits = NSAttributedString(string: independenceNotice, attributes: [
@@ -185,10 +185,10 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         if smokeOutput != nil, CommandLine.arguments.contains("--ui-smoke-licenses") { smokeNavigation = navigation }
         licensesWindow?.makeKeyAndOrderFront(nil)
     }
-    /// Нативная страница состояния до загрузки веб-интерфейса. `busy` — идёт работа (запуск
-    /// сервиса, создание или перенос библиотеки): рядом с заголовком крутится лоадер того же
-    /// вида, что `.device-spinner` в web/app.css. Ошибки показываются без `busy`, поэтому
-    /// спиннер не остаётся висеть: любой следующий вызов заменяет страницу целиком.
+    /// Native status page shown before the web UI loads. `busy` means work is in progress (service
+    /// startup, library creation or migration): a loader of the same look as `.device-spinner` in
+    /// web/app.css spins next to the heading. Errors are shown without `busy` so the spinner
+    /// does not hang around: any next call replaces the whole page.
     func showStatus(_ title: String, _ detail: String, busy: Bool = false) {
         let logo = Bundle.main.url(forResource: "phasta-logo", withExtension: "png", subdirectory: "web")
             .flatMap { try? Data(contentsOf: $0) }
@@ -231,8 +231,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         showStatus(l("Ваша библиотека Phasta", "Your Phasta library"),
                    l("Начните с новой библиотеки или скопируйте прежнюю.",
                      "Start a new library or copy your library from an earlier version."))
-        // Первая кнопка NSAlert — основная (акцент, Return): новый пользователь начинает
-        // с пустой библиотеки; перенос — вторичная кнопка для тех, кто уже пользовался Phasta.
+        // The first NSAlert button is primary (accent, Return): a new user starts
+        // with an empty library; migration is a secondary button for those who already used Phasta.
         let alert = NSAlert()
         alert.messageText = l("Настроить библиотеку", "Set Up Your Library")
         alert.informativeText = l("Уже пользовались Phasta? Скопируйте прежнюю библиотеку с записями, настройками и секторами.",
@@ -243,9 +243,9 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self = self else { return }
             if response == .alertFirstButtonReturn {
-                // Лоадер — сразу после нажатия: страница выбора остаётся под ним, пока сервис
-                // не сообщит порт и не загрузится библиотека (там свой «Загрузка библиотеки…»).
-                // Ошибки и таймаут 30 с в startBackend() заменяют его страницей ошибки.
+                // Loader right after the click: the choice page stays under it until the service
+                // reports its port and the library loads (which has its own “Loading library…”).
+                // Errors and the 30 s timeout in startBackend() replace it with an error page.
                 self.showStatus(self.l("Создаём библиотеку…", "Creating Your Library…"),
                                 self.l("Запускаем локальный сервис и готовим пустую библиотеку. Первый запуск может занять немного больше времени.",
                                        "Starting the local service and preparing an empty library. The first launch can take a little longer."),
@@ -406,10 +406,10 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         guard operation != .write || (value.map { (1...16384).contains($0.utf8.count) } ?? false) else {
             send(["command": "keychain_result", "request": request, "status": Int(errSecParam)]); return
         }
-        // Security может показать системный запрос (login keychain без entitlement) — не блокировать main.
+        // Security may show a system prompt (login keychain without entitlement) — do not block main.
         keychainQueue.async { [weak self] in
             let result = KeychainStore.perform(operation, account: account, value: value)
-            // Только операция и код Security: без имени учётной записи и значения.
+            // Only the operation and the Security code: no account name or value.
             if result.status != errSecSuccess && result.status != errSecItemNotFound {
                 ShellDiagnostics.shared.record("keychain", "\(operation.rawValue) failed with status \(result.status)")
             }
@@ -527,17 +527,17 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         wifiSetup?.onConnected = { [weak self] in self?.notifyWiFiConnected() }
         wifiSetup?.present(on: window, language: language)
     }
-    /// Окно Wi-Fi закрылось после успешного подключения: страница ждёт IP-адрес и запускает
-    /// тот же поиск прибора, что и «Найти прибор» (с пробой «Локальной сети»). Ни имя сети,
-    /// ни пароль в событие не передаются.
+    /// The Wi-Fi window closed after a successful connection: the page waits for an IP address and starts
+    /// the same device search as “Find device” (with the “Local Network” probe). Neither the network name
+    /// nor the password is passed in the event.
     func notifyWiFiConnected() {
         guard !stopping, viewer.url?.host == "127.0.0.1", viewer.url?.port == origin?.port else { return }
         viewer.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('lapscope-wifi-connected'))",
             arguments: [:], in: nil, in: .page, completionHandler: nil)
     }
-    /// Проба «Локальной сети» перед поиском прибора: состояние уходит странице событием
-    /// `lapscope-local-network` при каждом изменении, пока не granted/unavailable/timeout.
-    /// Новая проба заменяет прежнюю. Прибору ничего не отправляется (см. LocalNetworkProbe.swift).
+    /// “Local Network” probe before the device search: the state is sent to the page as the
+    /// `lapscope-local-network` event on every change, until granted/unavailable/timeout.
+    /// A new probe replaces the previous one. Nothing is sent to the device (see LocalNetworkProbe.swift).
     func probeLocalNetwork(_ requestID: String) {
         localNetworkProbe?.cancel()
         let probe = LocalNetworkProbe { [weak self] state in
@@ -549,8 +549,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         localNetworkProbe = probe
         wifiStatusQueue.async { probe.start(interface: CWWiFiClient.shared().interface()?.interfaceName) }
     }
-    /// Панель «Конфиденциальность и безопасность → Локальная сеть». Если якорь панели
-    /// не распознан, System Settings открывает раздел «Конфиденциальность и безопасность».
+    /// The “Privacy & Security → Local Network” panel. If the panel anchor
+    /// is not recognized, System Settings opens the “Privacy & Security” section.
     func openLocalNetworkSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") { NSWorkspace.shared.open(url) }
     }
@@ -682,9 +682,9 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     }
     func applicationWillTerminate(_ notification: Notification) { stopBackend() }
 
-    /// Страница библиотеки не открылась после запуска сервиса — показать ошибку вместо
-    /// вечного лоадера. Вызывается из обработчиков ошибок навигации (Diagnostics.swift, они же
-    /// пишут ошибку в буфер). Отмена (-999) — навигацию заменила другая, например «Библиотека» из меню.
+    /// The library page did not open after the service started — show an error instead of
+    /// an endless loader. Called from navigation error handlers (Diagnostics.swift, which also
+    /// write the error to the buffer). Cancellation (-999) means another navigation replaced it, e.g. “Library” from the menu.
     func startupNavigationFailed(_ navigation: WKNavigation!, _ error: Error) {
         guard navigation === startupNavigation, !stopping else { return }
         startupNavigation = nil
@@ -752,7 +752,7 @@ enum PhastaMain {
             guard FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/phasta-backend").path) else { fputs("Bundled backend missing\n", stderr); exit(1) }
             print("Phasta: AppKit/WebKit loaded; bundled backend found.")
         } else if CommandLine.arguments.contains("--keychain-self-test") {
-            // Приёмка подписанной сборки: временная запись, значение не печатается.
+            // Acceptance of a signed build: a temporary entry, the value is not printed.
             let account = "self-test-\(UUID().uuidString)", value = UUID().uuidString
             let write = KeychainStore.perform(.write, account: account, value: value).status
             let read = KeychainStore.perform(.read, account: account, value: nil)

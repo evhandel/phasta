@@ -1,25 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Встроенная демо-сессия для пустой библиотеки.
+"""Built-in demo session for an empty library.
 
-В сборку входит каталог demo/: исходная запись demo_session.xrk (RIM Kart, 14.11.2026) и её готовый анализ
-(demo/prepared/ + demo/demo.json). «Открыть демо» копирует их в библиотеку как обычную
-готовую сессию — без воркера и без ожидания анализа. Пакет собирается из записи
-скриптом scripts/build-demo-session.py тем же конвейером, что и обычный импорт;
-при смене ANALYSIS_VERSION тесты требуют пересобрать пакет.
+The build includes the demo/ directory: the source recording demo_session.xrk (RIM Kart, 14.11.2026) and its ready analysis
+(demo/prepared/ + demo/demo.json). "Open demo" copies them into the library as an ordinary
+ready session, with no worker and no waiting for analysis. The package is built from the recording
+by scripts/build-demo-session.py using the same pipeline as a regular import;
+when ANALYSIS_VERSION changes, the tests require rebuilding the package.
 
-В пакете имя пилота заменено на DEMO_DRIVER, серийный номер логгера удалён.
-Исходная запись хранится без изменений (это оригинал, его можно скачать из сессии).
+In the package the driver name is replaced with DEMO_DRIVER and the logger serial number is removed.
+The source recording is stored unchanged (it is the original and can be downloaded from the session).
 
-demo.json хранит и `sectors` — готовую разметку трассы (границы S1/S2 на DEMO_GATES_M
-по опорному кругу, S3 — до финиша) с уже посчитанными временами секторов: install()
-сразу привязывает демо к конфигурации трассы и кладёт времена в кэш
-(Library.install_package_sectors), поэтому секторы и theoretical best видны без
-«Пересчитать сектора» и без фонового задания. При смене sectors.ALGORITHM_VERSION
-тесты тоже требуют пересобрать пакет.
+demo.json also stores `sectors`, the ready track layout (S1/S2 boundaries at DEMO_GATES_M
+on the reference lap, S3 up to the finish) with already computed sector times: install()
+immediately binds the demo to the track configuration and puts the times into the cache
+(Library.install_package_sectors), so sectors and theoretical best are visible without
+"Пересчитать сектора" and without a background job. When sectors.ALGORITHM_VERSION changes,
+the tests also require rebuilding the package.
 
-demo.json также хранит `outline` — схему трассы в формате Library.track_outline(row);
-preview() отдаёт её с трассой и лучшим кругом для строки демо на пустом экране
-(эксперимент: без поля строка просто рисуется без миниатюры).
+demo.json also stores `outline`, the track outline in the Library.track_outline(row) format;
+preview() returns it with the track and best lap for the demo row on the empty screen
+(experiment: without the field the row is simply drawn without a thumbnail).
 """
 import json
 from pathlib import Path
@@ -36,13 +36,13 @@ DEMO_KART = {'name': 'RM Senior', 'kart_type': 'sport'}
 DEMO_TIRE = {'name': 'LeCont'}
 DEMO_EVENT_NAME = {'ru': 'Демо-сессия', 'en': 'Demo session'}
 DEMO_CONFIGURATION_NAME = {'ru': 'Демо', 'en': 'Demo'}
-# Конец S1 и S2 в метрах по опорному кругу от старта/финиша; S3 идёт до финиша. Обе границы —
-# в конце прямых перед торможением; секторы примерно равной длины (465 / 425 / 389 м из 1279 м).
+# End of S1 and S2 in meters along the reference lap from start/finish; S3 runs to the finish. Both boundaries are
+# at the ends of straights before braking; sectors of roughly equal length (465 / 425 / 389 m of 1279 m).
 DEMO_GATES_M = (465., 890.)
 DEMO_SECTOR_NAMES = ['S1', 'S2', 'S3']
-# Производные файлы, которые приложение не читает (отчёт CLI, CSV, превью), в пакет не кладутся.
+# Derived files the app does not read (CLI report, CSV, previews) are not put into the package.
 EXCLUDED_FILES = {'compare.html', 'gps.csv', 'laps.csv', 'rpm.csv', 'preview.png', 'parser.log'}
-# Поля метаданных прибора, которые не распространяются вместе с демо.
+# Device metadata fields that are not distributed with the demo.
 REMOVED_METADATA = {'Logger ID'}
 
 
@@ -56,7 +56,7 @@ def available():
 
 
 def scrub(value):
-    """Имя пилота → DEMO_DRIVER, серийный номер логгера и путь к исходнику — убрать."""
+    """Driver name -> DEMO_DRIVER; remove the logger serial number and the source path."""
     if isinstance(value, list):
         return [scrub(item) for item in value]
     if not isinstance(value, dict):
@@ -75,10 +75,10 @@ def scrub(value):
 
 
 def write_package(library, session_id, destination):
-    """Сохранить готовую сессию библиотеки как демо-пакет (для scripts/build-demo-session.py).
+    """Save a ready library session as a demo package (for scripts/build-demo-session.py).
 
-    Во временной библиотеке сборки заодно создаётся конфигурация трассы демо — так её
-    времена секторов считаются тем же кодом, что и в приложении."""
+    The temporary build library also gets the demo track configuration, so its
+    sector times are computed by the same code as in the app."""
     row = library.row(session_id)
     if row['status'] != 'ready':
         raise ValueError('Сессия не проанализирована: ' + str(row['error'] or row['status']))
@@ -111,7 +111,7 @@ def write_package(library, session_id, destination):
 
 
 def _prepare_sectors(library, session_id):
-    """Разметка демо тем же путём, что редактор трасс: опорный круг, границы, расчёт по GPS."""
+    """Demo layout through the same path as the track editor: reference lap, boundaries, GPS-based calculation."""
     from .sectors import ALGORITHM_VERSION, DEFAULT_GATE_WIDTH_M
     track_name = json.loads(library.row(session_id)['summary']).get('track') or 'Demo'
     reference = library.sector_reference(session_id)['reference']
@@ -123,7 +123,7 @@ def _prepare_sectors(library, session_id):
     if result['status'] != 'ready' or not result['summary']['theoretical_best_ms']:
         raise ValueError('Секторы демо не посчитались: ' + str(result.get('detail') or result['status']))
     version = result['version']
-    # Производные поля опорной линии и границ validate_layout пересчитывает при установке.
+    # validate_layout recomputes the derived reference line and boundary fields on install.
     layout = {'reference': {key: version['reference'][key] for key in ('origin', 'points', 'source_lap_id', 'source_lap')},
               'gates': [{key: gate[key] for key in ('position_m', 'width_m', 'angle_deg')} for gate in version['gates']],
               'sector_names': version['sector_names']}
@@ -133,7 +133,7 @@ def _prepare_sectors(library, session_id):
 
 
 def preview():
-    """Короткое описание пакета для пустой библиотеки — без установки; None, если демо нет в сборке."""
+    """Short package description for the empty library, without installing; None if the demo is not in the build."""
     if not available():
         return None
     manifest = json.loads((demo_root() / DEMO_MANIFEST).read_text(encoding='utf-8'))
@@ -145,7 +145,7 @@ def preview():
 
 
 def install(library, language=None):
-    """Добавить демо в библиотеку готовой сессией; повтор возвращает уже добавленную."""
+    """Add the demo to the library as a ready session; a repeat returns the one already added."""
     root = demo_root()
     if not available():
         raise FileNotFoundError('Демо-сессия не входит в эту сборку')
@@ -168,7 +168,7 @@ def install(library, language=None):
                 **sectors, 'package_id': manifest['sha256'],
                 'configuration_name': names.get(language, names.get('en')) if isinstance(names, dict) else names})
         except BaseException:
-            # Разметка ставится одной транзакцией; без неё только что добавленную демо не оставлять.
+            # The layout is set in one transaction; without it, don't leave the just-added demo.
             if not known:
                 library.delete_session(row['id'])
             raise

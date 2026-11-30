@@ -1,4 +1,4 @@
-"""Версия/номер сборки: правила scripts/build-version.py, чтение из бандла и /api/v1/health."""
+"""Version/build number: scripts/build-version.py rules, reading from the bundle and /api/v1/health."""
 import http.client
 import json
 from pathlib import Path
@@ -32,14 +32,14 @@ class BuildNumberRules(unittest.TestCase):
     def test_repository_file_is_valid(self):
         version, last = BUILD_VERSION['load'](ROOT / 'packaging/macos/version.json')
         self.assertRegex(version, r'^\d+(\.\d+){0,2}$')
-        self.assertGreaterEqual(last, 9)  # 0.3.3 (9) уже загружена в App Store Connect
+        self.assertGreaterEqual(last, 9)  # 0.3.3 (9) is already uploaded to App Store Connect
 
     def test_default_is_next_build_and_local_build_does_not_record(self):
         resolve = BUILD_VERSION['resolve']
         self.assertEqual(resolve(self.file), ('0.3.3', 10))
         self.assertEqual(resolve(self.file, store=True), ('0.3.3', 10))
         self.assertEqual(resolve(self.file, version='1.0.0'), ('1.0.0', 10))
-        # Локальная сборка может повторить старый номер, но файл не меняется.
+        # A local build may repeat an old number, but the file is not changed.
         self.assertEqual(resolve(self.file, build='9'), ('0.3.3', 9))
         self.assertEqual(json.loads(self.file.read_text())['last_store_build'], 9)
 
@@ -92,18 +92,18 @@ class BuildNumberRules(unittest.TestCase):
 
     def test_store_profile_enables_store_checks_and_needs_installer(self):
         resolve = BUILD_VERSION['resolve']
-        # Магазинный профиль без --installer-identity (store=False) — отказ, даже с хорошим номером.
+        # A store profile without --installer-identity (store=False) is rejected, even with a good number.
         with self.assertRaisesRegex(ValueError, 'installer-identity'):
             resolve(self.file, kind='store')
-        # С пакетом номер проверяется строго.
+        # With a package, the number is checked strictly.
         with self.assertRaisesRegex(ValueError, 'не больше'):
             resolve(self.file, build='9', store=True, kind='store')
         self.assertEqual(resolve(self.file, store=True, kind='store'), ('0.3.3', 10))
-        # --installer-identity с dev- или Developer ID-профилем — отказ.
+        # --installer-identity with a dev or Developer ID profile is rejected.
         for other in ('development', 'developer-id'):
             with self.assertRaisesRegex(ValueError, 'требует профиль Mac App Store'):
                 resolve(self.file, store=True, kind=other)
-        # Dev-профиль без пакета — обычная сборка, номер можно повторить.
+        # A dev profile without a package is an ordinary build; the number may repeat.
         self.assertEqual(resolve(self.file, build='9', kind='development'), ('0.3.3', 9))
         self.assertEqual(json.loads(self.file.read_text())['last_store_build'], 9)
 

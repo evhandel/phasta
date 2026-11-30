@@ -21,17 +21,17 @@ def validate_host(value):
     return str(address)
 
 
-# Ошибки connect(), которыми macOS отвечает, когда «Локальная сеть» не разрешена
-# или запрос ещё на экране: операция отклоняется сразу, без SYN в сеть (TN3179).
-# Отсутствующий хост в той же подсети даёт таймаут/ECONNREFUSED/EHOSTDOWN.
+# connect() errors macOS returns when "Local Network" is not allowed
+# or the prompt is still on screen: the operation is rejected at once, with no SYN on the network (TN3179).
+# A missing host on the same subnet gives a timeout/ECONNREFUSED/EHOSTDOWN.
 LOCAL_NETWORK_POLICY_ERRNOS = frozenset({errno.EHOSTUNREACH, errno.EPERM, errno.EACCES})
-# После скольких подряд «запрещённых» попыток без единого другого ответа
-# не продолжать перебор подсети: при запрете он всё равно ничего не найдёт.
+# After how many consecutive "denied" attempts with no other response at all
+# to stop scanning the subnet: when denied, it would find nothing anyway.
 LOCAL_NETWORK_EARLY_STOP = 8
 
 
 def local_network_denied(found, errors):
-    """True, если ничего не найдено и все попытки отклонены как запрет «Локальной сети»."""
+    """True if nothing was found and all attempts were rejected as a \"Local Network\" denial."""
     return not found and bool(errors) and all(code in LOCAL_NETWORK_POLICY_ERRNOS for code in errors)
 
 
@@ -43,7 +43,7 @@ def discover(request):
     def result():
         value = {'devices': found, 'interface': interface, 'address': address, 'network': str(network)}
         if local_network_denied(found, errors):
-            # Отдельный статус вместо «не найдено»: приложение ждёт разрешения macOS.
+            # A separate status instead of "not found": the app is waiting for the macOS permission.
             value['local_network_denied'] = True
         return value
 
@@ -86,9 +86,9 @@ def execute(request):
             paths = []
             names = list(dict.fromkeys(names))
             progress = Path(request['stage']) / 'download-progress.json'
-            # downloaded — только целиком проверенные записи (по ним стартует анализ);
-            # current/current_bytes/current_size — живой ход текущей записи,
-            # bytes_done/bytes_total — по размерам из свежего списка прибора.
+            # downloaded: only fully verified recordings (analysis starts from them);
+            # current/current_bytes/current_size: live progress of the current recording,
+            # bytes_done/bytes_total: from sizes in the fresh device list.
             counts = {'downloaded': 0, 'total': len(names), 'directory': str(downloads), 'current': None,
                       'current_bytes': 0, 'current_size': 0, 'bytes_done': 0,
                       'bytes_total': sum(int(by_name[n]['size']) for n in names if n in by_name)}
@@ -100,7 +100,7 @@ def execute(request):
                 nonlocal last_write
                 counts.update(current_bytes=received, current_size=size, bytes_done=finished_bytes + received)
                 now = time.monotonic()
-                # Не чаще ~4 раз в секунду: каждый снимок — запись файла и строки задания.
+                # At most ~4 times per second: each snapshot writes a file and a job row.
                 if received in (0, size) or now - last_write >= .25:
                     write_json(progress, counts)
                     last_write = now

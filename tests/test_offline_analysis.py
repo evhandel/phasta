@@ -1,9 +1,9 @@
-"""Локальный анализ без сети: импорт, разбор в worker, круги и сектора не выходят за loopback.
+"""Local analysis without a network: import, parsing in the worker, laps and sectors never leave loopback.
 
-Чек-лист MAS, этап 4. Сетевые обращения запрещаются подменой модуля socket в процессе
-теста и в настоящем worker-процессе (тот же путь, что у приложения: AnalysisService.worker).
-Обращения из нативного кода в обход socket этим тестом не ловятся; WebView проверяет
-scripts/ui-smoke-offline.js. Используется только копия записи из runs/.
+MAS checklist, stage 4. Network access is blocked by replacing the socket module in the test
+process and in a real worker process (the same path as the app: AnalysisService.worker).
+Access from native code bypassing socket is not caught by this test; the WebView is checked by
+scripts/ui-smoke-offline.js. Only a copy of a recording from runs/ is used.
 """
 import ipaddress
 import json
@@ -24,18 +24,18 @@ LOG_ENV = 'PHASTA_OFFLINE_TEST_LOG'
 
 def _loopback(address):
     if not isinstance(address, tuple):
-        return True  # AF_UNIX и прочие локальные адреса.
+        return True  # AF_UNIX and other local addresses.
     host = address[0]
     if host in ('localhost', ''):
         return True
     try:
         return ipaddress.ip_address(host.split('%')[0]).is_loopback
     except ValueError:
-        return False  # Имя хоста потребовало бы DNS.
+        return False  # A host name would require DNS.
 
 
 def network_guards(record):
-    """Патчи, которые отказывают в любом не-loopback подключении и DNS, записывая попытку."""
+    """Patches that refuse any non-loopback connection and DNS, recording the attempt."""
     connect, connect_ex, sendto = socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto
     getaddrinfo, gethostbyname = socket.getaddrinfo, socket.gethostbyname
 
@@ -67,7 +67,7 @@ def network_guards(record):
 
 
 def worker_main():
-    """Точка входа worker-процесса под запретом сети (запускается тестом через python -c)."""
+    """Worker process entry point with the network forbidden (launched by the test via python -c)."""
     log = Path(os.environ[LOG_ENV])
 
     def record(attempt):
@@ -80,7 +80,7 @@ def worker_main():
     return main()
 
 
-@unittest.skipUnless(SAMPLE.exists(), 'нет образца записи в runs/')
+@unittest.skipUnless(SAMPLE.exists(), 'no sample recording in runs/')
 class OfflineAnalysisTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -98,7 +98,7 @@ class OfflineAnalysisTests(unittest.TestCase):
         from app_core.paths import Paths
 
         source = self.folder / SAMPLE.name
-        shutil.copyfile(SAMPLE, source)  # runs/ только читаем.
+        shutil.copyfile(SAMPLE, source)  # runs/ is read-only.
         library = Library(Paths(self.folder / 'library'))
         service = AnalysisService(library)
         real_popen, workers, attempts = subprocess.Popen, [], []
@@ -136,7 +136,7 @@ class OfflineAnalysisTests(unittest.TestCase):
         finally:
             library.close()
         self.assertTrue(results)
-        self.assertEqual(len(workers), 1, 'Анализ должен идти в отдельном worker-процессе')
+        self.assertEqual(len(workers), 1, 'Analysis must run in a separate worker process')
         self.assertEqual(session['status'], 'ready')
         self.assertTrue(eligible)
         self.assertTrue(len(sample['speed_kmh']) > 100 and len(sample['latitude_deg']) == len(sample['speed_kmh']))
@@ -144,8 +144,8 @@ class OfflineAnalysisTests(unittest.TestCase):
         for lap in sectors['laps']:
             if lap.get('eligible'):
                 self.assertEqual(sum(lap['sector_ms']), lap['duration_ms'])
-        self.assertEqual(attempts, [], 'Сетевые обращения backend')
-        self.assertEqual(self.log.read_text(), '', 'Сетевые обращения worker')
+        self.assertEqual(attempts, [], 'Backend network access')
+        self.assertEqual(self.log.read_text(), '', 'Worker network access')
 
     def test_guard_refuses_remote_and_keeps_loopback(self):
         attempts = []

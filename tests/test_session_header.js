@@ -1,4 +1,4 @@
-// Шапка страницы сессии: заголовок, строка заезда, мета-строка и строка показателей (только данные).
+// Session page header: title, run line, meta line and metrics line (data only).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,18 +10,18 @@ const {sessionHeading, rideDateLabel, lapCountLabel, sessionMinutes, sessionRide
 const full = (lap, duration_ms, extra = {}) => ({lap, type:'full', duration_ms, eligible:true, ...extra});
 
 test('average pace keeps complete laps within 107% of the best: median and population sigma', () => {
-  // 60 s лучший → порог 64.2 s; 70 s и выездной круг не входят, неполный и invalid не считаются.
+  // 60 s best → threshold 64.2 s; 70 s and the out lap are excluded, incomplete and invalid are not counted.
   const laps = [{lap:1, type:'out', duration_ms:90000}, full(2, 61000), full(3, 60000), full(4, 62000), full(5, 70000),
     full(6, 59000, {invalid:true}), {lap:7, type:'in', duration_ms:65000}];
   const pace = averagePace(laps);
   assert.equal(pace.count, 3); assert.equal(pace.total, 4); assert.equal(pace.best_ms, 60000);
   assert.equal(pace.median_ms, 61000);
   assert.ok(Math.abs(pace.sigma_s - Math.sqrt(2 / 3)) < 1e-12);
-  // Чётное число кругов: медиана — среднее двух средних.
+  // Even number of laps: the median is the mean of the two middle ones.
   assert.equal(averagePace([full(1, 60000), full(2, 60100), full(3, 60300), full(4, 60500)]).median_ms, 60200);
-  // Порог включительно: ровно 107% входит.
+  // Inclusive threshold: exactly 107% is included.
   assert.equal(averagePace([full(1, 60000), full(2, 64200), full(3, 64200)]).count, 3);
-  // Меньше трёх подходящих кругов — пункта нет.
+  // Fewer than three suitable laps: no item.
   assert.equal(averagePace([full(1, 60000), full(2, 61000), full(3, 80000)]), null);
   assert.equal(averagePace([]), null); assert.equal(averagePace(undefined), null);
   assert.equal(paceTime(55620), '0:55.62'); assert.equal(paceTime(59996), '1:00.00'); assert.equal(paceTime(NaN), '—');
@@ -42,7 +42,7 @@ test('title is the track with an optional layout; the ride line is the logger da
     assert.equal(sessionRideLabel({...session, full_lap_count:21}), '15 ноября 2026, 13:16 · 21 круг');
     assert.deepEqual([1, 2, 5, 11, 22].map(count => lapCountLabel(count, count)), ['1 круг', '2 круга', '5 кругов', '11 кругов', '22 круга']);
     assert.equal(lapCountLabel(2, 1), '2 круга (1 полный)');
-    // Без часов записи — только дата; без даты — только время.
+    // No recording clock: date only; no date: time only.
     assert.equal(rideDateLabel({...session, start_time:'', recording_sort_key:'2026-01-02'}), '2 января 2026');
     assert.equal(rideDateLabel({start_time:'09:05:00', recording_sort_key:''}), '09:05');
   } finally { I.setLanguage('en'); }
@@ -91,13 +91,13 @@ test('session header markup: Edit, Publish and an accessible ⋯ menu with Downl
   assert.ok(!screen.includes('eyebrow')); assert.ok(!screen.includes('Параметры сессии'));
   assert.match(screen, /<a id="sessionOutline" class="track-thumb-link"/);
   const source = fs.readFileSync(require.resolve('../web/app.js'), 'utf8');
-  // Общий помощник меню: тот же для «⋯» шапки и «Секторы ⚙» блока кругов.
+  // Shared menu helper: the same for the header «⋯» and the laps block «Секторы ⚙».
   assert.match(source, /function actionMenu\(buttonId, menuId\)/);
   assert.match(source, /const sessionMenu=actionMenu\('sessionMore','sessionMoreMenu'\), sectorMenu=actionMenu\('sectorMenuButton','sectorMenu'\);/);
   assert.match(source, /if\(event\.key==='Escape'\)\{event\.preventDefault\(\);event\.stopPropagation\(\);close\(\);\}/);
   assert.match(source, /else if\(event\.key==='Tab'\)close\(false\);/);
   assert.match(source, /document\.addEventListener\('pointerdown'/);
-  // Дата импорта — на экране параметров сессии, не в шапке.
+  // The import date is on the session parameters screen, not in the header.
   assert.match(html, /<p id="detailsContext" class="muted"><\/p><p id="detailsImported" class="small muted"><\/p>/);
   assert.match(source, /\$\('detailsImported'\)\.textContent=t\('Добавлено в библиотеку: \{date\}'/);
   for (const key of ['← Сессии', 'Изменить', 'Другие действия', 'Лучший', 'круг {0}', 'Теоретический', 'Средний', 'Макс. скорость', '{speed} км/ч', '{count} мин',

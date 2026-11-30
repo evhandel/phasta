@@ -88,7 +88,7 @@ class TrackSectors:
             return {'tracks': tracks}
 
     def following_sessions(self, configuration_id):
-        """Готовые сессии, которые следуют текущей версии конфигурации (закреплённые версии не входят)."""
+        """Ready sessions that follow the current configuration version (pinned versions are not included)."""
         with self.lock:
             self._track_configuration(configuration_id)
             return [row['session_id'] for row in self.db.execute(
@@ -97,7 +97,7 @@ class TrackSectors:
                 (configuration_id,))]
 
     def _configuration_preview(self, configuration):
-        """Мини-схема текущей версии разметки; без схемы, если версия не читается."""
+        """Mini-schematic of the current layout version; no schematic if the version is unreadable."""
         from .sectors import layout_preview
         try:
             return layout_preview(self._sector_version(configuration['current_version_id'], configuration['id']))
@@ -189,18 +189,18 @@ class TrackSectors:
             return self.track_configuration(configuration_id)
 
     def install_package_sectors(self, session_id, package):
-        """Готовая разметка и посчитанные секторы из пакета сессии (демо, app_core/demo_session.py).
+        """Ready layout and computed sectors from a session package (demo, app_core/demo_session.py).
 
         package: package_id, track_name, configuration_name, direction, layout
         (reference/gates/sector_names), results, algorithm_version.
-        Сессия, у которой уже есть свои настройки секторов (привязка, отвязка или
-        исключения), не меняется. Трасса с тем же названием переиспользуется, её
-        конфигурации не трогаются: пакет добавляет свою, первая версия которой
-        помечена package_id, и при повторной установке привязывает к ней же.
-        Готовые времена идут в кэш одной транзакцией с привязкой — только если сессия
-        следует именно версии пакета и версия алгоритма совпадает; иначе (разметку
-        поменяли, сменился алгоритм) секторы считаются сразу, синхронно.
-        Возвращает False, если сессия уже была настроена.
+        A session that already has its own sector settings (binding, unbinding or
+        exclusions) is not changed. A track with the same name is reused, its
+        configurations are not touched: the package adds its own, whose first version is
+        marked package_id, and on reinstall it binds to that same one.
+        Ready times go into the cache in one transaction with the binding — only if the session
+        follows exactly the package version and the algorithm version matches; otherwise (the layout
+        was changed, the algorithm changed) sectors are computed immediately, synchronously.
+        Returns False if the session was already configured.
         """
         from .sectors import ALGORITHM_VERSION, validate_layout
         direction = package.get('direction', 'as_recorded')
@@ -261,7 +261,7 @@ class TrackSectors:
             return self.track_configuration(configuration_id)
 
     def _track_by_name(self, name, exclude=None):
-        """Названия трасс уникальны без учёта регистра и лишних пробелов."""
+        """Track names are unique case-insensitively and ignoring extra spaces."""
         key = name.casefold()
         for row in self.db.execute('SELECT id,name FROM local_tracks ORDER BY id'):
             if row['id'] != exclude and ' '.join(row['name'].split()).casefold() == key:
@@ -275,7 +275,7 @@ class TrackSectors:
         return track_id
 
     def _drop_configuration(self, configuration):
-        """Удаляет конфигурацию, её версии и кэш; привязки сессий меняет вызывающий."""
+        """Deletes a configuration, its versions and the cache; session bindings are changed by the caller."""
         self.db.execute('''DELETE FROM sector_cache WHERE version_id IN
             (SELECT id FROM sector_versions WHERE sector_set_id=?)''', (configuration['sector_set_id'],))
         self.db.execute('DELETE FROM sector_versions WHERE sector_set_id=?', (configuration['sector_set_id'],))
@@ -284,7 +284,7 @@ class TrackSectors:
         return self._drop_empty_track(configuration['track_id'])
 
     def delete_track_configuration(self, configuration_id, body):
-        """Привязанные сессии отвязываются только по явному unbind_sessions."""
+        """Bound sessions are unbound only with an explicit unbind_sessions."""
         _fields(body, ('unbind_sessions',))
         unbind = body.get('unbind_sessions', False)
         if not isinstance(unbind, bool):
@@ -320,10 +320,10 @@ class TrackSectors:
             return self.track_configuration(configuration_id)
 
     def merge_track_configuration(self, configuration_id, body):
-        """Переносит сессии в совместимую конфигурацию и удаляет исходную.
+        """Moves sessions into a compatible configuration and deletes the source one.
 
-        Совпадение названий не доказывает одну трассу: опорные траектории
-        текущих версий сравниваются по допускам расчёта секторов.
+        A matching name does not prove it is the same track: the reference trajectories
+        of the current versions are compared with the sector calculation tolerances.
         """
         from .sectors import reference_mismatch
         _fields(body, ('target_id',))
@@ -415,18 +415,18 @@ class TrackSectors:
             gap = max(200., median(intervals) * 3) if intervals else 200.
         return gps, laps, gap
 
-    # Сколько лучших кругов трассы перебирать в поиске совместимого с разметкой: дальше — медленно и бессмысленно.
+    # How many of the track's best laps to try when looking for one compatible with the layout: beyond that it is slow and pointless.
     BRAKING_CANDIDATES = 30
-    # Окно поиска точки на опорной линии вокруг ожидаемого места по пропорции длины круга (как в _compatible).
+    # Search window for a point on the reference line around the expected place by lap length proportion (as in _compatible).
     BRAKING_WINDOW_M = 60.
 
     def braking_markers(self, body):
-        """Маркеры торможения лучшего круга трассы на опорной линии разметки — ориентиры для границ секторов.
+        """Braking markers of the track's best lap on the layout reference line — landmarks for sector boundaries.
 
-        Круг — самый быстрый полный круг среди готовых сессий трассы с тем же названием (регистр и
-        лишние пробелы не важны), чья траектория совместима с опорной линией (те же проверки, что в
-        расчёте секторов). События — те же, что маркеры торможения в просмотрщике
-        (app_core/driving_events.py). Ничего не сохраняет и на секторы не влияет."""
+        The lap is the fastest full lap among the track's ready sessions with the same name (case and
+        extra spaces do not matter) whose trajectory is compatible with the reference line (the same checks as in
+        the sector calculation). The events are the same as the braking markers in the viewer
+        (app_core/driving_events.py). Saves nothing and does not affect sectors."""
         import numpy as np
         from .driving_events import driving_events
         from .sectors import SectorError, _compatible, _project, _reference
@@ -477,7 +477,7 @@ class TrackSectors:
         return {'lap': None, 'markers': []}
 
     def _nearest_on_reference(self, point, expected, ref_points, ref_progress):
-        """Ближайшая точка опорной линии в окне вокруг ожидаемой позиции: без прыжка в соседнюю шпильку."""
+        """Nearest point of the reference line in a window around the expected position: no jump to the neighboring hairpin."""
         import numpy as np
         best, position = math.inf, float(expected)
         lo, hi = expected - self.BRAKING_WINDOW_M, expected + self.BRAKING_WINDOW_M

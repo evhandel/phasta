@@ -6,7 +6,7 @@ const change=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('chang
 const ready=async()=>{await waitFor(()=>!$('workspace').hidden && /km\/h|км\/ч/.test($('cursorLapA').textContent),'loaded selected laps');await frame();};
 await waitFor(()=>window.LapScopeApp&&!$('workspace').hidden&&/km\/h|км\/ч/.test($('cursorLapA').textContent),'viewer ready');await frame();
 const errors=[];addEventListener('error',e=>errors.push(e.message));
-// Чипы кругов: круги на экране — data-lap чипов; поповер чипа выбирает сессию/круг и делает круг опорным.
+// Lap chips: laps on screen are the chips' data-lap; a chip popover picks the session/lap and makes the lap the reference.
 const shown=()=>['A','B','C','D'].map(s=>$('lapChip'+s).dataset.lap).filter(Boolean);
 const openChip=s=>{if($('lapPopover').hidden||$('lapPopover').dataset.lane!==s.toLowerCase())$('lapChip'+s).click();};
 const pickLap=(s,id)=>{openChip(s);const b=[...$('lapPopoverLaps').children].find(n=>n.dataset.lap===id);if(!b)throw new Error('Lap '+id+' not offered for '+s);b.click();};
@@ -20,7 +20,7 @@ if(!first||!other)throw new Error('Fixture needs two compatible sessions with mu
 for(const s of data.sessions){
  if(!s.start_time)throw new Error('Fixture session start missing');
  openChip('A');const option=[...$('lapPopoverSession').options].find(o=>o.value===s.session_id);
- // Короткая подпись — время без секунд; полная (с секундами, трассой и файлом) — в подсказке.
+ // Short label — time without seconds; full (with seconds, track and file) — in the tooltip.
  if(!option.textContent.includes(s.start_time.slice(0,5))||!option.title.includes(s.start_time))throw new Error('Session label missing recorded start '+s.start_time);
 }
 pickSession('A',first.session_id);await ready();
@@ -28,13 +28,13 @@ if(shown()[0]!==sorted(first.session_id)[0].id&&shown()[1]!==sorted(first.sessio
 pickLap('A',sorted(first.session_id)[2].id);await ready();
 pickSession('B',other.session_id);await ready();
 if(shown()[1]!==sorted(other.session_id)[0].id)throw new Error('Other session did not select its best lap');
-// B в сессии A берёт лучший круг, которого ещё нет на экране.
+// B in session A takes the best lap that is not on screen yet.
 pickSession('B',first.session_id);await ready();
 if(shown()[1]!==sorted(first.session_id)[0].id)throw new Error('Same session did not select its best unseen lap');
 pickLap('A',sorted(first.session_id)[1].id);await ready();
 pickSession('B',first.session_id);await ready();
 if(shown()[1]!==sorted(first.session_id)[0].id)throw new Error('Default comparison selected A itself instead of best other lap');
-// Круг, показанный как B, выбранный для A, меняется с B местами.
+// A lap shown as B and picked for A swaps places with B.
 pickLap('A',sorted(first.session_id)[0].id);await ready();
 if(shown()[0]!==sorted(first.session_id)[0].id||shown()[1]!==sorted(first.session_id)[1].id)throw new Error('Picking B’s lap for A did not swap');
 pickSession('B',first.session_id);await ready();$('lapPopoverClose').click();

@@ -1,7 +1,7 @@
-// Нативная проверка: пустая изолированная библиотека → «Открыть демо» → экран сессии сразу
-// с готовыми секторами S1/S2/S3 и theoretical best, без пересчёта и фонового задания.
-// Затем — блок «Круги»: флажки сравнения, кнопка «Сравнить …», меню «Секторы ⚙», щелчок по строке.
-// Переход в просмотрщик не выполняется (щелчок по ссылке строки отменяется), чтобы снимок остался на экране сессии.
+// Native check: empty isolated library → "Open demo" → the session screen right away
+// with ready sectors S1/S2/S3 and theoretical best, without recalculation or a background job.
+// Then the "Laps" block: compare checkboxes, the "Compare …" button, the "Sectors ⚙" menu, a row click.
+// The viewer is not opened (the click on the row link is cancelled) so the snapshot stays on the session screen.
 const $=id=>document.getElementById(id), I=window.LapScopeI18n;
 const fail=message=>{throw new Error(message);};
 const statValue=kind=>$('sessionStats').querySelector('.session-stat-'+kind+' .session-stat-value');
@@ -15,7 +15,7 @@ await wait(()=>statValue('theoretical')&&!$('sectorMenuAnchor').hidden&&$('sessi
 const state=await (await fetch('/api/v1/sessions/'+sessionId+'/sectors')).json();
 if(state.status!=='ready')fail('Sectors are not ready: '+state.status);
 if(state.version.gates.map(gate=>gate.position_m).join()!=='465,890')fail('Unexpected gates: '+state.version.gates.map(gate=>gate.position_m));
-// Шапка: пилот «Demo», карт и шина демо из справочников — «RM Senior · LeCont».
+// Header: driver "Demo", the demo kart and tire from the reference lists — "RM Senior · LeCont".
 const meta=$('sessionMeta').textContent;
 if($('sessionMeta').hidden||!meta.split(' · ').includes('Demo')||!meta.includes('RM Senior · LeCont'))fail('Session meta: '+meta);
 const jobs=await (await fetch('/api/v1/jobs')).json();
@@ -23,10 +23,10 @@ if((jobs.jobs||[]).length)fail('Demo started a background job instead of install
 const sectorJobs=(jobs.jobs||[]).filter(job=>/sector/.test(job.kind||''));
 if(sectorJobs.length)fail('Demo started a sector job: '+JSON.stringify(sectorJobs));
 if($('sectorCalculationProgress'))fail('Sector calculation is in progress');
-// Готовые секторы не предлагают пересчёт и не показывают отдельную панель.
+// Ready sectors do not offer recalculation and do not show a separate panel.
 if($('recalculateSectors')||/Нужен пересчёт|needs recalculation|Recalculation needed/i.test($('sessionSectors').textContent))fail('Session asks for recalculation');
 if($('sessionSectors').querySelector('h3,details,button,a'))fail('Separate sector panel is back: '+$('sessionSectors').innerHTML);
-// Лучший и теоретический — в строке показателей шапки; блок секторов их не дублирует.
+// Best and theoretical are in the header stats row; the sectors block does not duplicate them.
 const theoretical=statValue('theoretical').textContent.trim(),bestLap=statValue('best')?.textContent.trim()||'';
 if(theoretical!=='0:54.738')fail('Theoretical best: '+theoretical);
 if(bestLap!=='0:54.878')fail('Best lap: '+bestLap);
@@ -38,7 +38,7 @@ const table=$('sessionLapTable'),head=[...table.tHead.rows[0].cells].map(cell=>c
 for(const name of ['S1','S2','S3'])if(!head.some(text=>text.startsWith(name)))fail('Column '+name+' missing: '+head.join('|'));
 const sectorCells=[...table.querySelectorAll('.sector-time')].filter(cell=>/\d/.test(cell.textContent));
 if(sectorCells.length!==30)fail('Expected 10 full laps × 3 sectors, got '+sectorCells.length);
-// Форматы: сектор «17.453» без «0:», отставание «+0.638» без « s», у лучшего «—»; легенда — подсказка заголовка.
+// Formats: sector "17.453" without "0:", gap "+0.638" without " s", "—" for the best; the legend is the header tooltip.
 const badSector=sectorCells.find(cell=>!/^\d{1,2}\.\d{3}$/.test(cell.textContent));
 if(badSector)fail('Sector format: '+badSector.textContent);
 const gapHead=table.tHead.querySelector('th.lap-gap');
@@ -55,21 +55,21 @@ if(bestRow.querySelector('.lap-gap').textContent!=='—')fail('Best gap is not a
 const plain=rowOf(eligible[1]).querySelector('.lap-time');
 if(getComputedStyle(plain).color===getComputedStyle(bestRow.querySelector('.lap-time')).color)fail('Non-best lap time is coloured');
 if(!/^\+\d+\.\d{3}$/.test(rowOf(eligible[1]).querySelector('.lap-gap').textContent))fail('Gap format: '+rowOf(eligible[1]).querySelector('.lap-gap').textContent);
-// Неполный круг (заезд в боксы): приглушённая строка с подписью на месте секторов и отставания, без флажка и щелчка.
+// Incomplete lap (in-lap): a dimmed row with a label in place of sectors and gap, no checkbox or click.
 const partial=laps.filter((lap,index)=>lap.type!=='full'&&!(index===0&&['out','crossing'].includes(lap.type)));
 for(const lap of partial){
   const row=rowOf(lap),label=row?.querySelector('.lap-partial-label');
   if(!row||!row.classList.contains('lap-partial')||!label||label.colSpan!==4||row.querySelector('input')||row.tabIndex>=0||!row.title)fail('Incomplete lap row: '+lap.lap);
   if(lap.type==='in'&&label.textContent!==I.t('заезд в боксы'))fail('In-lap label: '+label.textContent);
 }
-// По умолчанию отмечены лучший и второй пригодный круги — как прежние A и B.
+// By default the best and second eligible laps are checked — like the former A and B.
 const checked=()=>[...$('sessionLaps').querySelectorAll('input.lap-compare:checked')].map(check=>check.dataset.lapId);
 if(checked().sort().join()!==[eligible[0].id,eligible[1].id].sort().join())fail('Default comparison: '+checked());
 const label2=$('compareLaps').textContent;
 if(label2!==I.t('Сравнить {a} и {b}',{a:eligible[0].lap,b:eligible[1].lap})||$('compareLaps').disabled)fail('Compare label: '+label2);
 const href2=new URL($('compareLaps').dataset.href,location.href).searchParams;
 if(href2.get('lapA')!==eligible[0].id||href2.get('lapB')!==eligible[1].id||href2.get('view')!=='compare'||href2.get('lapC'))fail('Compare address: '+$('compareLaps').dataset.href);
-// Флажок не открывает анализ; третий круг меняет подпись; порядок — по времени круга (A — лучший).
+// The checkbox does not open analysis; a third lap changes the label; order is by lap time (A is the best).
 let navigations=[];
 const capture=event=>{const link=event.target.closest?.('a[href]');if(link){navigations.push(link.getAttribute('href'));event.preventDefault();}};
 window.addEventListener('click',capture);
@@ -81,18 +81,18 @@ const label3=$('compareLaps').textContent;
 if(label3!==I.t('Сравнить {list} и {last}',{list:[eligible[0].lap,rest[0].lap].join(', '),last:rest[1].lap}))fail('Three-lap label: '+label3);
 const href3=new URL($('compareLaps').dataset.href,location.href).searchParams;
 if([href3.get('lapA'),href3.get('lapB'),href3.get('lapC')].join()!==[eligible[0].id,rest[0].id,rest[1].id].join())fail('Three-lap address: '+$('compareLaps').dataset.href);
-// Четыре отмеченных — остальные флажки недоступны с подсказкой.
+// Four checked — the other checkboxes are disabled with a tooltip.
 rowOf(eligible[3]).querySelector('input.lap-compare').click();
 const locked=[...$('sessionLaps').querySelectorAll('input.lap-compare:not(:checked)')];
 if(checked().length!==4||!locked.length||locked.some(box=>!box.disabled||box.closest('td').title!==I.t('Можно сравнить до 4 кругов')))fail('Fourth lap did not lock the rest');
 rowOf(eligible[3]).querySelector('input.lap-compare').click();
-// Перерисовка таблицы (как после загрузки секторов) сохраняет выбор.
-// Точка графика времени кругов перерисовывает таблицу и отмечает строку.
+// Redrawing the table (as after sectors load) keeps the selection.
+// A point on the lap time chart redraws the table and marks the row.
 const before=checked().join(),dot=$('progression').querySelector('.progression-point:not(.outside-range)');
 dot.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 if(checked().join()!==before||$('sessionLaps').querySelector('tr.selected')?.dataset.lapId!==dot.dataset.lapId)fail('Table re-render lost the selection');
 if(navigations.length)fail('Chart point opened analysis');
-// Щелчок по строке — анализ этого круга, тот же адрес, что у прежней кнопки «Анализ круга N».
+// A row click opens analysis of that lap, the same URL as the former "Lap N analysis" button.
 const target=rowOf(eligible[1]);
 target.querySelector('td.lap-time').click();
 const opened=navigations.length&&new URL(navigations[0],location.href);
@@ -101,7 +101,7 @@ navigations=[];target.focus();target.dispatchEvent(new KeyboardEvent('keydown',{
 if(navigations.length!==1||!target.getAttribute('aria-label')?.includes(String(eligible[1].lap)))fail('Enter on a row did not open analysis');
 window.removeEventListener('click',capture);
 rowOf(third).querySelector('input.lap-compare').click();
-// Меню «Секторы ⚙»: разметка, круги для расчёта, версия и название конфигурации.
+// "Sectors ⚙" menu: layout, laps for calculation, version and configuration name.
 $('sectorMenuButton').click();
 await wait(()=>!$('sectorMenu').hidden,'Sector menu did not open');
 const items=[...$('sectorMenu').querySelectorAll('[role=menuitem]')].map(item=>item.textContent);

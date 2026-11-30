@@ -16,16 +16,16 @@ from .paths import resources
 from .session_info import recording_sort_key
 
 
-# Поля живого прогресса скачивания, которые попадают в статус задания и API.
+# Live download progress fields that go into the job status and the API.
 TRANSFER_FIELDS = ('current', 'current_bytes', 'current_size', 'bytes_done', 'bytes_total')
 
-# Доля одной записи: копирование в библиотеку → worker → публикация. Копирование и
-# публикация занимают сотые доли секунды, основное время — worker (см. analysis_progress).
+# Share of one recording: copy into the library -> worker -> publish. Copying and
+# publishing take hundredths of a second; the main time is the worker (see analysis_progress).
 ANALYSIS_START, ANALYSIS_END = .03, .98
 
 
 def analysis_fraction(counts):
-    """Ход worker (analysis-progress.json) → доля записи; этап — в поле stage задания."""
+    """Worker progress (analysis-progress.json) -> recording share; the stage goes in the job's stage field."""
     return ANALYSIS_START + (ANALYSIS_END - ANALYSIS_START) * min(1, max(0, counts.get('progress', 0)))
 
 
@@ -170,9 +170,9 @@ class AnalysisService:
         progress_lock = threading.Lock()
         analysis_progress = {}
         downloaded, total = 0, 1
-        # Живой ход передачи из device worker: текущий файл и байты (см. device_service).
+        # Live transfer progress from the device worker: current file and bytes (see device_service).
         transfer = {}
-        # Этап анализа текущей записи (None — между записями); показывается после передачи.
+        # Analysis stage of the current recording (None between recordings); shown after the transfer.
         analysis_stage = None
 
         def report_progress(message):
@@ -186,7 +186,7 @@ class AnalysisService:
         def analysis_update(index, progress, message, stage=None):
             nonlocal analysis_stage
             with progress_lock:
-                # Ход записи не откатывается: шкала задания остаётся монотонной.
+                # Recording progress never goes back: the job scale stays monotonic.
                 analysis_progress[index] = max(progress, analysis_progress.get(index, 0))
                 analysis_stage = stage
                 report_progress(message if downloaded == total else 'Скачивание заездов')

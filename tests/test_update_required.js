@@ -4,7 +4,7 @@ const I = require('../web/i18n.js');
 require('../web/i18n-shell.js');
 const {updateRequiredModel} = require('../web/app.js');
 
-// Сервис сообщества ответил 426 (MIN_CLIENT_VERSION в phasta-cloud): баннер «нужно обновиться».
+// The community service answered 426 (MIN_CLIENT_VERSION in phasta-cloud): the "update required" banner.
 test('update-required banner text and link come only from an upgrade_required error', () => {
   assert.equal(updateRequiredModel({code:'community_error', message:'x'}), null);
   assert.equal(updateRequiredModel(undefined), null);
@@ -13,7 +13,7 @@ test('update-required banner text and link come only from an upgrade_required er
     assert.deepEqual(updateRequiredModel({code:'upgrade_required', min_version:'0.4.0', update_url:'https://apps.apple.com/app/id1'}), {
       text:'Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества. Нужна версия 0.4.0 или новее. Локальная библиотека и анализ работают как прежде.',
       url:'https://apps.apple.com/app/id1'});
-    // Без версии и с небезопасной ссылкой — только текст.
+    // Without a version and with an unsafe link: text only.
     assert.deepEqual(updateRequiredModel({code:'upgrade_required', min_version:'<b>', update_url:'javascript:alert(1)'}), {
       text:'Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества. Локальная библиотека и анализ работают как прежде.',
       url:''});

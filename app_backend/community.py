@@ -65,14 +65,14 @@ SERVER_ERRORS = {
     "Request too large": "Запрос превышает допустимый размер."
 }
 
-# Сервер отвечает 426 «Client update required», если версия клиента ниже MIN_CLIENT_VERSION
-# (phasta-cloud, cloud/client_version.py). Клиенты без X-Phasta-Version считаются устаревшими.
+# The server answers 426 "Client update required" if the client version is below MIN_CLIENT_VERSION
+# (phasta-cloud, cloud/client_version.py). Clients without X-Phasta-Version are treated as outdated.
 UPDATE_REQUIRED = "Client update required"
 UPDATE_MESSAGE = "Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества."
 
 
 def client_headers():
-    """Версия запущенного приложения для облака; неизвестные значения не отправляются."""
+    """Running app version for the cloud; unknown values are not sent."""
     info = app_version()
     headers = {}
     if info["version"]:
@@ -84,7 +84,7 @@ def client_headers():
 
 
 def update_details(payload):
-    """Минимальная версия и HTTPS-адрес обновления из ответа 426; остальное отбрасывается."""
+    """Minimum version and HTTPS update URL from the 426 response; everything else is dropped."""
     details = {}
     minimum = payload.get("min_version")
     if isinstance(minimum, str) and re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){0,2}", minimum):
@@ -185,7 +185,7 @@ class Community:
                 raise ValueError("invalid catalog")
         except (CommunityError, ValueError) as exc:
             if getattr(exc, "code", None) == "upgrade_required":
-                raise  # Не прятать «нужно обновиться» за кэшем каталога.
+                raise  # Don't hide "update required" behind the catalog cache.
             warning = str(exc) if isinstance(exc, CommunityError) else "Сервис вернул некорректный каталог трасс."
             if cache.is_file():
                 try:

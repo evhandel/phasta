@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Маркеры торможения по GPS — копия правил просмотрщика для редактора секторов.
+"""Braking markers from GPS — a copy of the viewer rules for the sector editor.
 
-Повторяет estimateAcceleration → drivingPhases → drivingEvents из web/comparison.js
-(те же окна, пороги и гистерезис), чтобы маркеры в редакторе секторов совпадали с
-маркерами «торможение / переход к разгону» в анализе круга. Это оценка по скорости
-GPS, а не педаль и не акселерометр; на секторы и времена не влияет. Совпадение с JS
-проверяет tests/test_driving_events.py.
+Repeats estimateAcceleration → drivingPhases → drivingEvents from web/comparison.js
+(same windows, thresholds and hysteresis) so that markers in the sector editor match the
+«braking / transition to acceleration» markers in lap analysis. This is an estimate from GPS
+speed, not the pedal or an accelerometer; it does not affect sectors or times. Agreement with JS
+is checked by tests/test_driving_events.py.
 """
 import math
 
@@ -24,7 +24,7 @@ def _number(value):
 
 
 def longitudinal_g(lap):
-    """Продольное ускорение (g) по окну ±200 мс; недостоверные точки — None."""
+    """Longitudinal acceleration (g) over a ±200 ms window; unreliable points are None."""
     t = [_number(v) for v in lap['time_ms']]
     speed = [_number(v) for v in lap['speed_kmh']]
     lat = [_number(v) for v in lap['latitude_deg']]
@@ -89,7 +89,7 @@ def _phases(lap, values):
 
 
 def driving_events(lap):
-    """События круга: braking — начало замедления после разгона, pickup — переход к разгону."""
+    """Lap events: braking — start of deceleration after acceleration, pickup — transition to acceleration."""
     events, previous, last_motion = [], None, None
     for phase in _phases(lap, longitudinal_g(lap)):
         if previous is not None and previous['segment'] != phase['segment']:

@@ -26,7 +26,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_new_and_legacy_settings_get_safe_defaults_without_schema_change(self):
         defaults = self.library.settings()
-        # Маркеры торможения/разгона включены по умолчанию, сглаживание — 4 точки (с 26.11.2026).
+        # Braking/acceleration markers are on by default, smoothing is 4 points (since 2026-11-26).
         self.assertEqual((defaults['language'], defaults['smoothing'], defaults['driving_zones']), ('en', 4, True))
         old = {'google_maps_api_key': 'test-only-key', 'offsets': {'lap': {'east': 2, 'north': -1}}}
         with self.library.db:
@@ -36,16 +36,16 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(actual['google_maps_api_key'], old['google_maps_api_key'])
         self.assertEqual(actual['language'], 'en')
         self.assertEqual(actual['smoothing'], 4)
-        self.assertTrue(actual['driving_zones'], 'библиотека без сохранённого ключа получает новое значение по умолчанию')
+        self.assertTrue(actual['driving_zones'], 'a library without a saved key gets the new default')
         self.assertEqual(actual['trajectory_width'], 2)
         self.assertEqual(actual['chart_line_width'], 1)
         with self.library.db:
             self.library.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps({'language': 'ru', 'driving_zones': False}),))
         self.assertEqual(self.library.settings()['language'], 'ru')
-        self.assertFalse(self.library.settings()['driving_zones'], 'сохранённый выбор пользователя не переписывается')
+        self.assertFalse(self.library.settings()['driving_zones'], 'the user\'s saved choice is not overwritten')
         self.assertEqual(actual['trajectory_colors'], ['#71d083', '#6fa8ff', '#f0d267', '#f06a5f'])
-        # Прежние значения по умолчанию сохранялись вместе с любой настройкой: в своём слоте они
-        # заменяются новыми, выбранные пользователем цвета остаются.
+        # Previous defaults were saved together with any setting: in their own slot they
+        # are replaced by the new ones; colors chosen by the user stay.
         with self.library.db:
             self.library.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(
                 {'trajectory_colors': ['#71d083', '#f07474', '#6ca8ff', '#123456']}),))
@@ -54,22 +54,22 @@ class SettingsTests(unittest.TestCase):
             self.library.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(
                 {'trajectory_colors': ['#71d083', '#6fa8ff', '#f0d267', '#f08fc0']}),))
         self.assertEqual(self.library.settings()['trajectory_colors'], ['#71d083', '#6fa8ff', '#f0d267', '#f06a5f'],
-                         'розовый D по умолчанию (26–28.11.2026) заменяется красноватым')
+                         'the pink default D (2026-11-26..28) is replaced by a reddish one')
         self.assertEqual(self.library.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
 
     def test_stored_legacy_smoothing_default_becomes_new_default_once(self):
         def store(data):
             with self.library.db:
                 self.library.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(data),))
-        # Прежние версии записывали «Выкл.» (1) вместе с любой настройкой: без метки это прежнее
-        # значение по умолчанию, оно читается как 4. Другой сохранённый уровень остаётся.
+        # Previous versions wrote "Off" (1) together with any setting: without a marker this is the old
+        # default and it is read as 4. Any other saved level stays.
         store({'language': 'ru', 'smoothing': 1, 'driving_zones': False})
         self.assertEqual(self.library.settings()['smoothing'], 4)
         store({'language': 'ru', 'smoothing': 3})
         self.assertEqual(self.library.settings()['smoothing'], 3)
         store({'language': 'ru', 'smoothing': 'bad'})
         self.assertEqual(self.library.settings()['smoothing'], 4)
-        # Любая запись переносит прежнее значение и ставит метку; после неё «Выкл.» — выбор пользователя.
+        # Any write carries the old value over and sets a marker; after that "Off" is the user's choice.
         store({'language': 'ru', 'smoothing': 1})
         self.library.settings({'language': 'en'})
         stored = json.loads(self.library.db.execute('SELECT data FROM settings WHERE id=1').fetchone()[0])
@@ -78,14 +78,14 @@ class SettingsTests(unittest.TestCase):
         self.library.settings({'language': 'ru'})
         self.library.close()
         self.library = Library(self.paths)
-        self.assertEqual(self.library.settings()['smoothing'], 1, 'выбранное после перехода «Выкл.» не заменяется')
+        self.assertEqual(self.library.settings()['smoothing'], 1, '"Off" chosen after the transition is not replaced')
 
     def test_stored_legacy_chart_line_width_default_becomes_new_default_once(self):
         def store(data):
             with self.library.db:
                 self.library.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(data),))
-        # Прежние версии записывали 2 px вместе с любой настройкой: без метки это прежнее значение
-        # по умолчанию, оно читается как 1 px. Другая сохранённая толщина остаётся.
+        # Previous versions wrote 2 px together with any setting: without a marker this is the old
+        # default and it is read as 1 px. Any other saved width stays.
         store({'language': 'ru', 'chart_line_width': 2})
         self.assertEqual(self.library.settings()['chart_line_width'], 1)
         store({'language': 'ru', 'chart_line_width': 1.5})
@@ -100,7 +100,7 @@ class SettingsTests(unittest.TestCase):
         self.library.settings({'language': 'ru'})
         self.library.close()
         self.library = Library(self.paths)
-        self.assertEqual(self.library.settings()['chart_line_width'], 2, 'выбранные после перехода 2 px не заменяются')
+        self.assertEqual(self.library.settings()['chart_line_width'], 2, '2 px chosen after the transition is not replaced')
 
     def test_partial_preferences_and_offset_updates_survive_restart(self):
         self.library.settings({'google_maps_api_key': 'test-only-key', 'offsets': {'a': {'east': 1, 'north': 2}}})
@@ -190,12 +190,12 @@ class SettingsTests(unittest.TestCase):
                                                         'trajectory_colors': ['#71d083', '#6fa8ff', '#f0d267', '#f06a5f'], 'trajectory_width': 2,
                                                         'chart_line_width': 1.5})
         self.assertEqual(embedded['track'], 'Untranslated user circuit')
-        # CLI-отчёт без настроек библиотеки показывает маркеры, явное «выкл.» сохраняется.
+        # A CLI report without library settings shows markers; an explicit "off" is kept.
         for given, expected in ((None, True), ({}, True), ({'driving_zones': False}, False), ({'driving_zones': 'false'}, True)):
             document = render_payload({'track': 'T', 'laps': []}, display_settings=given)
             embedded = json.loads(re.search(r'<script id="comparison-data" type="application/json">(.*?)</script>', document, re.S)[1])
             self.assertIs(embedded['display_settings']['driving_zones'], expected, given)
-        # Сглаживание без настроек — 4 точки; переданное явно (в том числе «Выкл.») сохраняется.
+        # Smoothing without settings is 4 points; an explicitly passed value (including "Off") is kept.
         for given, expected in ((None, 4), ({}, 4), ({'smoothing': 1}, 1), ({'smoothing': 6}, 6), ({'smoothing': '2'}, 4)):
             document = render_payload({'track': 'T', 'laps': []}, display_settings=given)
             embedded = json.loads(re.search(r'<script id="comparison-data" type="application/json">(.*?)</script>', document, re.S)[1])

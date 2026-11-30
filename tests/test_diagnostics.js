@@ -1,4 +1,4 @@
-// «Сообщить о проблеме»: буфер ошибок интерфейса, модель предпросмотра, диалог и переводы.
+// «Сообщить о проблеме»: UI error buffer, preview model, dialog and translations.
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
@@ -128,7 +128,7 @@ test('dialog previews, re-previews on opt-in and saves exactly the previewed rep
   buffer.record('api', 'GET catalogs: offline');
   const dialog = D.createReportDialog({document, win, api, native, t:I.t, buffer, language:() => 'en'});
   const nodes = document.nodes;
-  nodes.reportIncludeSessions.checked = true;  // осталось от прошлого открытия
+  nodes.reportIncludeSessions.checked = true;  // left over from the previous opening
   await dialog.open();
   assert.equal(nodes.reportDialog.open, true);
   assert.equal(nodes.reportIncludeSessions.checked, false);

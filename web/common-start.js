@@ -134,9 +134,9 @@
     if (covered < last.time-1e-5) fail('neighbour');
     return {...prepare(source, lap, first, last, count), common_start_gate:line};
   }
-  // Линия каждого круга — по его первым GPS-точкам, поэтому даже у кругов одной
-  // сессии она сдвинута на метры. Линия считается общей, если старт круга лежит в
-  // нескольких метрах от линии A (вдоль и поперёк движения) и направление то же.
+  // Each lap's line is taken from its first GPS points, so even for laps of the same
+  // session it is shifted by meters. A line counts as common if the lap start lies within
+  // a few meters of line A (along and across the direction of travel) and the direction is the same.
   const SAME_START = {along_m:10, across_m:20, cos:Math.cos(30 * rad)};
   function sameStart(laps) {
     const line = gate(laps[0]);

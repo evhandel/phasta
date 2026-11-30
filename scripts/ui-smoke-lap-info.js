@@ -1,7 +1,7 @@
 // Native WKWebView acceptance for compact lap diagnostics.
 const $=id=>document.getElementById(id),frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 const until=Date.now()+30000;
-// Ждём и загрузку секторов: она перерисовывает таблицу, и ранее найденные элементы отсоединяются.
+// Also wait for sectors to load: it redraws the table, and previously found elements get detached.
 while(!$('sessionLaps')?.children.length||($('sectorMenuAnchor').hidden&&$('sectorSetup').hidden)){if(Date.now()>until)throw new Error('Session table did not load');await new Promise(r=>setTimeout(r,80));}
 await frame();
 const metadata=await (await fetch('/api/v1/sessions/'+new URLSearchParams(location.hash.slice(1)).get('session')+'/laps')).json();

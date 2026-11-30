@@ -274,16 +274,16 @@
     }
     return marks.sort((left, right) => left.progress - right.progress);
   }
-  // Маркеры событий на траектории: цвет — событие (красный — торможение, зелёный — разгон),
-  // заливка — круг. A закрашен, B контурный, C закрашен наполовину, D контурный с точкой в центре.
-  // По ходу движения A и C слева, B и D справа; C и D — дальше от линии, чтобы маркеры четырёх
-  // кругов в одном повороте не ложились друг на друга.
+  // Event markers on the trajectory: colour is the event (red is braking, green is acceleration),
+  // fill is the lap. A is filled, B is outlined, C is half-filled, D is outlined with a dot in the centre.
+  // In the direction of travel A and C are on the left, B and D on the right; C and D are farther from the line, so that the markers of all four
+  // laps in one corner do not overlap.
   const markerStyles = {A: "filled", B: "outline", C: "half", D: "dot"};
   function markerPlacement(label) {
     return {style: markerStyles[label] || "filled", side: label === "B" || label === "D" ? -1 : 1, gap: label === "C" || label === "D" ? 14 : 0};
   }
   const markerHalo = "#121113";
-  // Образец для легенды — те же формы, что на карте, вершиной вверх; цвет — currentColor ячейки.
+  // Legend swatch: the same shapes as on the map, apex up; colour is the cell's currentColor.
   function markerSwatch(label) {
     const style = markerPlacement(label).style, outline = "7,2 12,12 2,12";
     if (style === "filled")
@@ -299,7 +299,7 @@
       : style === "half" ? tr("наполовину закрашенный треугольник", "half-filled triangle")
       : tr("контурный треугольник с точкой", "outlined triangle with a dot");
   }
-  // Подпись легенды называет только показанные круги.
+  // The legend caption names only the laps that are shown.
   function markerSidesCaption(labels) {
     const left = labels.filter(label => markerPlacement(label).side > 0), right = labels.filter(label => markerPlacement(label).side < 0);
     const ru = `По ходу движения ${left.join(" и ")} слева${right.length ? ", " + right.join(" и ") + " справа" : ""}. События оценены по GPS.`;
@@ -307,8 +307,8 @@
     return tr(ru, en);
   }
   const temperatureId = id => /^temperature_[a-f0-9]{16}$/.test(id);
-  // Известное назначение даёт локализованный заголовок без дубля вроде «Температура воды · Water Temp».
-  // Имя канала остаётся суффиксом, только когда датчиков одного назначения несколько (all — все датчики).
+  // A known purpose gives a localised title without a duplicate such as "Water temperature · Water Temp".
+  // The channel name stays as a suffix only when there are several sensors of the same purpose (all means all sensors).
   function temperatureTitle(info, all = []) {
     const names = {"Water Temperature": tr("Температура воды", "Water temperature"),
       "Exhaust Temperature": tr("Температура выхлопа", "Exhaust temperature")};
@@ -317,7 +317,7 @@
     const siblings = all.filter(other => other?.function === info.function).length;
     return siblings > 1 && info.source_name ? base + " · " + info.source_name : base;
   }
-  // Подпись о частоте и покрытии видна под графиком, только если хотя бы один круг покрыт не полностью.
+  // The frequency and coverage caption is visible under the chart only if at least one lap is not fully covered.
   const fullCoverage = coverage => Number.isFinite(coverage) && Math.round(coverage * 1000) >= 1000;
   const chartIds = ["delta", "speed", "rpm", "longitudinal", "lateral"];
   // Default order: delta (only while comparing), speed, RPM, temperatures, GPS acceleration.
@@ -354,20 +354,20 @@
     for (const id of chartIds) if (!rows.some(r => r.id === id)) insertChartRow(rows, {id, visible: true});
     return reorder ? defaultChartOrder(rows) : rows;
   }
-  // Колесо/трекпад → изменение уровня масштаба карты. deltaMode 1 — строки, 2 — страницы.
+  // Wheel/trackpad changes the map zoom level. deltaMode 1 is lines, 2 is pages.
   function wheelZoomStep(deltaY, deltaMode = 0) {
     const pixels = Number(deltaY) * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1);
     if (!Number.isFinite(pixels) || !pixels) return 0;
     return clamp(-pixels * .0015, -.12, .12);
   }
   // Width of the data lines on every chart, in CSS pixels; grid and cursor lines stay as they are.
-  // По умолчанию 1 px (как CHART_LINE_WIDTH_DEFAULT в app_core/viewer_settings.py).
+  // Default is 1 px (as CHART_LINE_WIDTH_DEFAULT in app_core/viewer_settings.py).
   const defaultChartLineWidth = 1;
   function chartLineWidth(value) {
     return Number.isFinite(value) && value >= .5 && value <= 5 && value * 2 === Math.round(value * 2) ? value : defaultChartLineWidth;
   }
-  // Сглаживание по умолчанию — 4 точки (как SMOOTHING_DEFAULT в app_core/viewer_settings.py);
-  // 1 — «Выкл.». Замена прежнего сохранённого значения по умолчанию — в библиотеке, не здесь.
+  // Default smoothing is 4 points (as SMOOTHING_DEFAULT in app_core/viewer_settings.py);
+  // 1 means "Off". Replacing the previously saved default is done in the library, not here.
   const defaultSmoothing = 4;
   function smoothingLevel(points) {
     return Number.isInteger(points) && points >= 1 && points <= 8 ? points : defaultSmoothing;
@@ -376,10 +376,10 @@
     return {smoothing:smoothingLevel(settings.smoothing),
       drivingZones:settings.driving_zones !== false};
   }
-  // Накопленная дельта X − A (X — B/C/D) на одном сечении трассы: «−» — X впереди A
-  // (быстрее), «+» — X отстаёт; тот же знак, что у разницы времени круга в чипе.
-  // В режиме секунд дельта берётся в позиции A на её времени после старта; скорость
-  // и карта призраков независимо используют общее время после старта.
+  // Accumulated delta X − A (X is B/C/D) at the same track cross-section: "−" means X is ahead of A
+  // (faster), "+" means X is behind; the same sign as the lap time difference in the chip.
+  // In seconds mode the delta is taken at A's position at its time after the start; speed
+  // and the ghost map independently use the shared time after the start.
   function comparisonDelta(a, b, alignment, mode, u, duration = Math.max(a.time_ms.at(-1), b.time_ms.at(-1))) {
     if (!alignment.eligible) return null;
     const au = mode === "ghost" ? timeU(a, clamp(u) * duration) : u;
@@ -471,10 +471,10 @@
     return candidate?.id === referenceId ? ordered.find(lap => lap.id !== referenceId) || candidate : candidate;
   }
   const sessionOf = (data, lap) => data.sessions?.find(session => session.session_id === lap?.session_id);
-  // Загруженный набор уже выбран пользователем (или ограничен трассой загрузчиком).
-  // Названия не определяют совместимость: её проверяют metrics и spatialAlignment.
-  // «+ Круг»: сначала лучший ещё не показанный круг сессии A, затем остальных загруженных
-  // сессий; если показаны все, повторяется лучший круг сессии A.
+  // The loaded set is already chosen by the user (or limited to the track by the loader).
+  // Names do not determine compatibility: metrics and spatialAlignment check it.
+  // "+ Lap": first the best lap of session A not yet shown, then of the other loaded
+  // sessions; if all are shown, the best lap of session A is repeated.
   function nextLap(data, ids) {
     const a = data.laps.find(lap => lap.id === ids[0]);
     const other = lap => lap.session_id !== a?.session_id;
@@ -482,21 +482,21 @@
       .sort((x, y) => other(x) - other(y) || x.duration_ms - y.duration_ms || x.lap - y.lap);
     return ordered.find(lap => !ids.includes(lap.id)) || ordered[0];
   }
-  // Круг, уже показанный под другой буквой, меняется с ней местами — без повторов на экране.
+  // A lap already shown under another letter is swapped with it, so there are no repeats on screen.
   function assignLap(ids, index, lapId) {
     const next = [...ids], other = next.indexOf(lapId);
     if (other >= 0 && other !== index) next[other] = next[index];
     next[index] = lapId;
     return next;
   }
-  // Режим следует за числом кругов: один — анализ круга, два и больше — сравнение.
+  // The mode follows the number of laps: one is lap analysis, two or more is comparison.
   function withSelection(state, ids) {
     const laps = ids.filter(Boolean).slice(0, 4);
     return {...state, reference:laps[0], comparison:laps[1] || laps[0], extra:laps.slice(2),
       viewMode:laps.length > 1 ? "compare" : "single", cursorU:0, viewportU:[0, 1]};
   }
   const driverName = session => session?.attributes?.driver_name || session?.attrs?.driver_name || session?.driver_display || session?.driver_name || "";
-  // Короткая дата сессии для чипов и списка: «25 окт., 00:45» без секунд; год — только не текущий.
+  // Short session date for chips and the list: "25 Oct, 00:45" without seconds; the year only if not the current one.
   function shortSessionDate(session, language = "ru", now = new Date()) {
     const key = recordingDateKey(session || {});
     if (!key) return [session?.date, String(session?.start_time || "").slice(0, 5)].filter(Boolean).join(" ");
@@ -505,13 +505,13 @@
     const label = new Intl.DateTimeFormat(language === "en" ? "en-GB" : "ru-RU", options).format(Date.UTC(year, month - 1, day));
     return clock ? `${label}, ${clock.slice(0, 5)}` : label;
   }
-  // «Eugene · 25 окт., 00:45»: без трассы, файла и секунд; полное название — в подсказке.
+  // "Eugene · 25 Oct, 00:45": without track, file and seconds; the full name is in the tooltip.
   function shortSessionLabel(session, language = "ru", now = new Date()) {
     return [driverName(session) || (session?.external ? session.source_name : ""), shortSessionDate(session, language, now)].filter(Boolean).join(" · ") || session?.source_name || "";
   }
   const signedSeconds = n => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(3)}`;
-  // Подпись чипа: пилот (иначе короткая подпись сессии), «круг N», время и разница с A
-  // (B/C/D; «+» — медленнее A). Если на экране круги разных сессий, к пилоту добавляется дата.
+  // Chip caption: pilot (otherwise the short session caption), "lap N", time and difference from A
+  // (B/C/D; "+" is slower than A). If laps of different sessions are on screen, the date is added to the pilot.
   function lapChipModel(lap, session, reference, language = "ru", withDate = false, now = new Date()) {
     const name = withDate ? shortSessionLabel(session, language, now) : driverName(session) || shortSessionLabel(session, language, now);
     const time = Number.isFinite(lap.duration_ms) ? formatTime(lap.duration_ms / 1000) : lap.time || "—";
@@ -519,7 +519,7 @@
       ? signedSeconds((lap.duration_ms - reference.duration_ms) / 1000) : "";
     return {name, lap:(language === "en" ? "lap " : "круг ") + lap.lap, time, delta};
   }
-  // Адрес просмотрщика по кругам на экране: lapA…lapD, view из числа кругов, ось.
+  // Viewer URL for the laps on screen: lapA…lapD, view from the number of laps, axis.
   function viewerSearch(ids, {axis = "analysis", sessions = [], trackSession = null, external = null, commonStart = false} = {}) {
     const params = new URLSearchParams();
     if (external) {
@@ -564,8 +564,8 @@
     const p = mercator(lat, lon), scale = 256 * 2 ** camera.zoom;
     return [(p[0] - camera.x) * scale + width / 2, (p[1] - camera.y) * scale + height / 2];
   }
-  // Направление начала круга на экране: первая точка траектории, отстоящая от старта
-  // хотя бы на несколько пикселей (в начале круга бывают совпадающие точки).
+  // Direction of the lap start on screen: the first trajectory point at least a few pixels
+  // from the start (coincident points occur at the start of a lap).
   function startDirection(points, minPx = 3) {
     const start = points?.[0];
     if (!start || !start.every(Number.isFinite)) return null;
@@ -576,7 +576,7 @@
     }
     return [1, 0];
   }
-  // Старт-финишная линия A: чёрно-белая «шахматка» поперёк траектории, без подписи.
+  // A's start/finish line: a black-and-white checkerboard across the trajectory, without a label.
   function drawStartLine(ctx, points) {
     const direction = startDirection(points);
     if (!direction) return;
@@ -592,11 +592,11 @@
     ctx.strokeRect(-cols / 2 * cell, -rows / 2 * cell, cols * cell, rows * cell);
     ctx.restore();
   }
-  // Цвета кругов A–D по умолчанию: зелёный, синий, жёлтый, красноватый (как TRAJECTORY_COLORS в
-  // app_core/viewer_settings.py). Прежний цвет по умолчанию в своём слоте (сохранён вместе с
-  // остальными настройками, а не выбран) заменяется новым; другие сохранённые цвета остаются.
+  // Default lap colours A–D: green, blue, yellow, reddish (as TRAJECTORY_COLORS in
+  // app_core/viewer_settings.py). The former default colour in its own slot (saved together with the
+  // other settings, not chosen) is replaced by the new one; other saved colours remain.
   const defaultTrajectoryColors = ["#71d083", "#6fa8ff", "#f0d267", "#f06a5f"];
-  // Прежние палитры: до 26.11.2026 и 26–28.11.2026 (розовый D).
+  // Former palettes: before 26.11.2026 and 26–28.11.2026 (pink D).
   const legacyTrajectoryColors = [["#71d083", "#f07474", "#6ca8ff", "#f2d35e"], ["#71d083", "#6fa8ff", "#f0d267", "#f08fc0"]];
   function trajectorySettings(settings = {}) {
     return {colors:defaultTrajectoryColors.map((fallback, i) => {
@@ -632,9 +632,9 @@
       ticks.push({value:Math.round(value * 1e8) / 1e8, u:value / length});
     return ticks;
   }
-  // Круглые деления оси Y: шаг из ряда 1-2-5×10ⁿ, деления кратны шагу, ось расширяется наружу до
-  // ближайших делений. zero — ноль всегда в диапазоне (дельта, ускорения); minSpan — минимальный размах
-  // для ровных данных. Подписи — toFixed с одинаковым числом знаков, без хвостов вида 0.30000000000000004.
+  // Round Y-axis ticks: the step from the 1-2-5×10ⁿ series, ticks are multiples of the step, the axis expands outwards to
+  // the nearest ticks. zero means zero is always in range (delta, accelerations); minSpan is the minimum span
+  // for flat data. Labels use toFixed with the same number of digits, without tails like 0.30000000000000004.
   function niceTicks(min, max, {zero = false, minSpan = 0, maxTicks = 6} = {}) {
     if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
     if (min > max) [min, max] = [max, min];
@@ -642,7 +642,7 @@
     const wanted = Math.max(minSpan, max - min) || Math.abs(min) * .1 || 1;
     if (max - min < wanted) {
       const grow = wanted - (max - min);
-      // Ноль, добавленный ради деления, остаётся границей: ровная дельта 0 растёт в обе стороны.
+      // A zero added for a tick stays a boundary: a flat delta of 0 grows in both directions.
       if (zero && min === 0 && max > 0) max += grow;
       else if (zero && max === 0 && min < 0) min -= grow;
       else { min -= grow / 2; max += grow / 2; }
@@ -723,7 +723,7 @@
   const data = normalizeData(JSON.parse(document.getElementById("comparison-data").textContent)), $ = id => document.getElementById(id);
   global.LapScopeI18n?.setLanguage(global.LapScopeApp?.settings?.language || data.display_settings?.language);
   global.LapScopeI18n?.apply(document);
-  // Образцы маркеров в легенде — те же формы, что на карте; подсказка называет круг и форму.
+  // Legend marker swatches: the same shapes as on the map; the tooltip names the lap and the shape.
   for (const swatch of document.querySelectorAll?.(".zones-legend [data-marker]") || []) {
     swatch.innerHTML = markerSwatch(swatch.dataset.marker);
     swatch.title = swatch.dataset.marker + ": " + markerStyleName(swatch.dataset.marker);
@@ -818,7 +818,7 @@
   for (const [id, axis, direction] of [["offsetWest", "east", -1], ["offsetEastward", "east", 1], ["offsetNorthward", "north", 1], ["offsetSouth", "north", -1]])
     $(id).addEventListener("click", () => applyOffset({...imageOffset, [axis]: Math.round((imageOffset[axis] + direction * Number($("offsetStep").value)) * 10) / 10}));
   $("offsetReset").addEventListener("click", () => applyOffset({east: 0, north: 0}));
-  // Ось X графиков: дистанция (м) или время после старта (с), один переключатель на панели графиков.
+  // Chart X axis: distance (m) or time after the start (s), one switch on the chart panel.
   const axisButtons = {analysis:"axisMetres", ghost:"axisSeconds"};
   const signedValue = signedSeconds;
   const signed = n => `${signedValue(n)} ${tr("с", "s")}`;
@@ -860,8 +860,8 @@
     speedHighColor = high === "orange" ? "#f59443" : "#f06464";
     renderPair(false);
   };
-  // ── Чипы кругов ── Один чип на круг: точка цвета, буква, пилот, «круг N», время и разница с A.
-  // Клик открывает общий поповер (сессия, круг, «Сделать опорным», цвет и толщина линии).
+  // ── Lap chips ── One chip per lap: colour dot, letter, pilot, "lap N", time and difference from A.
+  // A click opens the shared popover (session, lap, "Make reference", line colour and width).
   const lapOf = id => data.laps.find(lap => lap.id === id);
   const language = () => global.LapScopeI18n?.language === "en" ? "en" : "ru";
   let popoverSide = null;
@@ -869,7 +869,7 @@
     const ids = selectedIds(state), reference = lapOf(ids[0]);
     const withDate = new Set(ids.map(id => lapOf(id)?.session_id)).size > 1;
     for (const [i, side] of laneLabels.entries()) {
-      // Цвет круга — одна CSS-переменная для чипа, строки курсора и легенд; карта и графики берут тот же colors[side].
+      // Lap colour is a single CSS variable for the chip, cursor bar and legends; the map and charts take the same colors[side].
       document.documentElement?.style.setProperty("--" + side.toLowerCase(), colors[side]);
       const lap = lapOf(ids[i]), button = $("lapChip" + side);
       $("chip" + side).hidden = !lap;
@@ -888,7 +888,7 @@
       }
     }
     $("addLap").hidden = ids.length >= 4 || !data.laps.some(lap => lap.eligible);
-    // Один круг на экране: кнопка прямо говорит, что добавляет круг для сравнения; дальше — короткое «+ Круг».
+    // One lap on screen: the button says outright that it adds a lap to compare; after that, the short "+ Lap".
     $("addLapFirst").hidden = ids.length > 1; $("addLapMore").hidden = ids.length <= 1;
     $("addLap").title = ids.length > 1 ? tr("Добавить ещё круг для сравнения", "Add another lap to compare")
       : tr("Добавить второй круг и сравнить его с A", "Add a second lap and compare it with A");
@@ -901,7 +901,7 @@
     const listFocused = Boolean(list.contains?.(document.activeElement));
     popover.dataset.lane = side.toLowerCase();
     $("lapPopoverTitle").textContent = index ? tr(`Круг ${side}`, `Lap ${side}`) : tr("Круг A · опорный", "Lap A · reference");
-    // Все буквы выбираются из загруженного набора, даже если названия трасс различаются.
+    // All letters are chosen from the loaded set, even if the track names differ.
     const select = $("lapPopoverSession");
     select.replaceChildren();
     for (const s of sortViewerSessions(data.sessions)) {
@@ -934,7 +934,7 @@
     }
     if (listFocused) pressed?.focus?.({preventScroll:true});
     $("lapPopoverReference").hidden = !index;
-    // В анализе одного круга траектория окрашена по скорости: цвет и толщина появляются со вторым кругом.
+    // In single-lap analysis the trajectory is coloured by speed: colour and width appear with the second lap.
     $("lapAppearance").hidden = ids.length < 2; $("lapAppearanceSingle").hidden = ids.length > 1;
     $("lapPopoverColor").value = colors[side];
     $("trajectoryWidth").value = String(appearance.width);
@@ -977,8 +977,8 @@
   $("lapPopoverClose").addEventListener("click", () => closePopover());
   $("lapPopoverSession").addEventListener("change", e => {
     const index = laneLabels.indexOf(popoverSide), ids = selectedIds(state);
-    // A берёт лучший круг сессии (если он показан под другой буквой — меняются местами);
-    // B–D — лучший из ещё не показанных, повтор допустим, только если показаны все круги сессии.
+    // A takes the session's best lap (if it is shown under another letter, they are swapped);
+    // B–D take the best of those not yet shown, a repeat is allowed only if all laps of the session are shown.
     if (index === 0) { const lap = bestInSession(data, e.target.value); if (lap) pickLap(0, lap.id); return; }
     const lap = index > 0 && freshLap(data, ids.filter((_, i) => i !== index), e.target.value);
     if (lap) { ids[index] = lap.id; setSelection(ids); }
@@ -994,7 +994,7 @@
     if (e.key !== "Escape") return;
     e.preventDefault(); e.stopPropagation(); closePopover();
   });
-  // Фокус ушёл из поповера (Tab) — закрыть без возврата фокуса; без relatedTarget (системная палитра цвета) — оставить.
+  // Focus left the popover (Tab): close without returning focus; without relatedTarget (system colour picker) keep it open.
   $("lapPopover").addEventListener("focusout", e => {
     const next = e.relatedTarget;
     if (popoverSide && next && !$("lapPopover").contains?.(next) && !$("chip" + popoverSide).contains?.(next)) closePopover(false);
@@ -1008,7 +1008,7 @@
     const ids = selectedIds(state);
     if (index >= ids.length) return;
     ids.splice(index, 1); setSelection(ids);
-    // Фокус — на соседний чип: тот, что встал на место убранного, или предыдущий.
+    // Focus goes to the neighbouring chip: the one that took the place of the removed one, or the previous one.
     $("lapChip" + laneLabels[Math.min(index, ids.length - 1)]).focus?.({preventScroll:true});
   });
   $("addLap").addEventListener("click", () => {
@@ -1030,7 +1030,7 @@
     if (saved) { Object.assign(appearance, trajectorySettings(saved)); laneLabels.forEach((side, i) => colors[side] = appearance.colors[i]); }
   } catch (_) {}
   const lapsLoaded = () => selectedIds(state).every(id => lapOf(id)?.time_ms);
-  // Цвет — у буквы (A–D), как в настройке trajectory_colors; толщина — общая для всех траекторий.
+  // Colour belongs to the letter (A–D), as in the trajectory_colors setting; width is shared by all trajectories.
   $("lapPopoverColor").addEventListener("input", e => {
     if (!popoverSide || !/^#[0-9a-f]{6}$/i.test(e.target.value)) return;
     colors[popoverSide] = e.target.value;
@@ -1350,7 +1350,7 @@
   stack.addEventListener("pointerdown", event => {
     const handle = event.target.closest("[data-handle]");
     if (!handle || gesture || event.button !== 0 || !event.isPrimary) return;
-    // Перетаскивать только за точки слева (отступ шапки) или название, не за легенду справа.
+    // Drag only by the dots on the left (header padding) or the title, not by the legend on the right.
     if (handle.classList.contains("panel-head") && !event.target.closest("h2")
       && event.clientX - handle.getBoundingClientRect().left > (parseFloat(global.getComputedStyle(handle).paddingLeft) || 17)) return;
     const panel = handle.closest("[data-chart]");
@@ -1478,7 +1478,7 @@
       const search = viewerSearch(selectedIds(state), {axis:state.comparisonMode, external:shared,
         trackSession:!shared && global.LapScopeApp.trackScope ? a.session_id : null, sessions:data.sessions.map(s => s.session_id), commonStart:commonStartEnabled});
       $("analysisSettings").href = "/#settings&return=" + encodeURIComponent("/viewer?" + search);
-      // Адрес страницы следует за чипами: перезагрузка и «Назад» из настроек открывают те же круги.
+      // The page URL follows the chips: reloading and "Back" from settings open the same laps.
       if (global.location?.pathname === "/viewer" && global.location.search !== "?" + search)
         try { global.history?.replaceState(global.history.state, "", "/viewer?" + search); } catch (_) {}
     }
@@ -1504,10 +1504,10 @@
     document.title = sessionTrack(data.sessions.find(s => s.session_id === a.session_id)) + tr(" · Phasta анализ", " · Phasta analysis");
     $("title").textContent = sessionTrack(data.sessions.find(s => s.session_id === a.session_id)) + (state.viewMode === "single" ? tr(" · анализ круга", " · lap analysis") : tr(" · сравнение кругов", " · lap comparison"));
     $("deltaTitle").title = ghost ? tr("В позиции A · секунды от старта A; после финиша A — пропуск", "At A’s position · elapsed seconds from A’s start; no delta after A finishes") : tr("Общее сечение трассы · метры вдоль A", "Same track position · distance along A in metres");
-    // Позиция курсора следует за осью м|с; подпись скрыта визуально и дублируется подсказкой ячейки.
+    // Cursor position follows the m|s axis; the label is visually hidden and duplicated by the cell tooltip.
     $("positionLabel").textContent = ghost ? tr("Время после общего старта", "Elapsed time from the start") : tr("Дистанция вдоль A", "Distance along A");
     $("cursorPositionCell").title = $("positionLabel").textContent;
-    // Числа оси X без единиц, поэтому короткая подпись под последним графиком остаётся.
+    // X-axis numbers have no units, so the short caption under the last chart stays.
     $("axisLabel").textContent = ghost ? tr("с · от общего старта", "s · from the start") : tr("м · вдоль круга A", "m · along lap A");
     $("method").textContent = state.viewMode === "single" ? tr("Один круг: траектория и телеметрия с общим курсором. Чтобы сравнить, добавь круг кнопкой «+ Круг».", "Single lap: racing line and telemetry share a linked cursor. To compare, add a lap with “+ Lap”.") : ghost
       ? tr("Призраки: оба карта показаны в один момент после общего старта. После финиша маркер останавливается. Положение зависит от точности GPS.", "Ghost replay: both karts share elapsed time from the start. Each marker stops at its finish. Position accuracy depends on GPS.")
@@ -1539,8 +1539,8 @@
       $("warning").textContent = tr("Загрузка выбранных кругов…", "Loading selected laps…");
       const app = global.LapScopeApp;
       async function loadSelectedPair() {
-        // Расширяем только одиночную сессию. Явный набор нескольких сессий сохраняется,
-        // даже если пользователь временно убрал все сравниваемые круги и снова добавляет B.
+        // Only a single session is expanded. An explicit set of several sessions is kept,
+        // even if the user temporarily removed all compared laps and is adding B again.
         if (compareWholeTrack && state.viewMode === "compare" && data.sessions.length === 1 && app.loadTrack && !app.trackScope) {
           const owner = data.laps.find(lap => lap.id === state.reference).session_id;
           const session = data.sessions.find(item => item.session_id === owner);
@@ -1570,9 +1570,9 @@
     }
     renderPair(fit);
   }
-  // Переключатель общей линии нужен, только когда старты кругов сравнения различаются.
-  // При одном круге, совпадающих линиях или без надёжного GPS у начала круга блок
-  // скрыт, а сохранённый флажок не применяется.
+  // The common-line switch is needed only when the starts of the compared laps differ.
+  // With one lap, coinciding lines, or without reliable GPS at the lap start, the block
+  // is hidden and the saved checkbox is not applied.
   function commonStartApplies(selected) {
     if (!commonStart || selected.length < 2 || selected.some(lap => !lap)) return false;
     try { return !commonStart.sameStart(selected); } catch { return false; }
@@ -1746,7 +1746,7 @@
     if (hover?.canvas === canvas) showPlotValues(type, arrays, at);
     const values = arrays.flatMap(arr => [at(arr, u0), at(arr, u1), ...arr.filter((v, i) => i / (arr.length - 1) >= u0 && i / (arr.length - 1) <= u1)]).filter(Number.isFinite);
     if (!values.length) { ctx.fillStyle = "#98959f"; ctx.textAlign = "center"; ctx.fillText(temperatureId(type) ? tr("Нет температуры на этом участке", "No temperature data in this range") : type === "rpm" ? tr("Нет RPM на этом участке", "No RPM data in this range") : type === "longitudinal" || type === "lateral" ? tr("Нет надёжных данных GPS для оценки ускорения", "No reliable GPS acceleration estimate") : tr("Нет надёжного сопоставления на этом участке", "No reliable track-position match in this range"), w / 2, h / 2); return; }
-    // Ось Y на круглых делениях по видимому участку; у дельты и ускорений ноль — всегда деление.
+    // Y axis on round ticks over the visible range; for delta and accelerations zero is always a tick.
     const scale = niceTicks(Math.min(...values), Math.max(...values), {zero:["delta", "longitudinal", "lateral"].includes(type),
       minSpan:type === "rpm" ? 300 : type === "speed" ? 3 : temperatureId(type) ? 1 : .03});
     const {min, max} = scale;
@@ -1786,13 +1786,13 @@
     ctx.restore();
   }
   function updateMapEvents() {
-    // Маркеры считаются всегда; что показывать, решают флажки A–D в легенде.
+    // Markers are always computed; the A–D checkboxes in the legend decide what to show.
     zones = mapEvents(a, null, lanes[0].alignment.mapping);
     for (const lane of lanes.slice(1)) zones.push(...mapEvents(a, lane.lap, lane.alignment.mapping).filter(event => event.side === "B").map(event => ({...event, side:lane.label})));
     zones.sort((a, b) => a.progress - b.progress);
   }
-  // Флажок маркеров A запоминается (driving_zones в настройках библиотеки, в автономном отчёте —
-  // браузер); при открытии анализа так же ставятся флажки всех кругов A–D. B–D меняются только на экране.
+  // The A marker checkbox is remembered (driving_zones in library settings, in a standalone report —
+  // the browser); when analysis opens, the checkboxes of all laps A–D are set the same way. B–D change only on screen.
   const markerKey = "lapscope.viewer.markers";
   let markersOn = state.drivingZones;
   if (!global.LapScopeApp) try { const saved = global.localStorage.getItem(markerKey); if (saved === "true" || saved === "false") markersOn = saved === "true"; } catch (_) {}
@@ -1857,7 +1857,7 @@
       if (filled) continue;
       ctx.fillStyle = ink;
       if (shape === "half") {
-        // Закрашена половина по ходу движения: вершина, середина основания, передний угол.
+        // Half is filled in the direction of travel: apex, middle of the base, front corner.
         ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(baseX, baseY);
         ctx.lineTo(baseX + halfWidth * tx, baseY + halfWidth * ty); ctx.closePath(); ctx.fill();
       } else if (shape === "dot") {
@@ -1922,7 +1922,7 @@
     followOnDraw = false;
     const ghost = state.comparisonMode === "ghost";
     $("cursorPosition").textContent = pair.eligible ? (ghost ? time(r.elapsed) : `${r.distance.toFixed(1)} ${tr("м", "m")}`) : "—";
-    // Строка курсора: единицы только у A, чтобы полоса оставалась короткой; Δ = X − A, «−» — X быстрее A.
+    // Cursor bar: units only on A so that the strip stays short; Δ = X − A, "−" means X is faster than A.
     const accel = value => Number.isFinite(value) ? `${value >= 0 ? "+" : ""}${value.toFixed(2)} g` : "—";
     const locale = global.LapScopeI18n?.language === "en" ? "en-GB" : "ru-RU";
     lanes.forEach((lane, i) => {
@@ -1943,10 +1943,10 @@
       node.textContent = !shown ? "" : Number.isFinite(delta) ? signedValue(delta) : "—";
       node.title = shown ? `Δt = ${label} − A ${Number.isFinite(delta) ? signed(delta) : "—"} · ${tr("− быстрее A · + медленнее A", "− faster than A · + slower than A")}` : "";
     });
-    // Ползунок — доступный способ двигать курсор: VoiceOver читает позицию и дельты, а не 0…1000.
+    // The slider is an accessible way to move the cursor: VoiceOver reads the position and deltas, not 0…1000.
     $("cursor").setAttribute("aria-valuetext", pair.eligible ? [$("cursorPosition").textContent, ...lanes.slice(1).map(lane => `${lane.label} − A ${$("cursorDelta" + lane.label).textContent || "—"}`)].join(" · ") : "—");
-    // Разница времени на участке — только пока графики приближены выделением; X − A, «−» — X быстрее A.
-    // Разница официальных времён кругов — в чипах, пояснения режима — в «?».
+    // Time difference over the range only while the charts are zoomed by a selection; X − A, "−" means X is faster than A.
+    // The difference of official lap times is in the chips, mode explanations are in "?".
     const [u0, u1] = state.viewportU, rangeNode = $("section");
     rangeNode.hidden = !pair.eligible || (u0 <= 0 && u1 >= 1);
     if (rangeNode.hidden) { rangeNode.textContent = ""; rangeNode.title = ""; }
@@ -2087,7 +2087,7 @@
     pan = null; map.releasePointerCapture(e.pointerId);
   });
   map.addEventListener("pointercancel", () => { pan = null; });
-  // Шаг масштаба пропорционален прокрутке (трекпад шлёт много мелких событий), не больше 0,12 уровня за событие.
+  // Zoom step is proportional to the scroll (a trackpad sends many small events), at most 0.12 level per event.
   map.addEventListener("wheel", e => { e.preventDefault(); zoomMap(wheelZoomStep(e.deltaY, e.deltaMode)); }, {passive: false});
   map.addEventListener("keydown", e => { if (e.key === "+" || e.key === "=") zoomMap(.5); else if (e.key === "-") zoomMap(-.5); else keyCursor(e); });
   $("mapPlus").addEventListener("click", () => zoomMap(.5)); $("mapMinus").addEventListener("click", () => zoomMap(-.5));
@@ -2095,7 +2095,7 @@
   $("tracks").addEventListener("click", () => changeLayer("tracks"));
   $("mapRetry")?.addEventListener("click",()=>changeLayer($("mapMode").value));
   global.addEventListener("resize", requestCursorDraw);
-  // Липкая строка курсора может переноситься; её высота сдвигает липкие карту и панель графиков ниже неё.
+  // The sticky cursor bar can wrap; its height shifts the sticky map and chart panel below it.
   if (typeof global.ResizeObserver === "function") {
     const bar = $("cursorBar");
     new global.ResizeObserver(() => $("workspace").style.setProperty("--cursor-bar-height", bar.offsetHeight + "px")).observe(bar);
@@ -2104,10 +2104,10 @@
     $("standaloneSettings").hidden = false;
   }
   document.fonts?.ready.then(requestDraw);
-  // Режим следует за числом выбранных кругов; разные названия трасс не меняют выбор.
-  // Совместимость каждой пары с A проверяется по GPS в renderPair.
+  // The mode follows the number of selected laps; different track names do not change the selection.
+  // Compatibility of each pair with A is checked by GPS in renderPair.
   state = withSelection(state, selectedIds(state));
-  // Отмеченные в библиотеке сессии без пригодного круга или сверх лимита четырёх.
+  // Sessions marked in the library without an eligible lap or beyond the limit of four.
   showLapNotice(data.selection_notice);
   refreshPair();
 })(typeof window !== "undefined" ? window : globalThis);

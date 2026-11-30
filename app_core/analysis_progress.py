@@ -1,7 +1,7 @@
-"""Ход анализа в worker: этапы, доли шкалы и запись analysis-progress.json с троттлингом.
+"""Analysis progress in the worker: stages, scale shares and throttled writing of analysis-progress.json.
 
-Файл читает родитель (AnalysisService.worker) раз в 0,1 с и передаёт в задание как
-progress + stage. Здесь нет ничего, что влияет на результаты анализа.
+The parent (AnalysisService.worker) reads the file every 0.1 s and passes it to the job as
+progress + stage. Nothing here affects the analysis results.
 """
 import hashlib
 import os
@@ -13,22 +13,22 @@ import time
 from .library import write_json
 
 
-# Ключи этапов, которые видит интерфейс (подписи — web/app.js, analysisStageLabel).
-# copy и save выставляет AnalysisService, остальные — worker и telemetry.analyze.
+# Stage keys the interface sees (labels are in web/app.js, analysisStageLabel).
+# copy and save are set by AnalysisService, the rest by the worker and telemetry.analyze.
 STAGES = ('copy', 'start', 'fonts', 'read', 'channels', 'export', 'preview', 'laps', 'save')
 
-# Доли шкалы worker по замерам (docs/LOCAL_APP.md, «Ход анализа»): запуск процесса и
-# импорт библиотек, telemetry.analyze, данные кругов для просмотрщика. fonts есть только
-# при пустом кеше шрифтов matplotlib: однократная сборка (~14 с) без собственного хода.
+# Worker scale shares from measurements (docs/LOCAL_APP.md, "Ход анализа"): process start and
+# library imports, telemetry.analyze, lap data for the viewer. fonts exists only
+# with an empty matplotlib font cache: a one-time build (~14 s) with no progress of its own.
 WEIGHTS = {'start': 15, 'fonts': 150, 'analyze': 75, 'payload': 10}
 
 
 class AnalysisProgress:
-    """Монотонный ход 0..1 с названием этапа.
+    """Monotonic progress 0..1 with a stage name.
 
-    Смена этапа и финал пишутся сразу (значение перед долгим непрерываемым шагом не
-    теряется), ход внутри этапа — не чаще interval; отложенное значение дописывает
-    flush() из фонового потока, так что файл отстаёт от работы не больше чем на interval.
+    A stage change and the final value are written immediately (the value before a long
+    uninterruptible step is not lost); progress within a stage is written at most every interval; a deferred value is written by
+    flush() from a background thread, so the file lags behind the work by at most interval.
     """
 
     def __init__(self, path, *, fonts=False, interval=.1, clock=time.monotonic, write=write_json):
@@ -45,7 +45,7 @@ class AnalysisProgress:
         return self.spans[part]
 
     def part(self, name):
-        """Функция хода внутри части шкалы worker: 0..1 → её отрезок общей шкалы."""
+        """Progress function within a part of the worker scale: 0..1 -> its segment of the overall scale."""
         start, end = self.spans[name]
         return lambda value: self.report(start + (end - start) * min(1, max(0, value)))
 
@@ -76,7 +76,7 @@ class AnalysisProgress:
 
 
 def start_flusher(progress, stop):
-    """Фоновый дописчик отложенного значения; останавливается событием stop."""
+    """Background writer of the deferred value; stopped by the stop event."""
     def run():
         while not stop.wait(progress.interval):
             progress.flush()
@@ -86,12 +86,12 @@ def start_flusher(progress, stop):
 
 
 def matplotlib_cache_ready(paths):
-    """Готов ли кеш шрифтов matplotlib; в собранном .app — делает его постоянным.
+    """Whether the matplotlib font cache is ready; in the built .app, makes it persistent.
 
-    Runtime-hook PyInstaller (pyi_rth_mplconfig) ставит MPLCONFIGDIR во временный каталог,
-    и каждый worker заново строил кеш шрифтов (~14 с на запись, этап «Схема трассы»).
-    В .app пути шрифтов неизменны, поэтому кеш хранится в каталоге кешей приложения,
-    отдельно для каждого расположения бандла: устаревшие пути matplotlib не увидит.
+    The PyInstaller runtime hook (pyi_rth_mplconfig) sets MPLCONFIGDIR to a temporary directory,
+    and every worker rebuilt the font cache (~14 s per recording, the "Схема трассы" stage).
+    In the .app the font paths are stable, so the cache is kept in the app's cache directory,
+    separately for each bundle location: matplotlib will not see stale paths.
     """
     if getattr(sys, 'frozen', False):
         base = Path(os.environ.get('XDG_CACHE_HOME') or paths.cache)
@@ -101,6 +101,6 @@ def matplotlib_cache_ready(paths):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.environ['MPLCONFIGDIR'] = str(folder)
         except OSError:
-            pass  # Остаётся временный каталог PyInstaller: медленно, но корректно.
+            pass  # The PyInstaller temporary directory stays: slow, but correct.
     folder = os.environ.get('MPLCONFIGDIR')
     return bool(folder) and any(Path(folder).glob('fontlist-v*.json'))

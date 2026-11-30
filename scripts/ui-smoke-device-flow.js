@@ -5,14 +5,14 @@ const wait=async(test,label)=>{const until=Date.now()+15000;while(!test()){if(Da
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
 const errors=[];window.addEventListener('error',e=>errors.push(e.message));window.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
 let wifi={powered:true,ssid:'Office',interface:'en0'},wifiCalls=0,setupCalls=0;
-// wifiConnects — следующий «Настроить Wi-Fi» имитирует успешное подключение в нативном окне
-// (реального окна, сканирования и подключения нет); netAddress — адрес DHCP (null — ещё не выдан).
+// wifiConnects — the next "Set up Wi-Fi" simulates a successful connection in the native window
+// (no real window, scanning or connecting); netAddress — DHCP address (null — not yet assigned).
 let wifiConnects=false,netAddress='192.168.0.2';
 await wait(()=>$('libraryLoading').hidden,'library loaded');
 // Keep the native wrapper alive; WebKit can recreate an unreferenced wrapper.
 
 const bridgeHandlers=window.webkit.messageHandlers;
-// Проба «Локальной сети» замокана: по умолчанию сразу granted; probeAuto=null — состояние задаёт сценарий.
+// The "Local Network" probe is mocked: granted right away by default; probeAuto=null — the scenario sets the state.
 const probes=[];let probeAuto='granted',probeCancels=0,settingsCalls=0;
 const emitProbe=state=>window.dispatchEvent(new CustomEvent('lapscope-local-network',{detail:{requestID:probes.at(-1),state}}));
 const mockHandler={postMessage(message){
@@ -36,7 +36,7 @@ window.fetch=(url,options={})=>{
     const job={id:'qa-'+requests.length,kind:discovery?'discovery':'list',status:discovery&&holdDiscovery?'running':!discovery&&failList?'failed':'succeeded',message:''};
     if(discovery)job.result={devices:discoveryDevices,...(denyDiscovery?{local_network_denied:true}:{})};
     else if(failList)job.error={message:'QA connection failed'};
-    // Ручной IP отдаёт длинный список, чтобы проверить раскладку и собственную прокрутку списка.
+    // A manual IP returns a long list to check the layout and the list's own scrolling.
     else if(requests.at(-1).body.host==='192.168.0.7')job.result={sessions:Array.from({length:40},(_,i)=>({name:'QA_long_'+i+'.xrz',track:'QA circuit',size:i%5?100+i:0,date:'2026-11-'+String(1+i%28).padStart(2,'0'),...(i%2?{nlap:10+i,best:55000+i,nbest:3}:{})}))};
     else job.result={sessions:[{name:'QA_session.xrz',track:'QA circuit',size:100,date:'2026-11-14'}]};
     queue.unshift(job);return respond({job});
@@ -52,13 +52,13 @@ const network=async next=>{wifi=next;Object.defineProperty(bridgeHandlers,'nativ
 const done=()=>wait(()=>!$('retryDiscovery').disabled,'device work finished');
 location.hash='device';await wait(()=>!$('deviceScreen').hidden&&wifiCalls>0,'device screen');
 step('wifiSetup');assert(!$('deviceAdvanced').open&&$('deviceRecords').hidden,'Future controls exposed');
-// Первое действие: сначала предупреждение о разрешениях macOS в стиле приложения, окно Wi-Fi — после «Понятно».
+// First action: first a warning about macOS permissions in the app style, the Wi-Fi window comes after "Got it".
 $('wifiSetup').click();assert($('permissionsDialog').open&&setupCalls===0,'Permissions notice missing before the first Wi-Fi setup');
 $('permissionsContinue').click();assert(!$('permissionsDialog').open&&setupCalls===1,'Setup did not open native flow');
 assert(requests.length===0,'Device searched without user action');
 const lists=()=>requests.filter(r=>r.path.endsWith('/devices/list')).length;
-// Экран уже в сети AIM: поиск и подключение — сами (в сети AiM один прибор). Ошибка подключения видна,
-// повтор — «Подключить»; повторного автопоиска в той же сети нет.
+// The screen is already on the AIM network: search and connect happen on their own (one device on an AiM network). A connection error is visible,
+// retry is "Connect"; there is no repeated auto-search on the same network.
 failList=true;
 await network({powered:true,ssid:'aIm_6_123',interface:'en0'});
 await wait(()=>lists()===1&&!$('listDevice').hidden&&!$('listDevice').disabled,'automatic search and connect on an AIM network');
@@ -67,7 +67,7 @@ assert($('deviceProgress').hidden&&$('deviceRecords').hidden&&$('deviceStatus').
 assert(requests.filter(r=>r.path.endsWith('/discovery')).length===1,'AIM network searched more than once');
 failList=false;$('listDevice').click();await wait(()=>!$('deviceRecords').hidden,'recordings');step(null);
 assert($('deviceSessions').children.length===1&&$('deviceProgress').hidden,'Recordings missing');
-// Другая сеть AIM: прежний прибор забыт, поиск идёт сам под лоадером; поздний результат после смены сети не применяется.
+// Another AIM network: the previous device is forgotten, search runs on its own under the loader; a late result after a network change is not applied.
 holdDiscovery=true;
 await network({powered:true,ssid:'AIM_other',interface:'en0'});
 await wait(()=>queue[0]?.kind==='discovery'&&queue[0].status==='running','automatic search on another AIM network');
@@ -79,7 +79,7 @@ queue[0].status='succeeded';await done();step('wifiSetup');assert(!$('foundDevic
 holdDiscovery=false;
 await network({powered:true,ssid:null,interface:'en0'});step('wifiSetup');
 $('deviceAdvanced').open=true;
-// Несколько приборов — без автоподключения: выбор в «Найденный прибор».
+// Several devices — no auto-connect: choose in "Found device".
 discoveryDevices=[{host:'192.168.0.1',status:'aim_hello'},{host:'192.168.0.3',status:'aim_hello'}];const listsBefore=lists();
 $('retryDiscovery').click();await done();step('listDevice');
 assert($('foundDevice').children.length===2&&lists()===listsBefore&&$('deviceProgress').hidden,'Several devices connected without a choice');
@@ -87,7 +87,7 @@ discoveryDevices=[];$('retryDiscovery').click();await done();
 assert(!$('deviceStatus').hidden&&$('deviceStatus').textContent,'Empty discovery has no recovery message');
 $('host').value='192.168.0.7';$('host').dispatchEvent(new Event('input'));$('manualConnect').click();
 await wait(()=>!$('deviceRecords').hidden,'manual IP fallback');assert(requests.at(-1).body.host==='192.168.0.7','Manual IP ignored');
-// Раскладка длинного списка: одинаковое квадратное превью и столбцы, прокрутка внутри списка, кнопки видны.
+// Long list layout: identical square preview and columns, scrolling inside the list, buttons visible.
 await new Promise(r=>requestAnimationFrame(r));
 const deviceRows=[...$('deviceSessions').children],box=node=>node.getBoundingClientRect();
 assert(deviceRows.length===40,'Long device list missing');
@@ -100,7 +100,7 @@ assert(box($('deviceRecords')).height<=Math.max(340,innerHeight)+1,'Device panel
 for(const id of ['download','deviceSelectAllLabel']){const b=box($(id));assert(!$(id).hidden&&b.top>=0&&b.bottom<=innerHeight,id+' not visible with long list');}
 deviceList.scrollTop=deviceList.scrollHeight;await new Promise(r=>requestAnimationFrame(r));
 assert(box($('download')).bottom<=innerHeight&&box($('download')).top>=0,'Download button scrolled away with the list');
-// Итог скачивания с ошибкой висит до ×: плашка стоит в потоке под заголовком и не закрывает «Выбрать все» и первую строку.
+// A download result with an error stays until ×: the banner sits in the flow under the heading and does not cover "Select all" or the first row.
 deviceList.scrollTop=0;
 const toast=document.createElement('div');toast.className='download-toast failed';
 toast.innerHTML='<div class="download-toast-head"><strong>QA failed</strong><button class="download-toast-close">×</button></div><p class="download-toast-error small">QA error with a long explanation that wraps onto several lines in a narrow window</p>';
@@ -110,8 +110,8 @@ assert(getComputedStyle(toast).position==='static','Failed download toast is not
 for(const node of [$('deviceSelectAllLabel'),deviceRows[0]])assert(!overlap(box(toast),box(node)),'Failed download toast covers '+(node.id||'first row'));
 toast.remove();
 scrollTo(0,0);
-// «Локальная сеть» (реального системного запроса нет — состояние пробы задаёт мок):
-// 1) запрос на экране → «ждём разрешения», поиск не стартует и «не найдено» не пишется; «Разрешить» → поиск сам.
+// "Local Network" (there is no real system prompt — the mock sets the probe state):
+// 1) prompt on screen → "waiting for permission", search does not start and "not found" is not written; "Allow" → search on its own.
 const T=key=>window.LapScopeI18n.t(key),discoveries=()=>requests.filter(r=>r.path.endsWith('/discovery')).length;
 const notFound=T('Прибор не найден. Проверь, что MyChron включён, а Mac подключён к его сети Wi-Fi, затем повтори поиск или укажи IP прибора в «Дополнительно».');
 discoveryDevices=[{host:'192.168.0.1',status:'aim_hello'}];probeAuto=null;
@@ -125,7 +125,7 @@ assert(!$('deviceStatus').hidden&&$('deviceStatus').textContent===pendingText,'P
 assert($('openLocalNetworkSettings').hidden,'Settings button shown while the prompt is pending');
 emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'automatic search and connect after Allow');
 assert(discoveries()===searches+1&&$('foundDevice').value==='192.168.0.1','Granted access did not retry the search');
-// 2) ответа нет дольше паузы (или отказ) → подсказка с путём в настройках и кнопкой; доступ включён → поиск сам.
+// 2) no answer for longer than the pause (or denial) → hint with the settings path and a button; access enabled → search on its own.
 searches=discoveries();const probesBefore=probes.length;
 await network({powered:true,ssid:'AiM_LN_2',interface:'en0'});await wait(()=>probes.length>probesBefore,'second probe');
 emitProbe('waiting');
@@ -135,7 +135,7 @@ assert(deniedText.includes(T('Поиск продолжится сам.'))&&deni
 $('openLocalNetworkSettings').click();assert(settingsCalls===1,'Settings button did not ask the shell');
 emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'search after enabling access');
 assert($('openLocalNetworkSettings').hidden&&discoveries()===searches+1,'Hint survived granted access');
-// 3) поиск Python получил отказ macOS (EHOSTUNREACH на всех адресах) → подсказка сразу, не «не найдено».
+// 3) the Python search got a macOS denial (EHOSTUNREACH on all addresses) → hint right away, not "not found".
 let autoGrants=0;probeAuto=()=>autoGrants++===0?'granted':null;denyDiscovery=true;discoveryDevices=[];searches=discoveries();const probes3=probes.length;
 await network({powered:true,ssid:'AiM_LN_3',interface:'en0'});await wait(()=>probes.length===probes3+2,'probe re-armed after denied search');
 assert(discoveries()===searches+1&&$('deviceStatus').textContent!==notFound,'Policy denial shown as no device');
@@ -144,15 +144,15 @@ assert(!$('openLocalNetworkSettings').hidden&&$('deviceStatus').textContent.incl
 denyDiscovery=false;discoveryDevices=[{host:'192.168.0.1',status:'aim_hello'}];
 emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'retry after denied discovery');
 assert(discoveries()===searches+2,'Denied discovery not retried once');
-// Смена сети во время ожидания отменяет пробу.
+// A network change while waiting cancels the probe.
 probeAuto=null;const cancelsBefore=probeCancels,probes4=probes.length;
 await network({powered:true,ssid:'AiM_LN_4',interface:'en0'});await wait(()=>probes.length>probes4&&$('deviceStatus').textContent===T('Проверяем доступ к локальной сети…'),'checking state');
 await network({powered:true,ssid:'Office',interface:'en0'});
 assert(probeCancels>cancelsBefore&&$('openLocalNetworkSettings').hidden,'Network change kept the local network probe');
 probeAuto='granted';
 await network({powered:false,ssid:null,interface:'en0'});step('wifiSetup');assert($('deviceRecords').hidden,'Radio off retained records');
-// Успешное подключение в окне Wi-Fi → поиск прибора сам: после свежего SSID и нового адреса DHCP,
-// тем же путём, что «Найти прибор» (через пробу «Локальной сети»); до адреса поиска нет.
+// Successful connection in the Wi-Fi window → device search on its own: after a fresh SSID and a new DHCP address,
+// the same way as "Find device" (via the "Local Network" probe); no search before the address.
 const waitingAddress=T('Wi-Fi подключён. Ждём IP-адрес в сети прибора…'),searchesAuto=discoveries(),probesAuto=probes.length;
 wifiConnects=true;netAddress=null;$('wifiSetup').click();assert(setupCalls===2,'Setup did not reopen native flow');
 await wait(()=>$('deviceStatus').textContent===waitingAddress&&wifiCalls&&$('deviceNetworkName').textContent==='AiM_AUTO','waiting for DHCP address');
@@ -161,7 +161,7 @@ await new Promise(r=>setTimeout(r,900));
 assert(discoveries()===searchesAuto&&probes.length===probesAuto,'Searched before the device network had an address');
 assert($('discover').disabled&&$('deviceStatus').textContent===waitingAddress,'Device actions not paused while waiting for the address');
 netAddress='10.0.0.2';
-// После адреса — поиск, затем подключение к единственному прибору и список записей, без нажатий.
+// After the address — search, then connecting to the only device and the recording list, without clicks.
 await wait(()=>!$('deviceRecords').hidden,'automatic discovery and connection after Wi-Fi connection');
 assert(discoveries()===searchesAuto+1&&probes.length===probesAuto+1&&$('foundDevice').value==='192.168.0.1','Wi-Fi connection did not run the Find device path once');
 assert(requests.filter(r=>r.path.endsWith('/discovery')).at(-1).body.full===false,'Automatic search is not the regular Find device search');

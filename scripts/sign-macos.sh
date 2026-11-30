@@ -34,8 +34,8 @@ app_rights = helper_rights = None
 if sandbox_audit:
     app_rights, helper_rights = entitlements / 'sandbox-audit-app.plist', entitlements / 'sandbox-audit-child.plist'
 if profile:
-    # Магазинная/dev-подпись: те же права Sandbox, что проверены в аудите, плюс
-    # application-identifier и team из профиля (data protection keychain, Sign in with Apple).
+    # Store/dev signing: the same Sandbox entitlements verified in the audit, plus
+    # application-identifier and team from the profile (data protection keychain, Sign in with Apple).
     decoded = plistlib.loads(subprocess.run(['security', 'cms', '-D', '-i', str(profile)],
                                             check=True, capture_output=True).stdout)
     team = decoded['TeamIdentifier'][0]
@@ -52,8 +52,8 @@ if profile:
     rights = plistlib.loads((entitlements / 'sandbox-audit-app.plist').read_bytes())
     rights.update({'com.apple.application-identifier': f'{team}.{bundle_id}',
                    'com.apple.developer.team-identifier': team})
-    # Нативный «Вход с Apple» (AppleSignIn.swift): право берём из профиля, иначе оболочка
-    # сама вернётся к веб-входу через ASWebAuthenticationSession.
+    # Native "Sign in with Apple" (AppleSignIn.swift): the entitlement is taken from the profile, otherwise the shell
+    # falls back to web sign-in via ASWebAuthenticationSession.
     if granted.get('com.apple.developer.applesignin'):
         rights['com.apple.developer.applesignin'] = granted['com.apple.developer.applesignin']
     work = Path(tempfile.mkdtemp(prefix='phasta-entitlements.'))
@@ -62,8 +62,8 @@ if profile:
     helper_rights = entitlements / 'sandbox-audit-child.plist'
     shutil.copyfile(profile, app / 'Contents/embedded.provisionprofile')
 flags = ['--force', '--sign', identity]
-# Developer ID требует hardened runtime и timestamp; для профиля Apple переподписывает
-# магазинную сборку сам, а dev-сборка проверяется локально.
+# Developer ID requires hardened runtime and timestamp; for a profile Apple re-signs
+# the store build itself, and the dev build is verified locally.
 if identity != '-' and not profile: flags += ['--timestamp', '--options', 'runtime']
 magic = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca'}
 for path in sorted(app.rglob('*'), key=lambda p: len(p.parts), reverse=True):

@@ -12,7 +12,7 @@ const session = [lap(1, 76100), lap(2, 75200), lap(3, 74827), lap(4, 75050, {eli
 
 test('default comparison selection is the best eligible lap plus the second-best eligible lap', () => {
   assert.deepEqual(defaultCompareSelection(session), ['s:3', 's:7']);
-  // Лучший официальный круг без GPS не отмечается: берутся два лучших пригодных.
+  // The best official lap without GPS is not marked: the two best usable ones are taken.
   assert.deepEqual(defaultCompareSelection([lap(1, 70000, {eligible:false}), lap(2, 71000), lap(3, 72000), lap(4, 71500)]), ['s:2', 's:4']);
   assert.deepEqual(defaultCompareSelection([lap(1, 70000)]), ['s:1']);
   assert.deepEqual(defaultCompareSelection([lap(1, 70000, {eligible:false})]), []);
@@ -24,12 +24,12 @@ test('viewer order follows lap time: A is the fastest checked lap, B the next on
   const ids = order => order.map(item => item.id);
   assert.deepEqual(ids(compareOrder(session, ['s:7', 's:3'])), ['s:3', 's:7']);
   assert.deepEqual(ids(compareOrder(session, ['s:6', 's:7', 's:3', 's:2'])), ['s:3', 's:7', 's:2', 's:6']);
-  // Без лучшего круга эталоном становится самый быстрый из отмеченных.
+  // Without a best lap the reference becomes the fastest of the marked ones.
   assert.deepEqual(ids(compareOrder(session, ['s:6', 's:2', 's:7'])), ['s:7', 's:2', 's:6']);
-  // Непригодные и неизвестные круги отбрасываются; больше четырёх не передаётся.
+  // Unusable and unknown laps are dropped; no more than four are passed.
   assert.deepEqual(ids(compareOrder(session, ['s:4', 's:8', 'missing', 's:1'])), ['s:1']);
   assert.equal(compareOrder(session, ['s:1', 's:2', 's:3', 's:5', 's:6', 's:7']).length, 4);
-  // Равное время: эталон — меньший номер круга.
+  // Equal time: the reference is the lower lap number.
   assert.deepEqual(ids(compareOrder([lap(4, 70000), lap(2, 70000)], ['s:4', 's:2'])), ['s:2', 's:4']);
 });
 
@@ -54,7 +54,7 @@ test('comparison opens the viewer with lapA–lapD of one session, keeping the t
   assert.deepEqual(options, {view:'compare', lapA:'s:3', lapB:'s:7', lapC:'s:2', lapD:'s:6'});
   assert.equal(viewerURL(['s'], options), '/viewer?session=s&scope=track&lapA=s%3A3&lapB=s%3A7&lapC=s%3A2&lapD=s%3A6&view=compare');
   assert.equal(viewerURL(['s'], compareViewerOptions(compareOrder(session, ['s:3', 's:7']))), '/viewer?session=s&scope=track&lapA=s%3A3&lapB=s%3A7&view=compare');
-  // Анализ одного круга — тот же адрес, что у прежней кнопки «Анализ круга N».
+  // Single-lap analysis uses the same address as the old «Анализ круга N» button.
   assert.equal(viewerURL(['s'], {lapA:'s:3', view:'single'}), '/viewer?session=s&lapA=s%3A3&view=single');
 });
 
@@ -72,7 +72,7 @@ test('sector times drop the minutes below one minute; the gap has no unit per ro
   assert.equal(gapToBest({...lap(9, 77654), type:'in'}, best), '—');
   assert.equal(gapToBest({...lap(9, 77654), invalid:true}, best), '—');
   assert.equal(gapToBest(lap(5, 75000), Infinity), '—');
-  // Нет пригодного GPS — официальное время остаётся, отставание показывается.
+  // No usable GPS: the official time remains, the gap is shown.
   assert.equal(gapToBest(lap(4, 75050, {eligible:false}), best), '+0.223');
 });
 
@@ -101,14 +101,14 @@ test('laps block markup: one compare button and a secondary Sectors menu; old co
   assert.match(panel, /<div id="sectorMenu" class="action-menu" role="menu" aria-labelledby="sectorMenuButton" hidden><\/div>/);
   assert.match(panel, /<div id="sessionSectors" class="session-sectors" aria-live="polite"><\/div><div class="table-scroll"><table id="sessionLapTable"/);
   const source = fs.readFileSync(require.resolve('../web/app.js'), 'utf8');
-  // Легенда цветов — подсказка заголовка «К лучшему, с»; оговорка о сумме секторов — подсказка «Теоретического».
+  // The colour legend is the tooltip of the «К лучшему, с» header; the note about the sector sum is the tooltip of «Теоретического».
   assert.match(source, /gapHead\.title=t\('Лучший — фиолетовый · быстрые — зелёные · \+0,5 с — жёлтый · \+2 с — красный'\)/);
   assert.match(source, /className:'session-stat-theoretical',title:t\('Сумма лучших секторов — не реально проеханный круг и не обещание достижимого времени\.'\)/);
   assert.doesNotMatch(source, /BEST/);
   const tracks = fs.readFileSync(require.resolve('../web/tracks.js'), 'utf8');
   for (const removed of ['Источники секторов и разметка', 'Все пригодные круги', 'sector-details', 'Сумма лучших секторов'])
     assert.ok(!tracks.includes(removed), removed);
-  // «Пересчитать сектора» предлагается только для неготовых секторов.
+  // «Пересчитать сектора» is offered only for sectors that are not ready.
   assert.match(tracks, /renderCalculation\(host,result\.status!=='ready'\)/);
   assert.match(tracks, /recalculate\.id='recalculateSectors'/);
 });
@@ -123,6 +123,6 @@ test('new laps-block strings are translated and the removed ones left the catalo
     'Нужен пересчёт секторов', 'Результаты появятся после завершения расчёта.', 'Пересчёт завершён', 'Загрузка секторов…',
     'К лучшему', ' с', 'Выбрать версию разметки'])
     assert.ok(!Object.hasOwn(catalog.en, key), key);
-  // «Пересчёт секторов» — название задания в «Задания», не строка блока кругов: перевод нужен.
+  // «Пересчёт секторов» is a job name in «Задания», not a laps-block row: a translation is needed.
   assert.equal(catalog.en['Пересчёт секторов'], 'Sector recalculation');
 });

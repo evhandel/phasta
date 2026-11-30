@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Маркеры торможения в Python совпадают с просмотрщиком (web/comparison.js)."""
+"""Braking markers in Python match the viewer (web/comparison.js)."""
 import json
 from pathlib import Path
 import shutil
@@ -22,13 +22,13 @@ class DrivingEventsTests(unittest.TestCase):
     def laps(self):
         files = sorted(LAPS.glob('*.json'), key=lambda path: int(path.stem))
         self.assertGreater(len(files), 5)
-        # У неполных (out/in) кругов отсчётов нет — как и в просмотрщике, они не участвуют.
+        # Incomplete (out/in) laps have no samples; as in the viewer, they do not take part.
         return [lap for lap in (json.loads(path.read_text()) for path in files) if 'time_ms' in lap]
 
-    @unittest.skipUnless(shutil.which('node'), 'нужен node для сверки с просмотрщиком')
+    @unittest.skipUnless(shutil.which('node'), 'node is required for comparison with the viewer')
     def test_python_events_match_viewer_on_demo_laps(self):
         laps = self.laps()
-        # Пропуск GPS внутри круга: правила разрыва зон тоже должны совпадать.
+        # A GPS gap inside a lap: the zone-break rules must match too.
         gap = dict(laps[5])
         gap['speed_kmh'] = list(gap['speed_kmh'])
         for i in range(300, 312):

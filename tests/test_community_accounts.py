@@ -93,7 +93,7 @@ class AuthFailureTests(unittest.TestCase):
         self.assertIsNone(driver.access)
 
     def test_apple_is_the_only_provider(self):
-        # Вход через Google удалён 30.11.2026; apple_enabled больше ни на что не влияет.
+        # Sign in with Google was removed on 2026-11-30; apple_enabled no longer affects anything.
         driver = self.driver()
         driver.store.read.return_value = None
         self.assertEqual(driver.status()['providers'],['apple'])
@@ -138,7 +138,7 @@ class NativeAuthTests(unittest.TestCase):
 
 
 class NativeAppleTests(unittest.TestCase):
-    """Системный лист Sign in with Apple: код авторизации → Auth0 Token Exchange."""
+    """System Sign in with Apple sheet: authorization code -> Auth0 Token Exchange."""
 
     def driver(self, apple):
         store = Mock()
@@ -163,7 +163,7 @@ class NativeAppleTests(unittest.TestCase):
         driver = self.driver(apple)
         driver.exchange = Mock(return_value='access')
         self.assertTrue(driver.status()['native_apple'])
-        self.assertTrue(driver.login()['pending'])  # основной способ — Apple
+        self.assertTrue(driver.login()['pending'])  # the primary method is Apple
         self.assertTrue(opened.wait(2))
         attempt = calls[0][1]
         driver.native_browser.assert_not_called()
@@ -201,7 +201,7 @@ class NativeAppleTests(unittest.TestCase):
         self.assertFalse(driver.status()['native_apple'])
         self.assertEqual(driver.status()['providers'],['apple'])
         import time
-        self.assertTrue(driver.login()['pending'])  # без листа — веб-окно Auth0 с connection=apple
+        self.assertTrue(driver.login()['pending'])  # without the sheet: the Auth0 web window with connection=apple
         deadline = time.monotonic()+2
         while not driver.native_browser.called and time.monotonic()<deadline:
             time.sleep(.01)

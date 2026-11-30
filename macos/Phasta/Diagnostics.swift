@@ -3,9 +3,9 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
-/// Кольцевой буфер последних ошибок оболочки для «Сообщить о проблеме».
-/// Хранит только описания ошибок — без токенов, cookie и содержимого запросов.
-/// Перед показом и сохранением отчёт целиком очищает Python (app_core/diagnostics.py).
+/// Ring buffer of the latest shell errors for “Report a Problem”.
+/// Holds only error descriptions — no tokens, cookies or request contents.
+/// Before display and saving, Python sanitizes the whole report (app_core/diagnostics.py).
 final class ShellDiagnostics {
     static let shared = ShellDiagnostics()
     static let limit = 40
@@ -24,7 +24,7 @@ final class ShellDiagnostics {
         return entries
     }
 
-    /// Последние байты controller.log: туда идёт stderr backend (трассировки Python).
+    /// The last bytes of controller.log: the backend stderr goes there (Python tracebacks).
     static func logTail(_ url: URL, maxBytes: UInt64 = 64 * 1024) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
         defer { try? handle.close() }
@@ -45,8 +45,8 @@ final class ShellDiagnostics {
 }
 
 extension PhastaApp {
-    /// Данные оболочки для отчёта. Время работы системы и свободное место не собираются
-    /// (иначе нужен другой privacy manifest, см. docs/PRIVACY_MANIFEST.md).
+    /// Shell data for the report. System uptime and free disk space are not collected
+    /// (that would need a different privacy manifest, see docs/PRIVACY_MANIFEST.md).
     func shellDiagnostics() -> [String: Any] {
         ["errors": ShellDiagnostics.shared.snapshot(), "log_tail": ShellDiagnostics.logTail(logURL),
          "os": ProcessInfo.processInfo.operatingSystemVersionString, "arch": ShellDiagnostics.architecture,
@@ -55,14 +55,14 @@ extension PhastaApp {
 
     var serviceReady: Bool { origin != nil && backend?.isRunning == true && !stopping }
 
-    /// Меню «Справка → Сообщить о проблеме…». При работающем сервисе диалог с предпросмотром
-    /// открывает интерфейс (web/diagnostics.js); иначе отчёт собирает одноразовый запуск backend.
+    /// Menu “Help → Report a Problem…”. With the service running, the dialog with a preview
+    /// is opened by the UI (web/diagnostics.js); otherwise a one-off backend launch builds the report.
     @objc func reportProblem() {
         guard serviceReady, let origin = origin else { nativeReport(); return }
         let onApp = viewer.url?.host == origin.host && viewer.url?.port == origin.port && ["", "/"].contains(viewer.url?.path ?? "-")
         guard onApp else {
-            // Из просмотрщика — с return=<текущий /viewer?…>: «← Вернуться к анализу» в настройках
-            // возвращает к тем же кругам (тот же механизм, что ссылка настроек в web/comparison.js).
+            // From the viewer — with return=<current /viewer?…>: “← Back to analysis” in settings
+            // returns to the same laps (the same mechanism as the settings link in web/comparison.js).
             var fragment = "settings&report=1"
             if viewer.url?.host == origin.host, viewer.url?.port == origin.port, viewer.url?.path == "/viewer",
                let query = viewer.url?.query, !query.isEmpty,
@@ -72,7 +72,7 @@ extension PhastaApp {
             if let url = URL(string: "/#" + fragment, relativeTo: origin) { viewer.load(URLRequest(url: url.absoluteURL)) }
             return
         }
-        // Обработчик в app.js вызывает preventDefault(); иначе страница не умеет открыть диалог.
+        // The handler in app.js calls preventDefault(); otherwise the page cannot open the dialog.
         viewer.callAsyncJavaScript("return window.dispatchEvent(new CustomEvent('lapscope-report-problem', {cancelable: true}))",
                                    arguments: [:], in: nil, in: .page) { [weak self] result in
             if case .success(let value) = result, (value as? Bool) == false { return }
@@ -80,11 +80,11 @@ extension PhastaApp {
         }
     }
 
-    /// Как encodeURIComponent: всё, кроме букв, цифр и -_.!~*'(), кодируется.
+    /// Like encodeURIComponent: everything except letters, digits and -_.!~*'() is encoded.
     static let uriComponentAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 
-    /// anyLocalPage — для ответа странице, когда сервис уже остановился (origin == nil):
-    /// порт сверить не с чем, но страница всё ещё наша локальная (127.0.0.1).
+    /// anyLocalPage — for replying to the page when the service has already stopped (origin == nil):
+    /// there is no port to check against, but the page is still our local one (127.0.0.1).
     func dispatchToPage(_ name: String, _ detail: [String: Any], anyLocalPage: Bool = false) {
         guard !stopping, viewer.url?.host == "127.0.0.1",
               viewer.url?.port == origin?.port || (anyLocalPage && origin == nil) else { return }
@@ -96,11 +96,11 @@ extension PhastaApp {
         dispatchToPage("lapscope-diagnostics-context", ["requestID": requestID, "shell": shellDiagnostics()])
     }
 
-    /// Сохранение предпросмотренного отчёта: оболочка берёт ровно тот текст, который показал backend.
+    /// Saving the previewed report: the shell takes exactly the text the backend showed.
     func saveDiagnostics(_ reportID: String, _ suggested: String) {
         guard let origin = origin else {
-            // Сервис остановился между предпросмотром и сохранением: иначе страница так и
-            // осталась бы в состоянии «сохраняется».
+            // The service stopped between preview and save: otherwise the page would stay
+            // in the “saving” state.
             let message = l("Локальный сервис не работает. Подготовьте отчёт заново после перезапуска.",
                             "The local service is not running. Prepare the report again after it restarts.")
             ShellDiagnostics.shared.record("save report", "local service is not running")
@@ -139,8 +139,8 @@ extension PhastaApp {
         }
     }
 
-    /// Отчёт без работающего сервиса: `phasta-backend --diagnostics` читает библиотеку только
-    /// на чтение и применяет ту же очистку, что и основной путь.
+    /// Report without a running service: `phasta-backend --diagnostics` reads the library read-only
+    /// and applies the same sanitization as the main path.
     func nativeReport() {
         let task = Process(), input = Pipe(), output = Pipe()
         task.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/phasta-backend").resolvingSymlinksInPath()
@@ -151,7 +151,7 @@ extension PhastaApp {
         do { try task.run() } catch { presentNativeReport(nil, error.localizedDescription); return }
         try? input.fileHandleForWriting.write(contentsOf: payload + Data([10])); try? input.fileHandleForWriting.close()
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { if task.isRunning { task.terminate() } }
-        // Читать до завершения процесса: отчёт больше буфера pipe.
+        // Read until the process ends: the report is larger than the pipe buffer.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let data = output.fileHandleForReading.readDataToEndOfFile()
             task.waitUntilExit()
@@ -208,7 +208,7 @@ extension PhastaApp {
         }
     }
 
-    // Ошибки WKWebView попадают в буфер; отмены и внешние ссылки — штатные события.
+    // WKWebView errors go to the buffer; cancellations and external links are normal events.
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { recordNavigation(webView, error); startupNavigationFailed(navigation, error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { recordNavigation(webView, error); startupNavigationFailed(navigation, error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -217,8 +217,8 @@ extension PhastaApp {
     func recordNavigation(_ webView: WKWebView, _ error: Error) {
         let error = error as NSError
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
-        if error.domain == "WebKitErrorDomain" && error.code == 102 { return }  // переход отменён политикой (внешняя ссылка)
-        // Только путь, без query: там идентификаторы выбранных сессий.
+        if error.domain == "WebKitErrorDomain" && error.code == 102 { return }  // navigation cancelled by policy (external link)
+        // Path only, without the query: it holds identifiers of the selected sessions.
         ShellDiagnostics.shared.record("navigation", "\(error.domain) \(error.code) \(webView.url?.path ?? ""): \(error.localizedDescription)")
     }
 }

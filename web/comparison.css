@@ -85,7 +85,7 @@
 @media (pointer: coarse) {
   #chartStack .resize-divider { height: 24px; }
 }
-/* Ручка перемещения — точки слева и название; легенда справа не перетаскивает и курсор там обычный. */
+/* Drag handle: dots on the left and the title; the legend on the right does not drag and keeps the normal cursor. */
 #chartStack .panel-head { position: relative; padding-left: 17px; min-height: 24px; touch-action: none; user-select: none; }
 #chartStack .panel-head h2 { cursor: grab; }
 #chartStack .panel-head::before {
@@ -117,7 +117,7 @@
 .map-layer-actions:has(> :not([hidden])) { margin-top:6px }
 .map-layer-actions:not(:has(> :not([hidden]))) { display:none }
 
-/* Панель графиков: одна ось X «Метры | Секунды», возврат скрытой карты и справка, выпадающие панели «Графики…» и «?». */
+/* Chart panel: one X axis "Metres | Seconds", restoring a hidden map and help, and the "Charts…" and "?" dropdown panels. */
 .segmented{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#121113)}
 .segmented button{padding:3px 11px;font-size:12px;min-height:26px;border-color:transparent;background:transparent;box-shadow:none;color:var(--muted)}
 .segmented button:not(:disabled):hover{background:var(--soft,#232225);border-color:transparent;color:#eeeef0}
@@ -134,14 +134,14 @@
 #chartOptions #resetChartLayout{margin:6px 0 4px}
 #analysisHelp{flex-basis:100%;max-height:40vh;overflow:auto;margin:0 0 5px;border:1px solid var(--line);border-radius:4px;padding:8px 10px;font-size:12px}
 #analysisHelp p{margin:0 0 8px}
-/* Слежение за курсором — значок рядом с масштабом карты. */
+/* Follow-cursor: an icon next to the map zoom control. */
 #followCursor{font-size:15px;line-height:1}
 #followCursor[aria-pressed=true]{color:var(--a)}
 #followCursor[aria-pressed=false]{color:var(--muted)}
 #mapStatus:empty{margin:0}
 .map-options:not(:has(> :not([hidden]))){display:none}
-/* Строка курсора: одна плотная полоса вместо карточек показаний. Сегменты переносятся целиком,
-   числа моноширинные, полоса прилипает к верху окна; карта и панель графиков липнут под ней. */
+/* Cursor bar: one dense strip instead of readout cards. Segments wrap whole,
+   numbers are monospaced, the strip sticks to the top of the window; the map and chart panel stick below it. */
 .cursor-bar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:stretch;margin:10px 0;background:var(--panel,#121113);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 14px -10px #000;font:500 12px/1.35 var(--mono,ui-monospace),ui-monospace,monospace;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cursor-cell{display:inline-flex;align-items:baseline;gap:7px;padding:6px 11px}
 .cursor-cell+.cursor-cell{border-left:1px solid var(--line)}
@@ -153,13 +153,13 @@
 .cursor-speed{min-width:5ch}.cursor-time{min-width:8ch}.cursor-rpm{min-width:6ch;color:var(--silver,#b5b2bc)}
 .cursor-delta{min-width:6ch;font-weight:600;color:var(--lap)}
 .cursor-lap span:empty{display:none}
-/* Нет совпадающей точки трассы: приглушённый прочерк, пояснение в подсказке сегмента. */
+/* No matching track point: a muted dash, explained in the segment tooltip. */
 .cursor-lap[data-unmatched] .cursor-speed{color:var(--muted);font-weight:400;min-width:0}
 #workspace .map-panel{top:calc(var(--cursor-bar-height,0px) + 12px)}
 #workspace .plot-toolbar{top:var(--cursor-bar-height,0px)}
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-/* Чипы кругов: один чип на круг — он же легенда цвета (точка и буква берут --a…--d, как карта,
-   графики и строка курсора). Строка переносится целиком, без горизонтальной прокрутки. */
+/* Lap chips: one chip per lap, which also serves as the colour legend (dot and letter use --a…--d, like the map,
+   charts and cursor bar). The row wraps whole, with no horizontal scrolling. */
 .lap-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .lap-chip{--lap:var(--a);display:inline-flex;align-items:stretch;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:999px;background:var(--raised,#1a191b)}
 .lap-chip[data-lane=b]{--lap:var(--b)}.lap-chip[data-lane=c]{--lap:var(--c)}.lap-chip[data-lane=d]{--lap:var(--d)}
@@ -179,7 +179,7 @@
 .lap-chip button:focus-visible{outline:2px solid var(--lap);outline-offset:1px}
 .chip-add{min-height:34px;padding:4px 13px;border:1px dashed #49474e;border-radius:999px;font-size:13px;color:var(--silver,#b5b2bc);white-space:nowrap}
 #lapNotice{margin:8px 2px 0}
-/* Поповер чипа: сессия, круг, «Сделать опорным (A)», цвет и толщина линии. Закрывается Esc и щелчком вне. */
+/* Chip popover: session, lap, "Make reference (A)", line colour and width. Closed by Esc or a click outside. */
 .lap-popover{--lap:var(--a);position:absolute;z-index:6;top:0;left:0;width:min(360px,calc(100vw - 32px));max-height:min(72vh,560px);overflow:auto;padding:10px 12px 12px;border:1px solid #49474e;border-top:3px solid var(--lap);border-radius:8px;background:var(--panel,#121113);box-shadow:0 14px 34px -10px #000d;font-size:13px}
 .lap-popover[data-lane=b]{--lap:var(--b)}.lap-popover[data-lane=c]{--lap:var(--c)}.lap-popover[data-lane=d]{--lap:var(--d)}
 .lap-popover[hidden]{display:none}
@@ -204,13 +204,13 @@
 .lap-appearance input[type=range]{width:110px;accent-color:var(--lap)}
 #lapAppearanceSingle{margin:0}
 #trajectorySaveStatus:empty{display:none}
-/* «?»: короткие разделы с заголовками. */
+/* "?": short sections with headings. */
 #analysisHelp h3{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--ink,#eeeef0)}
 #analysisHelp h3:first-child{margin-top:0}
 #analysisHelp #method{color:var(--silver,#b5b2bc)}
-/* Разница времени на выделенном участке: только при приближении, рядом со «Сбросить зум». */
+/* Time difference over the selected range: only while zoomed in, next to "Reset zoom". */
 .range-delta{font:500 12px/1.3 var(--mono,ui-monospace),ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--silver,#b5b2bc);white-space:nowrap}
-/* Подвал графиков: тонкий тихий ползунок общего курсора и короткая подпись оси X. */
+/* Chart footer: a thin, quiet shared-cursor slider and a short X axis caption. */
 .cursor-scrub{display:flex;align-items:center;gap:12px;margin:6px 0 0}
 .cursor-scrub .axis{flex:none;text-align:right;font-size:11px}
 #cursor{flex:1;min-width:0;height:16px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}

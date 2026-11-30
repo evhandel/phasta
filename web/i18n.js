@@ -14,8 +14,8 @@
     const key = strings.reduce((result, part, index) => result + (index ? '{'+(index-1)+'}' : '') + part, '');
     return t(key, values);
   }
-  // Формы числа в одном ключе через «|»: RU — «1 круг|2 круга|5 кругов», EN — «1 lap|2 laps».
-  // Выбор формы — по правилам языка интерфейса (Intl.PluralRules); лишние формы не нужны.
+  // Plural forms in one key separated by "|": RU — "1 круг|2 круга|5 кругов", EN — "1 lap|2 laps".
+  // The form is chosen by the UI language rules (Intl.PluralRules); extra forms are not needed.
   function plural(count, key, params = {}) {
     const forms = t(key, {count, ...params}).split('|');
     const category = new Intl.PluralRules(language === 'ru' ? 'ru-RU' : 'en-GB').select(count);

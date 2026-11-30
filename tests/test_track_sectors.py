@@ -81,7 +81,7 @@ class TrackSectorsTests(unittest.TestCase):
                           'track_configurations', 'local_tracks']:
                 db.execute('DROP TABLE ' + table)
             db.execute('PRAGMA user_version=2')
-        db.close()  # with у sqlite3 только фиксирует транзакцию, не закрывает соединение
+        db.close()  # sqlite3's with only commits the transaction; it does not close the connection
         self.library = Library(self.paths)
         self.assertEqual(self.library.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(self.library.attributes(self.sid)['notes'], 'preserve')
@@ -271,7 +271,7 @@ class TrackSectorsTests(unittest.TestCase):
         other = self.create(track_name='Other track', session_id=None)
         with self.assertRaisesRegex(ValueError, 'уже есть'):
             self.library.rename_track_configuration(other['configuration']['id'], {'track_name': 'LOCAL track'})
-        # Переименование собственной трассы с другим регистром не считается дублем.
+        # Renaming a track's own name with different case is not a duplicate.
         renamed = self.library.rename_track_configuration(first['configuration']['id'], {'track_name': 'LOCAL TRACK'})
         self.assertEqual(renamed['configuration']['track_name'], 'LOCAL TRACK')
         self.assertEqual(len(self.library.tracks()['tracks']), 2)

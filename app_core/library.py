@@ -139,7 +139,7 @@ class Library(TrackSectors):
                 if 'chart_line_width' in update and not valid_chart_line_width(update['chart_line_width']):
                     raise ValueError('Толщина линий графиков: от 0,5 до 5 с шагом 0,5')
                 data.update(update)
-                # Метка: сглаживание записано уже при новом значении по умолчанию и дальше не заменяется.
+                # Marker: smoothing was already written with the new default and is not replaced any more.
                 data['smoothing_default'] = SMOOTHING_DEFAULT
                 data['chart_line_width_default'] = CHART_LINE_WIDTH_DEFAULT
                 self.db.execute('INSERT OR REPLACE INTO settings VALUES (1,?)', (json.dumps(data, ensure_ascii=False),))
@@ -389,9 +389,9 @@ class Library(TrackSectors):
             temporary.unlink(missing_ok=True)
 
     def install_prepared(self, source, sha, analysis, files, analysis_version, summary, attributes):
-        """Готовая сессия из пакета (демо): оригинал + уже посчитанный анализ, без воркера.
+        """A ready session from a package (demo): the original + an already computed analysis, no worker.
 
-        Если сессия с таким SHA уже есть, возвращается она без изменений."""
+        If a session with this SHA already exists, it is returned unchanged."""
         source, analysis = Path(source), Path(analysis)
         if not re.fullmatch(r'[a-f0-9]{64}', sha) or not re.fullmatch(r'[A-Za-z0-9._-]+', analysis_version):
             raise ValueError('Некорректный пакет сессии')
@@ -422,7 +422,7 @@ class Library(TrackSectors):
                     target = derived / name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(analysis / name, target)
-                # Путь к оригиналу в пакете пустой: подставить место в этой библиотеке.
+                # The original path in the package is empty: substitute a place in this library.
                 summary = {**summary, 'source': str(folder / source.name)}
                 if (derived / 'summary.json').is_file():
                     stored = json.loads((derived / 'summary.json').read_text(encoding='utf-8'))

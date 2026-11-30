@@ -1,8 +1,8 @@
-"""PrivacyInfo.xcprivacy: валидный plist только с ключами и кодами, которые ожидает Apple.
+"""PrivacyInfo.xcprivacy: a valid plist with only the keys and codes Apple expects.
 
-Таблица кодов — developer.apple.com/documentation/bundleresources/app-privacy-configuration/
-nsprivacyaccessedapitypes/nsprivacyaccessedapitype (сверено 23.11.2026). Код, которого нет
-в таблице, или пустой список причин делает манифест недействительным (TN3181).
+Code table: developer.apple.com/documentation/bundleresources/app-privacy-configuration/
+nsprivacyaccessedapitypes/nsprivacyaccessedapitype (checked 2026-11-23). A code that is not
+in the table, or an empty reasons list, makes the manifest invalid (TN3181).
 """
 from pathlib import Path
 import plistlib
@@ -18,7 +18,7 @@ REASONS = {
     'NSPrivacyAccessedAPICategoryActiveKeyboards': {'3EC4.1', '54BD.1'},
     'NSPrivacyAccessedAPICategoryUserDefaults': {'CA92.1', '1C8F.1', 'C56D.1', 'AC6B.1'},
 }
-# Коды только для сторонних SDK — приложению их объявлять нельзя.
+# Codes for third-party SDKs only; the app must not declare them.
 SDK_ONLY = {'0A2A.1', 'C56D.1'}
 TOP_LEVEL = {'NSPrivacyTracking', 'NSPrivacyTrackingDomains', 'NSPrivacyCollectedDataTypes', 'NSPrivacyAccessedAPITypes'}
 
@@ -27,14 +27,14 @@ class PrivacyManifest(unittest.TestCase):
     def setUp(self):
         self.manifest = plistlib.loads(MANIFEST.read_bytes())
 
-    @unittest.skipUnless(shutil.which('plutil'), 'plutil есть только в macOS')
+    @unittest.skipUnless(shutil.which('plutil'), 'plutil exists only on macOS')
     def test_plutil_lint(self):
         subprocess.run(['plutil', '-lint', str(MANIFEST)], check=True, capture_output=True)
 
     def test_keys_and_reason_codes(self):
         self.assertLessEqual(set(self.manifest), TOP_LEVEL)
         self.assertIs(self.manifest['NSPrivacyTracking'], False)
-        self.assertNotIn('NSPrivacyTrackingDomains', self.manifest)  # при false ключ запрещён
+        self.assertNotIn('NSPrivacyTrackingDomains', self.manifest)  # the key is forbidden when false
         entries = self.manifest['NSPrivacyAccessedAPITypes']
         self.assertTrue(entries)
         categories = [entry['NSPrivacyAccessedAPIType'] for entry in entries]
@@ -46,7 +46,7 @@ class PrivacyManifest(unittest.TestCase):
             self.assertLessEqual(set(reasons), REASONS[entry['NSPrivacyAccessedAPIType']] - SDK_ONLY)
 
     def test_declared_use_matches_audit(self):
-        # Изменение состава — только вместе с обновлением аудита в docs/MAC_APP_STORE_CHECKLIST.md.
+        # Any change to the contents goes together with updating the audit in docs/MAC_APP_STORE_CHECKLIST.md.
         declared = {entry['NSPrivacyAccessedAPIType']: sorted(entry['NSPrivacyAccessedAPITypeReasons'])
                     for entry in self.manifest['NSPrivacyAccessedAPITypes']}
         self.assertEqual(declared, {'NSPrivacyAccessedAPICategoryFileTimestamp': ['3B52.1', 'C617.1'],

@@ -18,15 +18,15 @@ import truststore
 CALLBACK = "http://127.0.0.1:43821/callback"
 AUDIENCE = "https://api.phasta.local"
 NATIVE_CALLBACK = "io.github.evhandel.phasta://auth/callback"
-REVOKE_TIMEOUT = 5  # «Выйти» не должен надолго зависать без сети
-# Нативный «Вход с Apple»: код авторизации Apple обменивается на токены Auth0
-# (Native Social Login, Token Exchange). Нужен Device Settings → Native Social Login.
+REVOKE_TIMEOUT = 5  # "Sign out" must not hang for long without a network
+# Native "Sign in with Apple": the Apple authorization code is exchanged for Auth0 tokens
+# (Native Social Login, Token Exchange). Requires Device Settings -> Native Social Login.
 TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 APPLE_CODE = "http://auth0.com/oauth/token-type/apple-authz-code"
 
 
 class CommunityError(Exception):
-    # code/details — машинно-читаемая причина для интерфейса (например, upgrade_required).
+    # code/details are a machine-readable reason for the interface (e.g. upgrade_required).
     def __init__(self, message, status=503, *, code=None, details=None):
         super().__init__(message)
         self.status = status
@@ -46,8 +46,8 @@ def open_request(request, timeout=30):
 
 
 def callback_page(valid, accept_language=""):
-    # Страница открывается в системном браузере, где язык приложения неизвестен:
-    # русский только при русском первом языке браузера, иначе английский по умолчанию.
+    # The page opens in the system browser, where the app language is unknown:
+    # Russian only if the browser's first language is Russian, otherwise English by default.
     russian = accept_language.strip().lower().startswith("ru")
     if not valid:
         return "Неверный ответ входа." if russian else "Invalid sign-in callback."
@@ -56,7 +56,7 @@ def callback_page(valid, accept_language=""):
 
 
 class MemoryStore:
-    """Без нативной оболочки (проверки, CLI) refresh token живёт только до выхода."""
+    """Without the native shell (checks, CLI) the refresh token lives only until exit."""
 
     def __init__(self):
         self.value = None
@@ -72,7 +72,7 @@ class MemoryStore:
 
 
 class KeychainItem:
-    """Запись связки ключей; сами вызовы Security выполняет Swift-оболочка (KeychainStore.swift)."""
+    """Keychain entry; the Security calls themselves are made by the Swift shell (KeychainStore.swift)."""
 
     def __init__(self, bridge, account):
         self.bridge, self.account = bridge, account
@@ -91,14 +91,14 @@ class DriverAuth:
     def __init__(self, issuer, client_id, store=None, browser=None, *, apple_enabled=False, audience=AUDIENCE, native_browser=None,
                  keychain=None, native_apple=None):
         self.native_browser = native_browser
-        # native_apple(True/False, attempt): открыть/закрыть системный лист Sign in with Apple
-        # в оболочке; есть только у сборок с правом com.apple.developer.applesignin.
+        # native_apple(True/False, attempt): open/close the system Sign in with Apple sheet
+        # in the shell; only builds with the com.apple.developer.applesignin entitlement have it.
         self.native_apple = native_apple
         self.native_reply = None
         self.native_error = ""
         self.native_event = threading.Event()
-        # С 30.11.2026 единственный способ входа — Apple; флаг apple_enabled в публичной
-        # конфигурации оставлен только для совместимости старых community.json и не влияет.
+        # Since 30.11.2026 Apple is the only sign-in method; the apple_enabled flag in the public
+        # config is kept only for compatibility with old community.json files and has no effect.
         self.audience = audience
         self.issuer, self.client_id = issuer.rstrip("/"), client_id
         self.configured = bool(issuer and client_id)
@@ -133,7 +133,7 @@ class DriverAuth:
             if code == "invalid_grant" and fields["grant_type"] == "refresh_token":
                 self.store.delete()
             if fields["grant_type"] == TOKEN_EXCHANGE:
-                # Код ошибки Auth0 не секретен и помогает отличить настройку tenant от сбоя Apple.
+                # The Auth0 error code is not secret and helps tell a tenant setup problem from an Apple failure.
                 from app_core.diagnostics import ERRORS
                 ERRORS.record("sign-in", f"Apple token exchange failed: HTTP {exc.code} {code[:64]}")
             if exc.code >= 500 or exc.code == 429:
@@ -171,7 +171,7 @@ class DriverAuth:
             return None
 
     def providers(self):
-        # Вход через Google удалён 30.11.2026: только Apple (нативный лист или веб-окно Auth0).
+        # Google sign-in was removed on 30.11.2026: Apple only (native sheet or Auth0 web window).
         return ["apple"]
 
     def status(self):
@@ -275,7 +275,7 @@ class DriverAuth:
             self.native_event.set()
 
     def apple_result(self, attempt, code="", error=""):
-        """Ответ оболочки на системный лист Apple: код авторизации или причина отказа."""
+        """Shell reply to the system Apple sheet: authorization code or the reason for refusal."""
         with self.lock:
             if not self.attempt or attempt != self.attempt or not self.native_apple:
                 return
@@ -298,7 +298,7 @@ class DriverAuth:
                     if not self.native_reply:
                         raise CommunityError("Не удалось войти через Apple. Повторите попытку." if self.native_error == "failed"
                                              else "Вход отменён или время ожидания истекло.", 401)
-                    # Без nonce и без имени/почты: Phasta запрашивает у Apple только вход.
+                    # No nonce and no name/email: Phasta asks Apple for sign-in only.
                     self.exchange(dict(grant_type=TOKEN_EXCHANGE, subject_token=self.native_reply,
                                        subject_token_type=APPLE_CODE, audience=self.audience,
                                        scope="openid offline_access"))
@@ -311,7 +311,7 @@ class DriverAuth:
                     if self.attempt == state:
                         self.attempt = None
                 try:
-                    self.native_apple(False, state)  # закрыть лист, если он ещё открыт
+                    self.native_apple(False, state)  # close the sheet if it is still open
                 except Exception:
                     pass
         threading.Thread(target=run, daemon=True).start()
@@ -351,10 +351,10 @@ class DriverAuth:
         return {"pending": True}
 
     def revoke(self, refresh):
-        """Отзывает refresh token в Auth0 (POST /oauth/revoke, публичный клиент без секрета).
+        """Revokes the refresh token in Auth0 (POST /oauth/revoke, public client without a secret).
 
-        Лучшее усилие: сеть, 4xx/5xx и любые иные ошибки игнорируются — локальный выход
-        уже выполнен. Токен уходит только в тело запроса к issuer и нигде не журналируется.
+        Best effort: network, 4xx/5xx and any other errors are ignored; the local sign-out
+        has already happened. The token goes only into the request body to the issuer and is never logged.
         """
         try:
             request = Request(self.issuer + "/oauth/revoke", headers={"Content-Type": "application/json"},
@@ -380,10 +380,10 @@ class DriverAuth:
                     try:
                         refresh = self.store.read()
                     except Exception:
-                        refresh = None  # Нет доступа к Keychain: отзывать нечего, локальный выход продолжается.
+                        refresh = None  # No Keychain access: nothing to revoke, local sign-out continues.
                     self.store.delete()
                 return {"authenticated": False}
         finally:
-            # Сеть — вне блокировки, чтобы статус и новый вход не ждали таймаута.
+            # Network is outside the lock so status and a new sign-in don't wait for the timeout.
             if isinstance(refresh, str) and refresh:
                 self.revoke(refresh)

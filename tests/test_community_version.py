@@ -1,4 +1,4 @@
-"""Версия клиента для облака и ответ «нужно обновиться» (426 от phasta-cloud)."""
+"""Client version for the cloud and the "update required" response (426 from phasta-cloud)."""
 import io
 import json
 import tempfile
@@ -63,7 +63,7 @@ class CommunityVersionTests(unittest.TestCase):
         self.assertEqual(caught.exception.details, {'min_version': '0.4.0', 'update_url': 'https://apps.apple.com/app/id1'})
         self.assertEqual(update_details({'min_version': 'latest', 'update_url': 'http://example.com'}), {})
         self.assertEqual(update_details({'update_url': 'https://user:pass@example.com'}), {})
-        # Другой 426 или другая ошибка — обычное сообщение без кода.
+        # Another 426 or another error gives an ordinary message without a code.
         with patch('app_backend.community.open_request', side_effect=refused({'detail': 'Something else'})):
             with self.assertRaises(CommunityError) as other:
                 self.bridge.remote('GET', 'publications')

@@ -143,11 +143,11 @@
     }
     return {low:min,high:min+2};
   }
-  // Круги вне видимой шкалы остаются в данных; счётчик показывается, только если они есть.
+  // Laps outside the visible scale stay in the data; the counter is shown only when there are any.
   function progressionOutsideCount(points, range) {
     return range ? points.filter(point=>point.y<range.low || point.y>range.high).length : 0;
   }
-  // Подсказка точки графика: номер, время и, для круга без анализа, причина полой метки.
+  // Chart point tooltip: number, time and, for a lap without analysis, the reason for the hollow marker.
   function progressionCaption(point) {
     const caption=tr`Круг ${point.lap} · ${duration(point.duration_ms)}`;
     return point.eligible ? caption : caption+' · '+t('Для этого круга анализ недоступен');
@@ -165,19 +165,19 @@
     const second = ranked[1];
     return second && second.id !== referenceId ? second : ranked.find(lap => lap.id !== referenceId);
   }
-  // Сравнение из таблицы кругов: флажки у пригодных кругов, не больше четырёх (полосы A–D просмотрщика).
+  // Comparison from the laps table: checkboxes on eligible laps, at most four (viewer bands A–D).
   const MAX_COMPARE_LAPS = 4;
   const compareEligible = lap => !!lap?.eligible && Number.isFinite(lap.duration_ms) && lap.duration_ms > 0;
-  // По умолчанию отмечены лучший пригодный круг и второй по времени — как прежние A и B.
+  // By default the best eligible lap and the second-fastest are checked, like the former A and B.
   function defaultCompareSelection(laps) {
     const ranked = (laps || []).filter(compareEligible).sort((a,b) => a.duration_ms - b.duration_ms || a.lap - b.lap);
     if (!ranked.length) return [];
     const second = defaultComparisonLap(ranked, ranked[0].id);
     return [ranked[0].id, ...(second ? [second.id] : [])];
   }
-  // Порядок для просмотрщика — по времени круга: A — самый быстрый из отмеченных (эталон: дельта
-  // B − A > 0, B отстаёт), B — следующий и т. д.; при равном времени — по номеру круга.
-  // Круги, добавленные позже в самом просмотрщике, встают в конец и этот порядок не меняют.
+  // Order for the viewer is by lap time: A is the fastest of the checked laps (reference: delta
+  // B − A > 0, B is slower), B is next, etc.; equal times are ordered by lap number.
+  // Laps added later in the viewer itself go to the end and do not change this order.
   function compareOrder(laps, ids) {
     return (laps || []).filter(lap => ids.includes(lap.id) && compareEligible(lap))
       .sort((a,b) => a.duration_ms - b.duration_ms || a.lap - b.lap).slice(0, MAX_COMPARE_LAPS);
@@ -188,37 +188,37 @@
     if (numbers.length === 2) return t('Сравнить {a} и {b}', {a:numbers[0], b:numbers[1]});
     return t('Сравнить {list} и {last}', {list:numbers.slice(0, -1).join(', '), last:numbers.at(-1)});
   }
-  // Параметры адреса просмотрщика: lapA…lapD в порядке compareOrder; меньше двух кругов — сравнения нет.
+  // Viewer URL parameters: lapA…lapD in compareOrder; fewer than two laps means no comparison.
   function compareViewerOptions(order) {
     if (order.length < 2) return null;
     return {view:'compare', ...Object.fromEntries(order.map((lap, index) => ['lap' + 'ABCD'[index], lap.id]))};
   }
-  // Ответ сервиса сообщества «нужно обновиться» (код upgrade_required, HTTP 426): текст баннера и
-  // ссылка обновления. Ссылку присылает сервер (UPDATE_URL); принимается только HTTPS. Локальные
-  // функции от этого не зависят — баннер говорит об этом прямо.
+  // Community service "upgrade required" response (code upgrade_required, HTTP 426): banner text and
+  // update link. The server sends the link (UPDATE_URL); only HTTPS is accepted. Local
+  // features do not depend on it — the banner says so explicitly.
   function updateRequiredModel(error) {
     if (error?.code !== 'upgrade_required') return null;
     const minimum = /^\d{1,4}(\.\d{1,4}){0,2}$/.test(error.min_version || '') ? error.min_version : '';
     let url = '';
-    try { url = new URL(error.update_url).protocol === 'https:' ? error.update_url : ''; } catch (_) { /* Без ссылки. */ }
+    try { url = new URL(error.update_url).protocol === 'https:' ? error.update_url : ''; } catch (_) { /* No link. */ }
     const text = [t('Нужно обновить Phasta: эта версия больше не поддерживается сервисом сообщества.'),
       minimum ? t('Нужна версия {version} или новее.', {version:minimum}) : '',
       t('Локальная библиотека и анализ работают как прежде.')].filter(Boolean).join(' ');
     return {text, url};
   }
-  // Секторное время без минут: «22.938»; от минуты — как время круга, «1:02.345».
+  // Sector time without minutes: "22.938"; from one minute up — like lap time, "1:02.345".
   function sectorTime(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '—';
     const rounded = Math.round(ms);
     return rounded < 60000 ? Math.floor(rounded / 1000) + '.' + String(rounded % 1000).padStart(3, '0') : duration(rounded);
   }
-  // Отставание от лучшего круга в секундах, без единицы в каждой строке: «+0.638». У лучшего и у кругов
-  // без официального времени — «—».
+  // Gap to the best lap in seconds, without a unit on every row: "+0.638". For the best lap and laps
+  // without an official time — "—".
   function gapToBest(lap, best) {
     if (!timedFullLap(lap) || !Number.isFinite(best) || lap.duration_ms <= best) return '—';
     return '+' + ((lap.duration_ms - best) / 1000).toFixed(3);
   }
-  // Подпись неполного круга в строке таблицы (заменяет секторы и отставание).
+  // Label for an incomplete lap in a table row (replaces sectors and gap).
   function partialLapLabel(lap) {
     return t({in:'заезд в боксы', out:'выезд'}[lap?.type] || 'неполный круг');
   }
@@ -234,13 +234,13 @@
     if (iso) return `${iso[3]}.${iso[2]}.${iso[1]}${iso[4].replace('T',' ').replace(/Z$/,'')}`;
     return raw;
   }
-  // Шапка страницы сессии (только данные, без DOM). Заголовок — трек и, если указана, конфигурация.
+  // Session page header (data only, no DOM). Title is the track and, if given, the configuration.
   function sessionHeading(session) {
     return [trackName(session), String(session.configuration || '').trim()].filter(Boolean).join(' · ');
   }
-  // Дата и время старта по часам лэптаймера: recording_sort_key/start_time — локальное время прибора
-  // без часового пояса (app_core/session_info.py), поэтому дата собирается в UTC и не сдвигается.
-  // RU «15 ноября 2026, 13:16», EN «15 November 2026, 13:16»; секунды не показываются.
+  // Start date and time from the lap timer's clock: recording_sort_key/start_time is the device's local time
+  // without a time zone (app_core/session_info.py), so the date is built in UTC and does not shift.
+  // RU "15 ноября 2026, 13:16", EN "15 November 2026, 13:16"; seconds are not shown.
   function rideDateLabel(session) {
     const key = recordingDateKey(session) || '', iso = key.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/);
     const clock = /^\d{2}:\d{2}/.test(session.start_time || '') ? session.start_time.slice(0, 5) : iso?.[4] || '';
@@ -253,26 +253,26 @@
     } else if (session.date) date = dateLabel(session.date);
     return [date, clock].filter(Boolean).join(', ');
   }
-  // «21 круг (19 полных)»; число полных — только если отличается от общего.
+  // "21 laps (19 full)"; the full count only if it differs from the total.
   function lapCountLabel(total, full) {
     if (!Number.isFinite(total)) return '';
     const laps = I.plural(total, '{count} круг|{count} круга|{count} кругов');
     return Number.isFinite(full) && full !== total ? laps + ' ' + I.plural(full, '({count} полный)|({count} полных)|({count} полных)') : laps;
   }
-  // Длительность заезда в минутах — от начала первого до конца последнего интервала libxrk; неизвестна — null.
+  // Session duration in minutes — from the start of the first to the end of the last libxrk interval; unknown — null.
   function sessionMinutes(laps) {
     const starts = (laps || []).map(lap => lap.start_ms).filter(Number.isFinite), ends = (laps || []).map(lap => lap.end_ms).filter(Number.isFinite);
     if (!starts.length || !ends.length) return null;
     const span = Math.max(...ends) - Math.min(...starts);
     return span > 0 ? Math.max(1, Math.round(span / 60000)) : null;
   }
-  // Строка под заголовком: дата и время · круги · минуты; неизвестные части пропускаются.
+  // Line under the title: date and time · laps · minutes; unknown parts are skipped.
   function sessionRideLabel(session, laps) {
     const minutes = sessionMinutes(laps);
     return [rideDateLabel(session), lapCountLabel(session.lap_count ?? laps?.length, session.full_lap_count),
       minutes ? t('{count} мин', {count:minutes}) : ''].filter(Boolean).join(' · ');
   }
-  // Мета-строка шапки: только заполненные поля (пилот, машина, ивент, карт, шины, погода), без «не указано».
+  // Header meta line: only filled fields (driver, kart, event, kart, tyres, weather), without "not specified".
   function sessionMetaParts(session, catalogs = {}) {
     const a = session.attributes || {}, kart = catalogs.karts?.find(entry => entry.id === a.kart_id), tire = catalogs.tires?.find(entry => entry.id === a.tire_id);
     const model = kart?.name || {rental:t('Прокатный'), sport:t('Спортивный')}[a.kart_type] || '';
@@ -281,8 +281,8 @@
     return [a.driver_name || session.driver_display, a.vehicle_name || session.vehicle_display, a.event_name || session.event_display, kartText, tireText, a.weather]
       .map(value => String(value || '').trim()).filter(Boolean);
   }
-  // Средний темп: полные круги не медленнее 107% лучшего; медиана и σ по генеральной совокупности (в секундах).
-  // Меньше трёх таких кругов — null. total — все полные круги со временем.
+  // Average pace: full laps no slower than 107% of the best; median and σ over the population (in seconds).
+  // Fewer than three such laps — null. total — all full laps with a time.
   function averagePace(laps) {
     const times = (laps || []).filter(timedFullLap).map(lap => lap.duration_ms);
     if (!times.length) return null;
@@ -293,17 +293,17 @@
     const sigma = Math.sqrt(kept.reduce((sum, value) => sum + (value - mean) ** 2, 0) / kept.length) / 1000;
     return {median_ms:median, sigma_s:sigma, count:kept.length, total:times.length, best_ms:best};
   }
-  // Время круга с сотыми: 0:55.62.
+  // Lap time with hundredths: 0:55.62.
   function paceTime(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '—';
     const hundredths = Math.round(ms / 10);
     return minutesSeconds(Math.floor(hundredths / 100)) + '.' + String(hundredths % 100).padStart(2, '0');
   }
-  // Разница в секундах со знаком: −0.191 / +0.050.
+  // Signed difference in seconds: −0.191 / +0.050.
   function signedSeconds(ms) {
     return (ms < 0 ? '−' : ms > 0 ? '+' : '±') + (Math.abs(ms) / 1000).toFixed(3);
   }
-  // Полные круги без анализа (eligible=false: prepare_lap в comparison.py отклонил GPS внутри круга или у его границ).
+  // Full laps without analysis (eligible=false: prepare_lap in comparison.py rejected GPS inside the lap or at its boundaries).
   function unanalysableFullLaps(laps) {
     return (laps || []).filter(lap => lap.type === 'full' && !lap.eligible).length;
   }
@@ -312,13 +312,13 @@
     if (knownHost) return 'connect'; // An explicit discovery/manual path also works when macOS hides SSID.
     return wifi?.powered && /^aim/i.test(wifi.ssid || '') ? 'discover' : 'wifi';
   }
-  // Сколько показывать «ждём ответа на запрос macOS», прежде чем объяснять, как включить доступ.
-  // Network framework не отличает показанный запрос от отказа (оба — waiting), см. docs/WIFI_SETUP.md.
+  // How long to show "waiting for the macOS prompt" before explaining how to enable access.
+  // The Network framework cannot tell a shown prompt from a denial (both are waiting), see docs/WIFI_SETUP.md.
   const LOCAL_NETWORK_GRACE_MS = 6000;
-  // Экран проверки «Локальной сети» перед поиском прибора; только данные, без DOM.
-  // probe.state: checking (ждём оболочку) · pending/waiting (проба оболочки) · granted/unavailable
-  // (можно искать) · timeout/denied (проба остановлена, нужен повторный поиск).
-  // probe.started — начало пробы; probe.deniedByDiscovery — поиск уже получил отказ macOS.
+  // Local Network check screen before searching for the device; data only, no DOM.
+  // probe.state: checking (waiting for the shell) · pending/waiting (shell probe) · granted/unavailable
+  // (can search) · timeout/denied (probe stopped, a new search is needed).
+  // probe.started — probe start; probe.deniedByDiscovery — discovery has already received a macOS denial.
   function localNetworkModel(probe, now = Date.now()) {
     if (!probe) return null;
     const state = probe.state;
@@ -331,13 +331,13 @@
       message:t('У Phasta нет доступа к локальной сети, поэтому прибор не найти. Если на экране запрос macOS, нажми «Разрешить». Если доступ отклонён, включи Phasta: Системные настройки → Конфиденциальность и безопасность → Локальная сеть.')
         + ' ' + t(final ? 'Затем снова нажми «Найти прибор».' : 'Поиск продолжится сам.')};
   }
-  // После подключения в нативном окне Wi-Fi поиск прибора запускается сам, но association ещё
-  // не означает IP-адрес: ждём свежий статус Wi-Fi (новый SSID, иначе смена сети отменила бы
-  // поиск) и адрес DHCP. Адрес, совпадающий с прежним (до открытия окна), может быть остатком
-  // старой сети — его принимаем только через WIFI_SAME_ADDRESS_MS. Через WIFI_AUTO_DISCOVERY_WAIT_MS
-  // поиск всё равно запускается и сам сообщит причину (например, «нет IPv4»).
+  // After connecting in the native Wi-Fi window the device search starts by itself, but association does not
+  // yet mean an IP address: wait for a fresh Wi-Fi status (new SSID, otherwise a network change would cancel
+  // the search) and a DHCP address. An address equal to the previous one (before the window opened) may be a leftover
+  // from the old network — it is accepted only via WIFI_SAME_ADDRESS_MS. After WIFI_AUTO_DISCOVERY_WAIT_MS
+  // the search starts anyway and reports the reason itself (for example, "no IPv4").
   const WIFI_AUTO_DISCOVERY_WAIT_MS = 20000, WIFI_SAME_ADDRESS_MS = 5000;
-  // auto: {address, previous, elapsed, wifiFresh} → 'wait' | 'search'. Только данные, без DOM.
+  // auto: {address, previous, elapsed, wifiFresh} → 'wait' | 'search'. Data only, no DOM.
   function wifiAutoDiscoveryStep(auto) {
     if (!auto) return 'wait';
     if (auto.elapsed >= WIFI_AUTO_DISCOVERY_WAIT_MS) return 'search';
@@ -345,16 +345,16 @@
     if (auto.address === auto.previous && auto.elapsed < WIFI_SAME_ADDRESS_MS) return 'wait';
     return 'search';
   }
-  // Прибор для автоподключения после поиска: в сети AiM один MyChron. Подтверждённый (aim_hello) —
-  // если он один, иначе единственный найденный; несколько кандидатов — выбор за пользователем ('').
+  // Device for auto-connect after the search: an AiM network has one MyChron. A confirmed one (aim_hello) —
+  // if there is exactly one, otherwise the only one found; several candidates — the user chooses ('').
   function autoConnectHost(devices) {
     const list = Array.isArray(devices) ? devices.filter(device => device && typeof device.host === 'string' && device.host) : [];
     const confirmed = list.filter(device => device.status === 'aim_hello');
     if (confirmed.length === 1) return confirmed[0].host;
     return list.length === 1 ? list[0].host : '';
   }
-  // Лоадер пути «сеть прибора → прибор → список сессий». flow — текущий этап (deviceFlow);
-  // localPhase — фаза проверки «Локальной сети»: пока нужен ответ пользователя, лоадер скрыт.
+  // Loader for the "device network → device → session list" path. flow — current stage (deviceFlow);
+  // localPhase — Local Network check phase: while a user response is needed, the loader is hidden.
   const DEVICE_FLOW_STEPS = ['network', 'device', 'sessions'];
   function deviceProgressModel(flow, localPhase) {
     const index = DEVICE_FLOW_STEPS.indexOf(flow);
@@ -362,28 +362,28 @@
     return {title:t({network:'Подключаемся к сети прибора…', device:'Ищем прибор…', sessions:'Читаем список сессий…'}[flow]),
       steps:DEVICE_FLOW_STEPS.map((step, i) => ({step, state:i < index ? 'done' : i === index ? 'active' : 'pending'}))};
   }
-  // Только поля, отличающиеся от последней сохранённой версии; без загруженных настроек изменений нет.
+  // Only fields that differ from the last saved version; with no loaded settings there are no changes.
   function changedSettings(saved, draft) {
     if (!saved) return {};
     return Object.fromEntries(Object.entries(draft).filter(([key,value]) => value !== saved[key]));
   }
-  // Этап анализа из задания (job.stage, ключи — app_core/analysis_progress.py) → подпись.
+  // Analysis stage from the job (job.stage, keys are in app_core/analysis_progress.py) → label.
   const ANALYSIS_STAGES = {copy:'Копирование в библиотеку', start:'Запуск обработчика', fonts:'Подготовка шрифтов (однократно)',
     read:'Разбор записи', channels:'GPS и каналы', export:'Сохранение данных', preview:'Схема трассы',
     laps:'Подготовка кругов', save:'Запись в библиотеку'};
   function analysisStageLabel(stage) {
     return Object.hasOwn(ANALYSIS_STAGES, stage || '') ? t(ANALYSIS_STAGES[stage]) : '';
   }
-  // «Анализ: a_1.xrz» + « · Схема трассы»; без известного этапа — текст как есть.
+  // "Analysis: a_1.xrz" + " · Track layout"; without a known stage — the text as is.
   function withAnalysisStage(text, stage) {
     const label = analysisStageLabel(stage);
     return label ? (text ? text + ' · ' + label : label) : text;
   }
-  // Плашка скачивания у кнопки «Скачать выбранные»: только данные задания, без DOM.
-  // job — задание download из /jobs (или null, пока запрос ещё не принят);
-  // requested — сколько записей выбрано; explain — перевод диагностик backend.
+  // Download toast at the "Download selected" button: job data only, no DOM.
+  // job — the download job from /jobs (or null while the request is not yet accepted);
+  // requested — how many records are selected; explain — translation of backend diagnostics.
   function downloadToastModel(job, requested = 0, explain = value => String(value || '')) {
-    // Ошибка worker приходит как «MyChronError: текст»; имя класса пользователю не нужно.
+    // The worker error arrives as "MyChronError: text"; the user does not need the class name.
     const reason = value => explain(String(value || '').replace(/^[A-Z]\w*(?:Error|Exception): /, ''));
     const total = Number(job?.total) || Number(requested) || 0, done = Math.min(Number(job?.downloaded) || 0, total);
     const megabytes = value => (Math.max(0, Number(value) || 0) / 1048576).toFixed(1);
@@ -408,16 +408,16 @@
         model.bytes = t('{received} из {size} МБ · {percent}%', {received:megabytes(received), size:megabytes(size), percent:Math.floor(100 * model.fraction)});
       }
     } else if (total && done >= total) {
-      // Все записи получены; дальше идёт анализ, его ход — в общей доле задания.
+      // All records received; then analysis follows, its progress is in the job's overall fraction.
       model.detail = job.message && job.message !== 'Скачивание заездов' ? withAnalysisStage(explain(job.message), job.stage) : t('Подготовка анализа…');
       if (Number.isFinite(job.progress)) model.fraction = Math.max(0, Math.min(1, job.progress));
     } else model.detail = t('Подключение к прибору…');
     return model;
   }
-  // Пустая библиотека после неудачного импорта: причина и следующий шаг; иначе ''.
-  // Ошибка задания — «имя: причина; имя: причина» (import_result) или общая причина без имени;
-  // explain переводит причину. Повреждённый файл XRZ/HRZ/XRK создаёт сессию «Ошибка анализа»,
-  // поэтому здесь остаются неподдерживаемые файлы и папки без записей.
+  // Empty library after a failed import: the reason and next step; otherwise ''.
+  // Job error — "name: reason; name: reason" (import_result) or a general reason without a name;
+  // explain translates the reason. A corrupt XRZ/HRZ/XRK file creates an "Analysis error" session,
+  // so what remains here is unsupported files and folders without records.
   function importFailureMessage(jobs, sessionCount, explain = value => String(value || '')) {
     if (sessionCount) return '';
     const imports = (Array.isArray(jobs) ? jobs : []).filter(job => job?.kind === 'import');
@@ -430,10 +430,10 @@
     return t('Последний импорт не удался: {reason}.', {reason}) + ' '
       + t('Выбери записи XRZ, HRZ или XRK (или папку с ними) либо скачай их с прибора по Wi-Fi.');
   }
-  // Классы <main> для экрана библиотеки (правила — в app.css): пока библиотека грузится
-  // (library-pending) или пуста (library-empty), скрыты заголовок с кнопками импорта, панель треков,
-  // поиск и строка выбора — остаётся пустой экран с двумя путями и демо. jobs-none — заданий нет:
-  // в пустой библиотеке тогда скрыт и блок «Задания»; идущий или упавший импорт его оставляет.
+  // <main> classes for the library screen (rules are in app.css): while the library is loading
+  // (library-pending) or empty (library-empty), the heading with import buttons, the tracks panel,
+  // search and the selection row are hidden — an empty screen with two paths and the demo remains. jobs-none — no jobs:
+  // in an empty library the "Jobs" block is then hidden too; a running or failed import keeps it.
   function libraryChromeState(loaded, sessionCount, jobCount) {
     return {'library-pending': !loaded, 'library-empty': !!loaded && !sessionCount, 'jobs-none': !jobCount};
   }
@@ -447,19 +447,19 @@
   let sessionSignature = '', jobSignature = '', screen = 'library', currentId = '', detail = null, currentLap = '', filter = saved.filter || '';
   let progressionScale={sessionId:'',mode:'focus',bounds:null}, progressionDraft=false;
   let wifiState = null, wifiRequest = null, networkRefreshing = false, deviceEpoch = 0, knownDevices = [];
-  // localNetwork — текущая проба «Локальной сети» перед поиском (см. requestDiscovery).
+  // localNetwork — current Local Network probe before the search (see requestDiscovery).
   let localNetwork = null, localNetworkTimer = null, discoveryDenials = 0;
-  // wifiAutoDiscovery — ожидание адреса после подключения в окне Wi-Fi: {started, previous, wifiRequest, wifiFresh}.
-  // addressBeforeWifiSetup — адрес Wi-Fi до открытия окна (см. wifiAutoDiscoveryStep).
+  // wifiAutoDiscovery — waiting for an address after connecting in the Wi-Fi window: {started, previous, wifiRequest, wifiFresh}.
+  // addressBeforeWifiSetup — Wi-Fi address before the window was opened (see wifiAutoDiscoveryStep).
   let wifiAutoDiscovery = null, wifiAutoDiscoveryTimer = null, addressBeforeWifiSetup = null;
-  // deviceFlow — этап автоматического пути к списку записей для лоадера: network | device | sessions | null.
-  // autoFoundEpoch — сеть (deviceEpoch), в которой поиск уже запускался: автопоиск в ней не повторяется.
+  // deviceFlow — stage of the automatic path to the record list for the loader: network | device | sessions | null.
+  // autoFoundEpoch — the network (deviceEpoch) in which a search has already run: auto-search is not repeated in it.
   let deviceFlow = null, autoFoundEpoch = -1;
-  // Предупреждение о разрешениях macOS показано (device_permissions_notice в настройках библиотеки);
-  // permissionsNoticeAction — действие, которое ждёт «Понятно».
+  // The macOS permissions notice has been shown (device_permissions_notice in library settings);
+  // permissionsNoticeAction — the action waiting for "Got it".
   let permissionsNoticeSeen = false, permissionsNoticeAction = null;
-  // Круги, отмеченные для сравнения: сохраняются при перерисовке таблицы и переходе в просмотрщик,
-  // сбрасываются при смене сессии. explicit=false — ещё выбор по умолчанию (лучший + второй).
+  // Laps checked for comparison: kept across table redraws and moving to the viewer,
+  // reset when the session changes. explicit=false — still the default choice (best + second).
   let compareState = {session:'', ids:[], explicit:false}, lapPicked = false;
   let sortColumn = 'date', sortDirection = -1, deleteIds = [];
   let generation = 0, detailSignature = '', editorDirty = false, catalogKind = '', loaded = false, deviceBusy = false, pendingDeviceRequests = 0;
@@ -475,7 +475,7 @@
     if(I.language!=='en' || !/[А-Яа-яЁё]/.test(message)) return message;
     const normalized=message.replace(/^'(.*)'$/, '$1'), translated=t(normalized);
     if(translated!==normalized)return translated;
-    // Сообщения трасс с названиями и числами: шаблон каталога + подстановка.
+    // Track messages with names and numbers: catalog template + substitution.
     for(const key of ['Трасса «{a}» уже есть. Выберите её в списке трасс.','Трасса «{a}» уже есть. Перенесите конфигурацию в неё или объедините конфигурации.','Конфигурация используется в сессиях: {a}. Подтвердите отвязку или объедините её с другой конфигурацией.','В трассе «{a}» уже есть конфигурация «{b}». Объедините их или переименуйте конфигурацию.','Нельзя объединить: {a}. Это разные конфигурации трассы.']) {
       const pattern=new RegExp('^'+key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\\\{[ab]\\\}/g,'(.+?)')+'$'), match=normalized.match(pattern);
       if(match)return t(key,{a:key.startsWith('Нельзя')?t(match[1]):match[1],b:match[2]});
@@ -489,7 +489,7 @@
     clearTimeout(lapInfoTimer);
     if(lapInfoTooltip)lapInfoTooltip.hidden=true;
   }
-  // Почему круг нельзя анализировать: тип неполного круга или причина отказа разбора GPS.
+  // Why a lap cannot be analyzed: incomplete-lap type or GPS parsing rejection reason.
   function lapUnavailableMessage(item) {
     const kind={out:t('Выездной круг'),in:t('Въездной круг')}[item.type];
     const reason=kind && (!item.reason || item.reason.startsWith('Неполный круг:'))
@@ -523,8 +523,8 @@
   document.addEventListener('keydown',event=>{if(event.key==='Escape')hideLapInfo();});
   function report(error) { $('message').textContent = diagnostic(error); }
   function clearReport() { $('message').textContent=''; }
-  // Целевое действие не выполнить без предыдущего шага: показываем причину и ведём к нужному элементу,
-  // а не оставляем кнопку молча неактивной.
+  // The target action cannot run without the previous step: show the reason and lead to the needed element,
+  // rather than leave the button silently disabled.
   function nudge(target, message, status=$('message')) {
     if (status && message) { status.textContent = message; status.hidden = false; }
     if (!target) return;
@@ -554,7 +554,7 @@
       }
       return result;
     } catch (error) {
-      // Буфер «Сообщить о проблеме»: метод и путь без query; тела запросов не записываются.
+      // "Report a problem" buffer: method and path without query; request bodies are not recorded.
       global.PhastaDiagnostics?.buffer.record('api', (method || (body ? 'POST' : 'GET')) + ' ' + String(path).split('?')[0] + ': ' + (error?.message || error));
       throw error;
     }
@@ -576,8 +576,8 @@
     drawing.append(svg('polyline',{points:points.map(([x,y])=>`${5+x*90},${5+y*90}`).join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'}));
     drawing.append(svg('circle',{cx:5+points[0][0]*90,cy:5+points[0][1]*90,r:3,fill:'var(--a)'})); node.append(drawing); return node;
   }
-  // Эксперимент: схема трассы и лучший круг демо в строке демо (GET /api/v1/demo, поле outline в demo/demo.json).
-  // Запрос — один раз; без пакета, без схемы или при ошибке строка остаётся без миниатюры.
+  // Experiment: track layout and best lap of the demo in the demo row (GET /api/v1/demo, outline field in demo/demo.json).
+  // Single request; without a package, without a layout or on error the row stays without a thumbnail.
   let demoPreview=null,demoInfo=null;
   function renderDemoPreview() {
     if(!demoPreview)demoPreview=api('demo').then(info=>{demoInfo=info;paintDemoPreview();}).catch(()=>{});
@@ -671,13 +671,13 @@
   function updateSelection() {
     const chosen=sessions.filter(s=>selected.has(sessionId(s)));
     const analyzing=chosen.some(s=>s.status==='analyzing'), notReady=chosen.some(s=>s.status!=='ready');
-    // Без выбора кнопки активны и подсказывают отметить сессии; анализ пользователь ускорить не может — тогда кнопки неактивны с причиной.
+    // Without a selection the buttons are active and suggest checking sessions; the user cannot speed up analysis — then the buttons are disabled with a reason.
     const reason=analyzing?t('дождись окончания анализа выбранных сессий'):notReady?t('для сравнения и экспорта нужны сессии с готовым анализом'):'';
     $('selectionCount').textContent=selected.size?[tr`Выбрано сессий: ${selected.size}`,reason].filter(Boolean).join(' · '):t('Флажки — сравнение · строка — открыть сессию');
     $('compare').disabled=$('export').disabled=notReady; $('clearSelection').hidden=!selected.size;
     $('deleteSession').disabled=analyzing;
   }
-  // true, если сессии выбраны; иначе подсказывает, как их выбрать (или сначала добавить записи).
+  // true if sessions are selected; otherwise hints how to select them (or to add records first).
   function requireSelection() {
     if(selected.size)return true;
     const status=$('selectionCount');
@@ -706,7 +706,7 @@
     for (const session of sortSessions(visible, sortColumn, sortDirection, catalogs)) {
       const id=sessionId(session),row=text('tr','','session-row'+(selected.has(id)?' selected':''));row.dataset.sessionId=id;
       const cell=text('td','','session-pick'),check=document.createElement('input');check.type='checkbox';check.checked=selected.has(id);check.disabled=session.status==='analyzing';check.setAttribute('aria-label',t('Выбрать сессию ')+session.source_name);cell.append(check);row.append(cell);
-      // Вся ячейка флажка — зона клика: переключает выбор и не открывает сессию.
+      // The whole checkbox cell is the click zone: toggles the selection and does not open the session.
       cell.addEventListener('click',event=>{event.stopPropagation();if(event.target!==check&&!check.disabled)check.click();});
       check.addEventListener('change',()=>{if(check.checked)selected.add(id);else selected.delete(id);row.classList.toggle('selected',check.checked);updateSelection();});
       const name=text('td',''),identity=text('div','','track-cell'),copy=text('div','','session-track-copy');
@@ -753,13 +753,13 @@
     const returnPath=params.get('return')||'';
     $('settingsReturn').hidden=screen!=='settings'||!/^\/viewer\?/.test(returnPath)||returnPath.includes('\\');
     $('settingsReturn').dataset.returnPath=$('settingsReturn').hidden?'':returnPath;
-    // report=1 убирается из адреса, return=… (переход из просмотрщика) остаётся для «← Вернуться к анализу».
+    // report=1 is removed from the URL, return=… (coming from the viewer) stays for "← Back to analysis".
     if(screen==='settings'&&params.get('report')==='1'){const kept=$('settingsReturn').dataset.returnPath?'#settings&return='+encodeURIComponent(returnPath):'#settings';history.replaceState(null,'',kept);previousHash=kept;reportUI?.open();}
     remember();
   }
   function sessionInfo() { return sessions.find(s=>sessionId(s)===currentId); }
   let headerSession=null;
-  // Схема трассы в шапке ведёт в «Трассы»: к привязанной конфигурации секторов, если она известна.
+  // The track layout in the header leads to "Tracks": to the linked sector configuration, if known.
   function sessionOutlineURL(session) {
     const sectors=tracksUI.sectors,id=sessionId(session);
     return tracksUI.configureURL(id,session.sector_binding?.configuration_id||(sectors?.sessionId===id?sectors.configurationId:''));
@@ -781,12 +781,12 @@
     if(options.href)node.href=options.href;if(options.title)node.title=options.title;
     node.append(text('span',label,'session-stat-label'),text('strong',value,'session-stat-value'));
     if(extra)node.append(text('span',extra,'session-stat-extra'));
-    // Кликабельный показатель оформлен кнопкой со стрелкой, чтобы было видно, что он открывает анализ.
+    // A clickable stat is styled as a button with an arrow so it is clear it opens the analysis.
     if(options.href){const arrow=text('span','→','session-stat-arrow');arrow.setAttribute('aria-hidden','true');node.append(arrow);}
     return node;
   }
-  // Строка показателей под шапкой. Теоретический лучший берётся из уже загруженных секторов (tracksUI),
-  // без запуска расчёта; пункт появляется, только когда секторы готовы и у кругов есть разбивка по секторам.
+  // Stats row under the header. Theoretical best comes from already loaded sectors (tracksUI),
+  // without starting a calculation; the item appears only when sectors are ready and laps have a sector breakdown.
   function renderSessionStats(session) {
     const items=[],best=session.best_full_lap,lap=detail?.laps.find(item=>item.lap===best?.lap);
     if(best){
@@ -807,9 +807,9 @@
     $('sessionStatsNote').hidden=!missing;
     $('sessionOutline').href=sessionOutlineURL(session);
   }
-  // Меню-кнопка («⋯» шапки сессии, «Секторы ⚙» блока кругов): aria-haspopup/aria-expanded, пункты — role=menuitem
-  // (их можно перерисовывать). Стрелки/Home/End двигают фокус, Esc, Tab и щелчок вне меню закрывают его;
-  // фокус возвращается на кнопку. Выбор пункта закрывает меню до его действия — диалог затем вернёт фокус на кнопку.
+  // Menu button (session header "⋯", laps block "Sectors ⚙"): aria-haspopup/aria-expanded, items are role=menuitem
+  // (they can be redrawn). Arrows/Home/End move focus, Esc, Tab and a click outside the menu close it;
+  // focus returns to the button. Choosing an item closes the menu before its action — a dialog then returns focus to the button.
   function actionMenu(buttonId, menuId) {
     const control=$(buttonId), menu=$(menuId);
     const items=()=>[...menu.querySelectorAll('[role=menuitem]')].filter(item=>!item.hidden&&!item.disabled);
@@ -832,7 +832,7 @@
         const next={ArrowDown:(index+1)%list.length,ArrowUp:(index-1+list.length)%list.length,Home:0,End:list.length-1}[event.key];list[next].focus();}
     });
     menu.addEventListener('click',event=>{if(event.target.closest('[role=menuitem]'))close();},true);
-    // Щелчок вне меню закрывает его; фокус возвращается на кнопку, только если был внутри меню.
+    // A click outside the menu closes it; focus returns to the button only if it was inside the menu.
     document.addEventListener('pointerdown',event=>{if(!menu.hidden&&!menu.contains(event.target)&&!control.contains(event.target))close(menu.contains(document.activeElement));},true);
     return {open,close};
   }
@@ -856,17 +856,17 @@
       renderSessionHeader(session);$('communityShare').disabled=false;$('lapContent').hidden=false;renderLaps();detailSignature=JSON.stringify(session);tracksUI.loadSession(currentId);
     }catch(error){if(token===generation){$('detailStatus').textContent=diagnostic(error);report(error);}}
   }
-  // Точка на графике времени кругов отмечает круг и в таблице (класс selected); анализ и сравнение от неё не зависят.
+  // A point on the lap time chart also marks the lap in the table (class selected); analysis and comparison do not depend on it.
   function selectLap(id) { requestedLap='';currentLap=id;lapPicked=true;saved.currentLap=id;saved.currentId=currentId;remember();renderLaps(); }
-  // Кнопка сравнения отражает отмеченные круги; адрес просмотрщика — в data-href (его же открывает щелчок).
+  // The compare button reflects the checked laps; the viewer URL is in data-href (a click opens the same one).
   function renderCompareButton() {
     const laps=detail?.laps||[],order=compareOrder(laps,compareState.ids),options=compareViewerOptions(order),control=$('compareLaps');
     control.textContent=compareLabel(order);control.disabled=!options;
     control.title=options?'':t(laps.filter(compareEligible).length<2?'Нет второго пригодного круга':'Отметь 2–4 круга');
     control.dataset.href=options?viewerURL([currentId],options):'';
   }
-  // Флажки после изменения выбора: при четырёх отмеченных остальные недоступны; таблица не перерисовывается,
-  // поэтому фокус остаётся на флажке.
+  // Checkboxes after a selection change: with four checked the rest are disabled; the table is not redrawn,
+  // so focus stays on the checkbox.
   function syncCompareChecks() {
     const full=compareState.ids.length>=MAX_COMPARE_LAPS;
     for(const check of $('sessionLaps').querySelectorAll('input.lap-compare')){
@@ -880,8 +880,8 @@
     if(on&&ids.length<MAX_COMPARE_LAPS)ids.push(id);
     compareState={...compareState,ids,explicit:true};remember();syncCompareChecks();
   }
-  // Таблица кругов: флажок сравнения · круг · время · секторы · отставание · температуры · «Анализ →».
-  // Щелчок или Enter по пригодной строке открывает анализ круга; неполные круги — приглушённая строка с подписью.
+  // Laps table: compare checkbox · lap · time · sectors · gap · temperatures · "Analysis →".
+  // A click or Enter on an eligible row opens the lap analysis; incomplete laps are a dimmed row with a label.
   function renderLaps() {
     if(!detail)return;
     const excluded=new Set(tracksUI.sectors?.excludedLapIds||[]);
@@ -910,17 +910,17 @@
         check.addEventListener('change',()=>toggleCompare(item.id,check.checked));
         label.append(check);pick.append(label);
       }
-      // Флажок и его ячейка не открывают анализ; щелчок по ячейке рядом с флажком переключает его.
+      // The checkbox and its cell do not open the analysis; a click on the cell next to the checkbox toggles it.
       pick.addEventListener('click',event=>{event.stopPropagation();const check=pick.querySelector('input');if(check&&!check.disabled&&!event.target.closest('label'))check.click();});
       const number=text('td',String(item.lap),'lap-number');
-      // ⓘ — доступная с клавиатуры причина, почему круг нельзя анализировать (у неполных — ещё и подпись в строке).
+      // ⓘ — a keyboard-accessible reason why the lap cannot be analyzed (for incomplete ones also a label in the row).
       if(!item.eligible)number.append(lapInfoButton(item));
       const timeCell=text('td',time,'num lap-time'+(isBest?' lap-time-best':''));
       if(isBest)timeCell.append(hidden(' · '+t('лучший')));
       row.append(pick,number,timeCell);
       if(full){
         for(const sector of tracksUI.cells(item.id)){const cell=text('td',sectorTime(sector.ms),'num sector-time'+(sector.best?' sector-best':''));if(sector.ms===null)cell.title=sector.reason;row.append(cell);}
-        // Цветовая шкала — у отставания: зелёный → жёлтый (+0,5 с) → красный (+2 с); у лучшего «—».
+        // Color scale is on the gap: green → yellow (+0.5 s) → red (+2 s); the best has "—".
         const gap=text('td',gapToBest(item,best),'num lap-gap'),color=!isBest&&lapTimeColor(item,best);
         if(color)gap.style.color=color;
         row.append(gap);
@@ -940,7 +940,7 @@
       }
       const open=text('td','','lap-open');row.append(open);
       if(item.eligible){
-        // Ссылка «Анализ →» — та же цель, что у прежней кнопки «Анализ круга N»; строка лишь передаёт ей щелчок.
+        // The "Analysis →" link has the same target as the former "Lap N analysis" button; the row just forwards the click to it.
         const link=text('a',t('Анализ')+' →','lap-open-link');
         link.href=viewerURL([currentId],{lapA:item.id,view:'single'});link.tabIndex=-1;link.setAttribute('aria-hidden','true');
         link.addEventListener('click',()=>{requestedLap='';currentLap=item.id;saved.currentLap=item.id;saved.currentId=currentId;remember();});
@@ -1041,7 +1041,7 @@
   }
   $('progressionFocus').addEventListener('click',()=>resetProgressionScale('focus'));
   $('progressionAll').addEventListener('click',()=>resetProgressionScale('all'));
-  // «Свой» открывает поля с текущими границами шкалы; график не меняется до «Применить».
+  // "Custom" opens fields with the current scale bounds; the chart does not change until "Apply".
   $('progressionCustom').addEventListener('click',()=>{
     if(progressionScale.mode==='manual')return;
     const range=progressionRange(lapProgress(detail?.laps||[],tracksUI.sectors?.excludedLapIds),progressionScale);
@@ -1083,10 +1083,10 @@
   function syncLibraryChrome() {
     const state=libraryChromeState(loaded,sessions.length,jobs.length),main=$('main');
     for(const [name,on] of Object.entries(state))main.classList.toggle(name,on);
-    // В пустой библиотеке на «Трассах» делать нечего (нет записи для опорного круга): пункт скрыт, экран уводит к сессиям.
+    // In an empty library there is nothing to do on "Tracks" (no record for a reference lap): the item is hidden, the screen leads to sessions.
     document.querySelectorAll('[data-nav="tracks"]').forEach(node=>node.hidden=state['library-empty']);
     if(state['library-empty']&&screen==='tracks'&&!tracksUI.dirty&&!tracksUI.busy)location.replace('#library');
-    // Скрытое поле поиска не должно держать фокус (WebKit ставит его на первое поле при открытии окна).
+    // A hidden search field must not hold focus (WebKit focuses the first field when a window opens).
     if((state['library-pending']||state['library-empty'])&&document.activeElement===$('search'))$('search').blur();
   }
   function renderImportFailure() {
@@ -1112,7 +1112,7 @@
     all.disabled = deviceBusy || !available;
     all.checked = available > 0 && count === available;
     all.indeterminate = count > 0 && count < available;
-    $('download').disabled = deviceBusy || !available; // Без выбора кнопка подскажет отметить записи.
+    $('download').disabled = deviceBusy || !available; // Without a selection the button hints to check records.
   }
   function renderDeviceFiles(selection = new Set(selectedDeviceNames())) {
     const list = $('deviceSessions');
@@ -1132,7 +1132,7 @@
       const metadata = [track, dateLabel(row.date)+(row.hour?' '+row.hour:''),
         row.nlap!=null?t('Круги: ')+row.nlap:'', Number(row.best)>0?'Best '+duration(Number(row.best)):''];
       name.append(text('div', metadata.filter(Boolean).join(' · '), 'small muted'));
-      // Столбцы строки фиксированы в CSS (grid): пустая ячейка схемы или статуса не сдвигает остальные.
+      // Row columns are fixed in CSS (grid): an empty layout or status cell does not shift the others.
       const preview = outline ? thumbnail(outline, track) : text('span', '', 'track-thumb device-thumb-empty');
       if (!outline) preview.setAttribute('aria-hidden', 'true');
       label.append(check, preview, name);
@@ -1157,7 +1157,7 @@
   });
   const listRequests=new Map(),deviceJobs=new Set(),deviceRequestEpochs=new Map();
   function syncDeviceBusy(){
-    // Пока оболочка отвечает на пробу «Локальной сети» (обычно мгновенно), повторный поиск не нужен.
+    // While the shell answers the Local Network probe (usually instantly), a repeated search is not needed.
     deviceBusy = pendingDeviceRequests > 0 || deviceJobs.size > 0 || localNetwork?.state === 'checking' || wifiAutoDiscovery !== null || jobs.some(job => job.kind === 'download' && active(job));
     for (const id of ['listDevice','discover','fullDiscovery','manualConnect','retryDiscovery','wifiSetup','changeWifi','foundDevice']) $(id).disabled = deviceBusy;
     $('deviceSessions').inert = deviceBusy;
@@ -1170,8 +1170,8 @@
     const live = downloadToastModel(job, 0, diagnostic);
     return live.bytes ? count+' · '+job.current+' · '+live.bytes : count;
   }
-  // Плашка у «Скачать выбранные»: живой ход до завершения или ошибки.
-  // toastDownload.id — задание, которое показываем; null, пока запрос ещё не принят.
+  // Toast at "Download selected": live progress until completion or error.
+  // toastDownload.id — the job being shown; null while the request is not yet accepted.
   let toastDownload = null, toastHideTimer = 0;
   function downloadToastNode() {
     let node = $('downloadToast');
@@ -1211,7 +1211,7 @@
       bar.setAttribute('aria-label', t('Ход скачивания'));
       parts.push(bar);
     } else if (!finished) {
-      const bar = document.createElement('progress');  // Без значения — неопределённый ход.
+      const bar = document.createElement('progress');  // No value — indeterminate progress.
       bar.setAttribute('aria-label', t('Ход скачивания'));
       parts.push(bar);
     }
@@ -1222,13 +1222,13 @@
     node.hidden = false;
     if (finished && !toastDownload.finished) {
       toastDownload.finished = true;
-      // Чистое завершение убирается само; ошибки остаются до закрытия.
+      // A clean completion removes itself; errors stay until closed.
       if (model.state === 'done') toastHideTimer = setTimeout(hideDownloadToast, 8000);
     }
   }
   function syncDownloadToast() {
     if (!toastDownload) {
-      // Задание, начатое до перезагрузки страницы, тоже получает плашку.
+      // A job started before the page reload also gets a toast.
       const running = jobs.find(job => job.kind === 'download' && active(job));
       if (!running) return;
       toastDownload = {id:running.id, requested:running.total || 0};
@@ -1270,7 +1270,7 @@
     }
   }
   function goViewer(options) {remember();location.href=viewerURL([currentId],options);}
-  // Демо-сессия: бэкенд копирует готовый (уже проанализированный) пакет сборки и сразу её возвращает.
+  // Demo session: the backend copies a ready (already analyzed) build package and returns it immediately.
   function demoStatus(message) {const node=$('emptyDemoStatus');node.textContent=message||'';node.hidden=!message;}
   $('emptyDemo').addEventListener('click',async()=>{
     const control=$('emptyDemo');control.disabled=true;clearReport();demoStatus('');
@@ -1333,7 +1333,7 @@
   $('deleteDialog').addEventListener('cancel', event => {
     if ($('confirmDelete').disabled) event.preventDefault();
   });
-  // Удаляем по одной: каждая сессия удаляется атомарно, при сбое в диалоге остаются только неудалённые.
+  // Delete one by one: each session is deleted atomically; on failure only the undeleted ones remain in the dialog.
   $('confirmDelete').addEventListener('click', async () => {
     const ids = deleteIds.slice(), failed = [];
     let lastError = null;
@@ -1374,7 +1374,7 @@
   $('reanalyze').addEventListener('click',async()=>{const control=$('reanalyze');control.disabled=true;try{await api('sessions/'+encodeURIComponent(currentId)+'/reanalyze',{});await poll();}catch(error){control.disabled=false;report(error);}});
   $('detailsForm').addEventListener('input',()=>editorDirty=true);$('detailsForm').addEventListener('change',()=>editorDirty=true);
   $('kartType').addEventListener('change',()=>{const type=$('kartType').value;refreshCatalogOptions({kart_id:'',tire_id:type==='rental'?($('tireId').value||'rental-default'):($('tireId').value==='rental-default'?'':$('tireId').value)});$('catalogEditor').hidden=true;});
-  // Модель карта зависит от типа: без типа ведём к полю «Тип карта».
+  // The kart model depends on the type: without a type, lead to the "Kart type" field.
   function requireKartType(){if($('kartType').value)return true;nudge($('kartType'),t('Сначала выбери тип карта.'),$('kartHint'));return false;}
   $('kartId').addEventListener('mousedown',event=>{if(!requireKartType())event.preventDefault();});
   $('kartId').addEventListener('keydown',event=>{if(!['Tab','Shift','Escape'].includes(event.key)&&!requireKartType())event.preventDefault();});
@@ -1398,8 +1398,8 @@
   $('keepEditing').addEventListener('click',()=>{$('unsavedDialog').close();});
   $('discardChanges').addEventListener('click',()=>{const destination=pendingDestination;editorDirty=false;tracksUI.discard();$('unsavedDialog').close();if(destination)location.hash=destination;});
   $('unsavedDialog').addEventListener('close',()=>{pendingDestination='';});
-  // Перед первым действием, после которого macOS спрашивает разрешения (геолокация — имена сетей
-  // Wi-Fi, «Локальная сеть» — поиск и подключение к прибору), один раз — предупреждение в стиле приложения.
+  // Before the first action after which macOS asks for permissions (location — Wi-Fi network names,
+  // "Local Network" — finding and connecting to the device), show a notice once, in the app's style.
   function withPermissionsNotice(action){
     if(permissionsNoticeSeen||!global.webkit?.messageHandlers?.native){action();return;}
     permissionsNoticeAction=action;$('permissionsDialog').showModal();
@@ -1424,8 +1424,8 @@
     catch(error){$('deviceStatus').textContent=diagnostic(error);setDeviceFlow(null);report(error);}
     finally{pendingDeviceRequests--;syncDeviceBusy();}await poll();
   }
-  // Поиск закончился: один прибор (в сети AiM он один) — сразу подключиться и прочитать список;
-  // несколько — выбор в «Найденный прибор»; ни одного — подсказка, что проверить.
+  // Search finished: one device (an AiM network has just one) — connect at once and read the list;
+  // several — choose in "Found device"; none — a hint what to check.
   function discoveryFinished(){
     const host=autoConnectHost(knownDevices);
     if(host){$('foundDevice').value=host;connect(host).catch(report);return;}
@@ -1433,20 +1433,20 @@
     setDeviceFlow(null);
   }
   function setDeviceFlow(flow){deviceFlow=flow;renderDeviceStep();}
-  // Экран «Устройство» уже в сети AIM: поиск запускается сам, один раз на сеть (deviceEpoch),
-  // если ничего не идёт и адрес в сети уже есть. Повторный поиск после «не найден» — кнопкой.
+  // The "Device" screen is already on the AIM network: the search starts by itself, once per network (deviceEpoch),
+  // if nothing is running and the network already has an address. A repeat search after "not found" is via the button.
   function maybeAutoFindDevice(){
     if(!permissionsNoticeSeen||screen!=='device'||document.hidden||autoFoundEpoch===deviceEpoch||wifiAutoDiscovery||localNetwork||pendingDeviceRequests||deviceJobs.size)return;
     if(listedHost||knownDevices.length||!networkData?.address||deviceConnectionStep(wifiState,$('foundDevice').value,listedHost)!=='discover')return;
     findDevice(false);
   }
-  // Разрешение macOS «Локальная сеть»: до поиска оболочка проверяет доступ (LocalNetworkProbe.swift).
-  // Пока запрос не отвечен — «ждём разрешения», а не «не найдено»; после «Разрешить» поиск
-  // повторяется сам. localNetwork — текущая проба: {requestID,state,started,full,epoch,deniedByDiscovery}.
-  // discoveryDenials — сколько раз подряд поиск Python получил отказ после «granted» пробы (защита от цикла).
+  // macOS "Local Network" permission: before searching, the shell checks access (LocalNetworkProbe.swift).
+  // While the prompt is unanswered — "waiting for permission", not "not found"; after "Allow" the search
+  // repeats by itself. localNetwork — current probe: {requestID,state,started,full,epoch,deniedByDiscovery}.
+  // discoveryDenials — how many times in a row the Python search got a denial after a "granted" probe (loop guard).
   function cancelLocalNetwork(){
     clearTimeout(localNetworkTimer);
-    if(localNetwork&&global.webkit?.messageHandlers?.native){try{native('localNetworkProbeCancel');}catch(_){/* Нет оболочки — нечего отменять. */}}
+    if(localNetwork&&global.webkit?.messageHandlers?.native){try{native('localNetworkProbeCancel');}catch(_){/* No shell — nothing to cancel. */}}
     localNetwork=null;$('openLocalNetworkSettings').hidden=true;syncDeviceBusy();
   }
   function renderLocalNetwork(){
@@ -1455,7 +1455,7 @@
     $('openLocalNetworkSettings').hidden=!(model?.settings&&global.webkit?.messageHandlers?.native);
     if(!model||model.phase==='search')return;
     $('deviceStatus').textContent=model.message;renderDeviceStep();
-    // «Ждём ответа» сменяется подсказкой о настройках, если ответа нет дольше LOCAL_NETWORK_GRACE_MS.
+    // "Waiting for a reply" gives way to a settings hint if there is no reply for longer than LOCAL_NETWORK_GRACE_MS.
     if(model.phase==='pending')localNetworkTimer=setTimeout(renderLocalNetwork,Math.max(50,LOCAL_NETWORK_GRACE_MS-(Date.now()-localNetwork.started)+20));
     if(model.phase==='checking')localNetworkTimer=setTimeout(()=>{if(localNetwork?.state==='checking')localNetworkUpdate({requestID:localNetwork.requestID,state:'unavailable'});},3000);
   }
@@ -1482,21 +1482,21 @@
     localNetwork={...localNetwork,state};syncDeviceBusy();renderLocalNetwork();
   }
   global.addEventListener('lapscope-local-network',event=>localNetworkUpdate(event.detail));
-  // Поиск Python получил мгновенный EHOSTUNREACH/EPERM на всех адресах: это запрет macOS, а не «не найдено».
+  // The Python search got an instant EHOSTUNREACH/EPERM on all addresses: this is a macOS prohibition, not "not found".
   function discoveryDenied(full){
     discoveryDenials++;
     if(discoveryDenials>1){cancelLocalNetwork();localNetwork={requestID:'',state:'denied',started:Date.now(),full,epoch:deviceEpoch,deniedByDiscovery:true};renderLocalNetwork();return;}
     requestDiscovery(full,true);
   }
-  // «Найти прибор» / «Полный поиск» и автоматический поиск после подключения Wi-Fi — один путь.
+  // "Find device" / "Full search" and the automatic search after Wi-Fi connects — one path.
   function findDevice(full){cancelWifiAutoDiscovery();discoveryDenials=0;autoFoundEpoch=deviceEpoch;deviceFlow='device';Promise.resolve(requestDiscovery(full)).catch(report);}
   for(const [id,full]of [['discover',false],['retryDiscovery',false],['fullDiscovery',true]])$(id).addEventListener('click',()=>withPermissionsNotice(()=>findDevice(full)));
-  // Окно Wi-Fi закрылось после успешного подключения (App.swift → lapscope-wifi-connected).
+  // The Wi-Fi window closed after a successful connection (App.swift → lapscope-wifi-connected).
   function cancelWifiAutoDiscovery(){clearTimeout(wifiAutoDiscoveryTimer);if(wifiAutoDiscovery){wifiAutoDiscovery=null;syncDeviceBusy();}if(deviceFlow==='network')setDeviceFlow(null);}
   global.addEventListener('lapscope-wifi-connected',()=>{
     cancelWifiAutoDiscovery();if(screen!=='device')return;
     cancelLocalNetwork();knownDevices=[];listedHost='';deviceFiles=[];renderDeviceFiles(new Set());renderFoundDevices();
-    // Свежий статус Wi-Fi: смена SSID меняет deviceEpoch до старта поиска, а не после.
+    // Fresh Wi-Fi status: an SSID change changes deviceEpoch before the search starts, not after.
     wifiAutoDiscovery={started:Date.now(),previous:addressBeforeWifiSetup,wifiRequest:null,wifiFresh:!global.webkit?.messageHandlers?.native};
     if(!wifiAutoDiscovery.wifiFresh){wifiRequest={id:global.crypto.randomUUID(),started:Date.now()};wifiAutoDiscovery.wifiRequest=wifiRequest.id;native('wifiStatus',{requestID:wifiRequest.id});}
     $('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');syncDeviceBusy();deviceFlow='network';renderDeviceStep();
@@ -1532,7 +1532,7 @@
     $('wifiSetup').hidden=step!=='wifi';$('discover').hidden=step!=='discover';$('listDevice').hidden=step!=='connect';
     $('devices').hidden=step!=='connect';$('deviceRecords').hidden=!listedHost;
     $('deviceNetworkName').hidden=!wifiState?.ssid;$('deviceNetworkName').textContent=wifiState?.ssid||'';
-    // Лоадер автоматического пути заменяет подсказку, кнопки шага и строку статуса.
+    // The automatic-path loader replaces the hint, step buttons and status line.
     const progress=deviceProgressModel(listedHost?null:deviceFlow,localNetworkModel(localNetwork)?.phase);
     $('deviceProgress').hidden=!progress;
     if(progress){$('deviceProgressTitle').textContent=progress.title;for(const item of progress.steps)$('deviceProgress').querySelector('[data-step="'+item.step+'"]').dataset.state=item.state;}
@@ -1608,13 +1608,13 @@
     finally{settingsSaving=false;if(savedSettings) disableSettings(false);}
   }
   $('saveSettings').addEventListener('click',()=>saveSettings());
-  // Уход с экрана настроек с несохранёнными правками: сохранить и уйти, отменить правки и уйти, или остаться.
+  // Leaving the settings screen with unsaved edits: save and leave, discard edits and leave, or stay.
   $('settingsSaveAndLeave').addEventListener('click',()=>{const destination=pendingDestination;$('settingsUnsavedDialog').close();saveSettings(destination);});
   $('settingsDiscardAndLeave').addEventListener('click',()=>{const destination=pendingDestination;if(savedSettings)settingsValues(savedSettings);$('settingsStatus').textContent='';$('settingsUnsavedDialog').close();if(destination)location.hash=destination;});
   $('settingsStay').addEventListener('click',()=>$('settingsUnsavedDialog').close());
   $('settingsUnsavedDialog').addEventListener('close',()=>{pendingDestination='';});
   $('settingsReturn').addEventListener('click',()=>saveSettings($('settingsReturn').dataset.returnPath));
-  // «Сообщить о проблеме»: кнопка в настройках, меню «Справка» (событие оболочки) и #settings&report=1.
+  // "Report a problem": a button in settings, the Help menu (shell event) and #settings&report=1.
   const reportUI=global.PhastaDiagnostics?.createReportDialog({document,win:global,api,native,t,describeError:diagnostic,buffer:global.PhastaDiagnostics.buffer,language:()=>I.language});
   $('reportProblem').addEventListener('click',()=>reportUI?.open());
   global.addEventListener('lapscope-report-problem',event=>{if(!reportUI)return;event.preventDefault();reportUI.open();});

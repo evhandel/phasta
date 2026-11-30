@@ -25,24 +25,24 @@ def main():
     stop_flusher = threading.Event()
     try:
         if request['kind'] == 'analyze':
-            # Этапы и доли — app_core/analysis_progress.py; результаты анализа от них не зависят.
+            # Stages and shares are in app_core/analysis_progress.py; analysis results do not depend on them.
             fonts_ready = matplotlib_cache_ready(paths)
             tracker = AnalysisProgress(stage / 'analysis-progress.json', fonts=not fonts_ready)
             tracker.enter('start', 0)
             start_flusher(tracker, stop_flusher)
             starting = tracker.part('start')
-            from telemetry import analyze  # numpy, pyarrow, libxrk — основная часть запуска
+            from telemetry import analyze  # numpy, pyarrow, libxrk: the main part of startup
             starting(.7)
             import pyarrow.parquet as pq
             from comparison import build_payload
             from temperatures import load_temperatures
             starting(1)
             if not fonts_ready:
-                # Однократная сборка кеша шрифтов matplotlib — отдельным названным этапом.
+                # One-time build of the matplotlib font cache, as a separate named stage.
                 tracker.enter('fonts', tracker.span('fonts')[0])
                 import matplotlib
                 matplotlib.use('Agg')
-                import matplotlib.font_manager  # noqa: F401 — строит и сохраняет кеш
+                import matplotlib.font_manager  # noqa: F401  (builds and saves the cache)
             output, summary = analyze(Path(request['source']), stage / 'analysis', manifest=request.get('manifest', {}),
                                       on_progress=tracker.part('analyze'), on_stage=tracker.enter)
             tracker.enter('laps')

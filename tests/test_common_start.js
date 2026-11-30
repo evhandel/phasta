@@ -111,7 +111,7 @@ test('old exports and external laps cannot fake missing neighbouring recording d
   assert.throws(()=>cs.build([{...ready,external:true}],[{session_id:'s',common_start_source:source}]),e=>e.code==='source');
 });
 test('start lines match within a few metres and the same direction; otherwise they differ', () => {
-  // Прямая на север от (44, 12): шаг 1 м, 1001 точка; offset — сдвиг начала в метрах.
+  // Due north from (44, 12): 1 m step, 1001 points; offset is the start shift in metres.
   const straight = (north = 0, east = 0, heading = 1) => ({
     latitude_deg:Array.from({length:1001}, (_, i) => 44 + (north + heading*i)/R/rad),
     longitude_deg:Array.from({length:1001}, () => 12 + east/R/rad/Math.cos(44*rad))});

@@ -22,7 +22,7 @@ function layoutContext(context) {
   return context;
 }
 
-// Чипы кругов: открыть поповер буквы, выбрать в нём сессию или круг; круги на экране — из data-lap чипов.
+// Lap chips: open a letter's popover, pick a session or lap in it; the laps on screen come from the chips' data-lap.
 function openChip(get, side) {
   const popover = get('lapPopover');
   if (!(popover.hidden === false && popover.dataset.lane === side.toLowerCase())) get('lapChip' + side).events.click();

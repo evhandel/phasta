@@ -6,9 +6,9 @@ const api=async(path,body,method)=>{const response=await fetch('/api/v1/'+path,{
 const require=(ok,message)=>{if(!ok)throw Error(message);};
 const input=(id,value,event='input')=>{$(id).value=String(value);$(id).dispatchEvent(new Event(event,{bubbles:true}));};
 const clickText=(root,key)=>{const control=[...root.querySelectorAll('button,a')].find(el=>el.textContent===I.t(key));require(control,'Missing '+key);control.click();};
-// Лучший и теоретический лучший — в строке показателей шапки сессии; блок секторов их не повторяет.
+// Best and theoretical best are in the session header stats row; the sectors block does not repeat them.
 const statValue=kind=>$('sessionStats').querySelector('.session-stat-'+kind+' .session-stat-value');
-// Секторы — колонки S1…Sn таблицы кругов; действия — меню «Секторы ⚙» в шапке блока «Круги».
+// Sectors are columns S1…Sn of the laps table; actions are the "Sectors ⚙" menu in the "Laps" block header.
 const sectorColumns=()=>[...$('sessionLapTable').tHead.rows[0].cells].filter(cell=>/^S\d+$/.test(cell.textContent.trim())).length;
 const sectorsShown=()=>!$('sectorMenuAnchor').hidden&&!$('recalculateSectors');
 const menuAction=async key=>{if($('sectorMenu').hidden)$('sectorMenuButton').click();await waitFor(()=>!$('sectorMenu').hidden,'sector menu');clickText($('sectorMenu'),key);require($('sectorMenu').hidden,'Menu stays open after '+key);};
@@ -23,7 +23,7 @@ await api('sessions/'+sid+'/sectors',{configuration_id:null,version_id:null,excl
 location.hash='session='+sid;
 await waitFor(()=>!$('sessionScreen').hidden&&!$('lapContent').hidden&&!$('sectorSetup').hidden&&$('sectorMenuAnchor').hidden&&$('sessionLaps').children.length&&sectorColumns()===0,'unconfigured session');
 require(!statValue('theoretical')&&!$('sectorTheoreticalMissing'),'Unconfigured session invented a theoretical result');
-// «Настроить сектора» сразу открывает черновик: формы настроек перед ним нет.
+// "Set up sectors" opens a draft right away: there is no settings form before it.
 $('sectorSetup').click();
 await waitFor(()=>!$('tracksScreen').hidden&&$('sectorMap')?.querySelector('svg'),'draft');
 require(!$('trackCreateDraft')&&$('trackSourceSession').value===sid,'Draft must open at once from this session');

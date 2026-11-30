@@ -22,20 +22,20 @@ while [ "$#" -gt 0 ]; do
     *) echo "$usage" >&2; exit 1 ;;
   esac
 done
-# Подписанная сборка с профилем (dev или Mac App Store) не заменяет рабочий dist/Phasta.app:
-# у неё Sandbox и отдельный контейнер библиотеки.
+# A signed build with a profile (dev or Mac App Store) does not replace the working dist/Phasta.app:
+# it has the Sandbox and a separate library container.
 if [ -n "$profile$identity$installer_identity" ]; then
   test "$sandbox_audit" = 0 && test -f "$profile" && test -n "$identity" || { echo "$usage" >&2; exit 1; }
 fi
 if [ -d /Applications/Xcode.app/Contents/Developer ]; then export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"; fi
 python="$project_dir/.venv-build/bin/python"
 test -x "$python"
-# Версия и номер сборки: packaging/macos/version.json, см. scripts/build-version.py.
-# Без --build-number — последний загруженный + 1. Магазинный пакет (--installer-identity)
-# проверяется до долгой сборки, а номер записывается только после проверки подписи .pkg.
-# Режим задаёт и тип профиля (ProvisionedDevices → development): магазинный профиль
-# включает проверки номера и требует --installer-identity, а --installer-identity
-# с dev-профилем — отказ.
+# Version and build number: packaging/macos/version.json, see scripts/build-version.py.
+# Without --build-number — last uploaded + 1. A store package (--installer-identity)
+# is checked before the long build, and the number is recorded only after the .pkg signature check.
+# The mode also sets the profile type (ProvisionedDevices → development): a store profile
+# enables the number checks and requires --installer-identity, while --installer-identity
+# with a dev profile is rejected.
 profile_kind=
 if [ -n "$profile" ]; then profile_kind=$("$python" scripts/build-version.py profile-kind --profile "$profile"); fi
 set -- resolve
@@ -54,8 +54,8 @@ node --test tests/test_*.js
 ./scripts/test-wifi-setup.sh
 mkdir -p .cache/swift-modules
 export PYINSTALLER_CONFIG_DIR="$project_dir/.cache/pyinstaller"
-# Публичные флаги сообщества по умолчанию (вход через Apple, ASWebAuthenticationSession);
-# LAPSCOPE_COMMUNITY_CONFIG может указать другой файл. Секретов там быть не может — allowlist.
+# Public community flags by default (Sign in with Apple, ASWebAuthenticationSession);
+# LAPSCOPE_COMMUNITY_CONFIG can point to another file. There can be no secrets there — allowlist.
 export LAPSCOPE_COMMUNITY_CONFIG="${LAPSCOPE_COMMUNITY_CONFIG:-$project_dir/packaging/macos/community-public.json}"
 # Give PyInstaller the final icon from the beginning: Finder must never cache
 # the generic Python icon while the native application bundle is assembled.
@@ -77,8 +77,8 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path 
 import json, plistlib, sys
 from pathlib import Path
 identity = json.load(open('packaging/macos/identity.json'))
-# Английский — основной язык (Info.plist и интерфейс по умолчанию); русские тексты
-# системных запросов — в ru.lproj для macOS на русском.
+# English is the primary language (Info.plist and the default UI); the Russian texts
+# of the system prompts go in ru.lproj for macOS in Russian.
 usage = {
  'en': {'NSLocalNetworkUsageDescription': 'Phasta finds MyChron on your local Wi-Fi network and downloads the recordings you choose for analysis.',
         'NSLocationUsageDescription': 'Phasta uses location access to show Wi-Fi network names and connect to the MyChron network. Your coordinates are never requested.',
@@ -109,12 +109,12 @@ for code, strings in usage.items():
     (resources / f'{code}.lproj').mkdir(exist_ok=True)
     with open(resources / f'{code}.lproj/InfoPlist.strings', 'wb') as f: plistlib.dump(strings, f, fmt=plistlib.FMT_BINARY)
 PY
-# Privacy manifest приложения macOS — в Contents/Resources (до подписи, чтобы попал в печать).
+# Privacy manifest of the macOS app — in Contents/Resources (before signing so it is covered by the seal).
 cp packaging/macos/PrivacyInfo.xcprivacy "$app_dir/Contents/Resources/PrivacyInfo.xcprivacy"
 plutil -lint "$app_dir/Contents/Resources/PrivacyInfo.xcprivacy"
 "$python" scripts/verify-macos-licenses.py --app "$app_dir" --write
-# Состав бандла до подписи (во всех режимах): нет записей, баз, tests/cloud, секретов,
-# личных путей; ключ ArcGIS — только в Resources/arcgis.json. Вывод без значений.
+# Bundle contents before signing (in all modes): no recordings, databases, tests/cloud, secrets,
+# personal paths; the ArcGIS key only in Resources/arcgis.json. Output without values.
 "$python" scripts/check-bundle-contents.py --app "$app_dir"
 if [ "$sandbox_audit" = 1 ]; then
   ./scripts/sign-macos.sh --app "$app_dir" --sandbox-audit
@@ -126,7 +126,7 @@ fi
 if [ -n "$profile" ]; then
   ./scripts/sign-macos.sh --app "$app_dir" --identity "$identity" --profile "$profile"
   "$python" scripts/verify-macos-licenses.py --app "$app_dir" --report "$release_dir/license-verification.json"
-  # Магазинный профиль не запускается локально; dev-профиль — только на зарегистрированных Mac.
+  # The store profile does not run locally; the dev profile only on registered Macs.
   if [ "$profile_kind" = development ]; then
     "$app_dir/Contents/MacOS/Phasta" --self-test
   fi

@@ -32,7 +32,7 @@ test('device list keeps a fixed square preview, shared columns and its own scrol
   assert.match(rule('#deviceSessions'), /grid-template-columns:17px (\d+)px minmax\(0,1fr\) auto auto/);
   assert.match(rule('.device-choice'), /grid-template-columns:subgrid/);
   assert.match(rule('#deviceRecords'), /max-height:/);
-  // Прежнее правило растягивало любой span строки, включая превью схемы.
+  // The old rule stretched any span in the row, including the outline preview.
   assert.doesNotMatch(css, /\.device-choice span\{flex:1/);
 });
 const {matches, viewerURL, trackKey, groupSessions, duration, lapProgress, dateLabel} = require('../web/app.js');

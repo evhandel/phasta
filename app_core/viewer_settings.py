@@ -3,11 +3,11 @@ import math
 import re
 
 CHART_IDS = ('delta', 'speed', 'rpm', 'longitudinal', 'lateral')
-# Цвета кругов A–D по умолчанию: зелёный, синий, жёлтый, красноватый — без «красный = плохо» у B.
+# Default lap colors A–D: green, blue, yellow, reddish — without «red = bad» for B.
 TRAJECTORY_COLORS = ['#71d083', '#6fa8ff', '#f0d267', '#f06a5f']
-# Прежние палитры по умолчанию: до 26.11.2026 и 26–28.11.2026 (розовый D). Библиотека записывает
-# настройки целиком, поэтому у многих пользователей они сохранены, хотя никто их не выбирал: такой
-# цвет в своём слоте считается значением по умолчанию и заменяется новым; любой другой остаётся.
+# Previous default palettes: before 26.11.2026 and 26–28.11.2026 (pink D). The library writes
+# settings as a whole, so many users have them saved even though nobody chose them: such a
+# color in its slot is treated as the default and replaced by the new one; any other stays.
 LEGACY_TRAJECTORY_COLORS = (
     ['#71d083', '#f07474', '#6ca8ff', '#f2d35e'],
     ['#71d083', '#6fa8ff', '#f0d267', '#f08fc0'],
@@ -39,11 +39,11 @@ LEGACY_CHART_LINE_WIDTH_DEFAULT = 2
 
 
 def current_chart_line_width(stored):
-    """Толщина линий графиков из сохранённых настроек библиотеки.
+    """Chart line width from the saved library settings.
 
-    Как и у сглаживания: прежние версии записывали настройки целиком, поэтому прежнее значение
-    по умолчанию (2 px) сохранено и у тех, кто его не выбирал. Замена одноразовая: каждая запись
-    после перехода помечается `chart_line_width_default`, и значение с этой меткой остаётся.
+    As with smoothing: earlier versions wrote settings as a whole, so the former default
+    value (2 px) is saved even for those who did not choose it. The replacement is one-time: every write
+    after the transition is marked `chart_line_width_default`, and a value with that mark stays.
     """
     width = stored.get('chart_line_width')
     if not valid_chart_line_width(width):
@@ -57,18 +57,18 @@ def valid_smoothing(points):
     return type(points) is int and 1 <= points <= 8
 
 
-# Сглаживание графиков по умолчанию — скользящее среднее 4 точек (с 26.11.2026; прежде 1 — «Выкл.»).
+# Default chart smoothing is a moving average of 4 points (since 26.11.2026; before that 1 — «Off»).
 SMOOTHING_DEFAULT = 4
 LEGACY_SMOOTHING_DEFAULT = 1
 
 
 def current_smoothing(stored):
-    """Сглаживание из сохранённых настроек библиотеки.
+    """Smoothing from the saved library settings.
 
-    Прежние версии записывали настройки целиком, поэтому «Выкл.» (1) сохранено и у тех, кто его
-    не выбирал. Как и у цветов кругов, такое значение считается прежним значением по умолчанию.
-    Но «Выкл.» — осмысленный выбор, поэтому замена одноразовая: каждая запись после перехода
-    помечается `smoothing_default`, и сохранённое с этой меткой значение (в том числе 1) остаётся.
+    Earlier versions wrote settings as a whole, so «Off» (1) is saved even for those who did not
+    choose it. As with lap colors, such a value is treated as the former default.
+    But «Off» is a meaningful choice, so the replacement is one-time: every write after the transition
+    is marked `smoothing_default`, and a value saved with that mark (including 1) stays.
     """
     points = stored.get('smoothing')
     if not valid_smoothing(points):

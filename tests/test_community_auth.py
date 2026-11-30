@@ -147,7 +147,7 @@ class AuthTests(unittest.TestCase):
 
     def test_logout_is_local_when_provider_is_unreachable(self):
         with TCPServer(("127.0.0.1", 0), BaseRequestHandler) as closed:
-            port = closed.server_address[1]  # порт освобождается при выходе из with
+            port = closed.server_address[1]  # the port is released on leaving the with block
         store = MemoryKeychain()
         store.write("secret-refresh")
         driver = DriverAuth(f"http://127.0.0.1:{port}", "native", store)

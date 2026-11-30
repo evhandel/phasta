@@ -1,9 +1,9 @@
-"""Версия и номер сборки запущенного приложения.
+"""Version and build number of the running app.
 
-В упакованном приложении единственный источник — Contents/Info.plist того бандла,
-из которого запущен backend (CFBundleShortVersionString / CFBundleVersion); их
-записывает scripts/build-macos.sh. При запуске из исходников версия берётся из
-packaging/macos/version.json, а номера сборки нет (build = None).
+In the packaged app the only source is Contents/Info.plist of the bundle
+the backend runs from (CFBundleShortVersionString / CFBundleVersion); they are
+written by scripts/build-macos.sh. When run from source the version comes from
+packaging/macos/version.json and there is no build number (build = None).
 """
 from functools import lru_cache
 import json
@@ -13,8 +13,8 @@ import sys
 
 
 def _from_bundle(executable):
-    # Contents/MacOS/phasta-backend → Contents/Info.plist; чтение своего бандла
-    # разрешено в App Sandbox.
+    # Contents/MacOS/phasta-backend -> Contents/Info.plist; reading its own bundle
+    # is allowed in the App Sandbox.
     info = Path(executable).resolve().parent.parent / 'Info.plist'
     with info.open('rb') as stream:
         plist = plistlib.load(stream)
@@ -32,8 +32,8 @@ def _from_checkout():
 def app_version():
     """{'version': '0.3.3', 'build': '10', 'source': 'bundle'|'checkout'|'unknown'}.
 
-    Значения читаются один раз при первом вызове и описывают запущенный код,
-    даже если бандл потом заменили на диске. Неизвестные поля — None.
+    Values are read once on the first call and describe the running code,
+    even if the bundle is later replaced on disk. Unknown fields are None.
     """
     return dict(_cached())
 

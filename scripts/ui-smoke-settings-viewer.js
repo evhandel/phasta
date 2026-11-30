@@ -7,7 +7,7 @@ if(document.documentElement.lang!=='en')throw new Error('Saved language not appl
 if(window.LapScopeApp.settings.smoothing!==3 || !$('smoothingStatus').textContent.includes('3-point'))throw new Error('Saved smoothing not applied');
 if($('smoothing') || $('standaloneSettings'))throw new Error('App viewer still exposes standalone smoothing control');
 if($('zonesLegend').hidden || $('zoneCanvas').hidden)throw new Error('Marker legend or overlay hidden');
-// При открытии все флажки A–D стоят так же, как сохранённый флажок A (driving_zones).
+// On open all checkboxes A–D match the saved checkbox A (driving_zones).
 if(['A','B','C','D'].some(side=>$('markers'+side).checked!==(window.LapScopeApp.settings.driving_zones!==false)))throw new Error('Marker checkboxes do not follow the saved A state');
 const canvas=$('zoneCanvas'),pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
 let red=0,green=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]<100)continue;if(pixels[i]>220&&pixels[i+1]<160)red++;if(pixels[i+1]>180&&pixels[i]<190)green++;}

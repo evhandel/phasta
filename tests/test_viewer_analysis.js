@@ -53,7 +53,7 @@ test('X minus A delta (B − A, slower B is positive) uses same position on dist
   assert.ok(Math.abs(c.comparisonDelta(a,b,alignment,'analysis',1) - 1) < 1e-8, 'smoothing leaves delta unchanged');
 });
 test('delta sign: lap X faster than reference A is negative, same sign as the chip lap-time difference', () => {
-  // Соглашение с 29.11.2026: Δ = X − A по накопленному времени на одном сечении трассы.
+  // Convention since 29.11.2026: Δ = X − A by accumulated time at the same track cross-section.
   const slow = trajectory({duration:11000, speed:100/11}), fast = trajectory(), alignment = c.spatialAlignment(slow, fast);
   assert.equal(alignment.eligible, true);
   const half = c.comparisonDelta(slow, fast, alignment, 'analysis', .5), finish = c.comparisonDelta(slow, fast, alignment, 'analysis', 1);
@@ -111,16 +111,16 @@ test('single lap loads only A, a chip adds comparison across the track, and the 
   assert.equal(requests.length,1); assert.match(requests[0],/s%3A2/);
   assert.deepEqual(shownLaps(get),['s:2']);assert.equal(get('deltaPanel').hidden,true);assert.equal(get('bControl').hidden,true);
   assert.equal(get('chipB').hidden,true);assert.equal(get('addLap').hidden,false);assert.equal(get('title').textContent,'Test · Long · анализ круга');
-  // Один круг: кнопка прямо говорит про сравнение; со вторым кругом — короткое «+ Круг».
+  // One lap: the button speaks of comparison directly; with a second lap — the short «+ Круг».
   assert.equal(get('addLapFirst').hidden,false);assert.equal(get('addLapMore').hidden,true);
-  // Один круг: строка курсора — позиция и только A, без Δ.
+  // One lap: the cursor row is position and only A, no Δ.
   get('cursor').events.input({target:{value:'500'}});await settled();
   assert.match(get('cursorPosition').textContent,/^\d+\.\d м$/);assert.match(get('cursorSpeedA').textContent,/км\/ч$/);
   assert.equal(get('cursorLapB').hidden,true);assert.equal(get('cursorLapC').hidden,true);assert.equal(get('cursorDeltaB').textContent,undefined);
   assert.equal(get('backLink').href,'/#session=s&lap=s%3A2');
   assert.equal(get('mapSpeedLegend').hidden,false);
   assert.deepEqual(metadataRequests,[]);assert.deepEqual(urls,[],'the opened address already matches');
-  // «+ Круг»: второй круг сессии A, сравнение подгружает сессии той же трассы (не Short и не Elsewhere).
+  // «+ Круг»: the second lap of session A, the comparison loads sessions of the same track (not Short and not Elsewhere).
   get('addLap').events.click();await settled();
   assert.deepEqual(metadataRequests,['sessions','sessions/peer/laps']);
   assert.deepEqual(shownLaps(get),['s:2','s:1']);assert.equal(get('lapPopover').dataset.lane,'b');assert.equal(get('lapPopover').hidden,false);
@@ -131,7 +131,7 @@ test('single lap loads only A, a chip adds comparison across the track, and the 
   assert.equal(get('title').textContent,'Test · Long · сравнение кругов');
   assert.equal(new URLSearchParams(urls.at(-1).split('?')[1]).get('view'),'compare');
   get('cursor').events.input({target:{value:'500'}});await settled();
-  // B быстрее A: «−» и в строке курсора (X − A), и в чипе (разница времени круга).
+  // B faster than A: «−» both in the cursor row (X − A) and in the chip (lap time difference).
   assert.equal(get('cursorDeltaB').textContent,'−0.500');assert.equal(get('chipDeltaB').textContent,'−1.000');assert.equal(get('cursorLapB').hidden,false);
   pickSession(get,'B','peer');await settled();
   assert.deepEqual(shownLaps(get),['s:2','peer:1']);
@@ -139,9 +139,9 @@ test('single lap loads only A, a chip adds comparison across the track, and the 
   const query=new URL(returnPath,'http://localhost').searchParams;
   assert.deepEqual(query.getAll('session'),['s']);assert.equal(query.get('scope'),'track');
   assert.equal(query.get('lapA'),'s:2');assert.equal(query.get('lapB'),'peer:1');assert.equal(query.get('view'),'compare');
-  // Адрес страницы — тот же, что ссылка возврата из настроек.
+  // The page address is the same as the return link from settings.
   assert.equal(urls.at(-1),returnPath);
-  // «Сделать опорным (A)» меняет A и B местами — в чипах и в адресе.
+  // «Сделать опорным (A)» swaps A and B — in the chips and in the address.
   openChip(get,'B');get('lapPopoverReference').events.click();await settled();
   assert.deepEqual(shownLaps(get),['peer:1','s:2']);
   const swapped=new URLSearchParams(urls.at(-1).split('?')[1]);assert.equal(swapped.get('lapA'),'peer:1');assert.equal(swapped.get('lapB'),'s:2');
@@ -169,7 +169,7 @@ test('changing A preserves explicitly loaded laps with other track names', async
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/comparison.js'),'utf8'),layoutContext(context));
   const settled=async()=>{await new Promise(resolve=>setImmediate(resolve));for(const fn of frames.splice(0))fn(0);}; await settled();
   assert.deepEqual(shownLaps(get),['s:1','far:1','t:1']);assert.equal(get('lapNotice').hidden,true);
-  // Одинаковый загруженный набор доступен для любой буквы; имена не ограничивают выбор.
+  // The same loaded set is available for any letter; names do not limit the choice.
   for(const side of ['A','B','C']){
     openChip(get,side);assert.deepEqual(get('lapPopoverSession').children.map(o=>o.value).sort(),['far','s','t']);
   }
@@ -202,7 +202,7 @@ test('zone hysteresis rejects short chatter, gaps and slow motion without joinin
 });
 test('display preferences are allowlisted and do not alter lap clocks or axis selection', () => {
   assert.deepEqual(c.displaySettings({smoothing:4,driving_zones:true,language:'en'}),{smoothing:4,drivingZones:true});
-  // Сглаживание по умолчанию — 4 точки; явное «Выкл.» (1) сохраняется.
+  // Default smoothing is 4 points; an explicit «Выкл.» (1) is kept.
   assert.deepEqual(c.displaySettings({smoothing:'2',driving_zones:'false'}),{smoothing:4,drivingZones:true});
   assert.deepEqual(c.displaySettings({driving_zones:false}),{smoothing:4,drivingZones:false});
   assert.deepEqual(c.displaySettings(),{smoothing:4,drivingZones:true});
@@ -217,7 +217,7 @@ test('viewer English catalog uses motorsport terms with matching RU coverage', (
   const entries=Object.values(dictionary.en);
   for(const phrase of ['Racing line','Make reference (A)','Cumulative time delta','Longitudinal acceleration','Lateral acceleration']) assert.ok(entries.includes(phrase),phrase);
   assert.ok(entries.every(text=>!/[А-Яа-яЁё]/.test(text)));
-  // Каждая подпись шаблона просмотрщика переведена, а в каталоге нет ключей, которые никто не использует.
+  // Every viewer template label is translated, and the catalog has no keys nobody uses.
   const html=fs.readFileSync(require.resolve('../web/comparison.html'),'utf8');
   const used=[...html.matchAll(/data-i18n(?:-aria-label|-title)?="([^"]+)"/g)].map(m=>m[1]);
   assert.deepEqual(used.filter(key=>!Object.hasOwn(dictionary.en,key)),[]);
@@ -234,12 +234,12 @@ test('service texts live in the «?» help: short headed sections, nothing left 
   assert.deepEqual(headings,['Метод','Графики','Ускорения','Карта','Сглаживание']);
   for(const key of ['viewer.helpChartsText','viewer.helpAccelerationText','viewer.helpMapText']) assert.ok(help.includes('data-i18n="'+key+'"'),key);
   assert.ok(help.indexOf('id="standaloneSettings"')>help.indexOf('id="smoothingStatus"'),'settings stay under smoothing');
-  // Под картой и графиками нет абзацев-пояснений; ползунок курсора остаётся доступным, но тихим.
+  // Below the map and charts there are no explanatory paragraphs; the cursor slider stays accessible but quiet.
   for(const gone of ['accelerationHint','plotHint','class="slider"','section-result','Перетаскивай карту']) assert.ok(!html.includes(gone),gone);
   assert.match(html,/<input type="range" id="cursor"[^>]*aria-label="Общий курсор" data-i18n-aria-label="viewer.static.81">/);
-  // Полное пояснение к ускорениям — подсказкой на единице «g · оценка по GPS» обоих графиков.
+  // The full explanation of accelerations is a tooltip on the «g · оценка по GPS» unit of both charts.
   assert.equal(html.match(/<span class="muted" title="Оценка по скорости[^"]+" data-i18n-title="viewer.helpAccelerationText"><span data-i18n="viewer.static.72">/g).length,2);
-  // Разница на участке — в панели графиков, скрыта до выделения.
+  // The section difference is in the charts panel, hidden until a selection.
   assert.match(html,/<span id="section" class="range-delta" role="status" hidden><\/span>/);
 });
 
@@ -300,7 +300,7 @@ test('comparison defaults use target-session best or same-session second best wi
   assert.deepEqual(applySelection(single,new URLSearchParams('lapA=a:4&lapB=a:1')).defaults,['a:4','a:1'],'explicit B stays selected');
 });
 test('each lap has its own marker fill and side, and the legend caption names only shown laps', () => {
-  // Цвет маркера — событие, заливка — круг; C и D дальше от линии на сторонах A и B.
+  // Marker colour is the event, fill is the lap; C and D are further from the line on the A and B sides.
   assert.deepEqual(['A','B','C','D'].map(label=>c.markerPlacement(label)),[
     {style:'filled',side:1,gap:0},{style:'outline',side:-1,gap:0},{style:'half',side:1,gap:14},{style:'dot',side:-1,gap:14}]);
   const swatches=['A','B','C','D'].map(c.markerSwatch);
@@ -311,8 +311,8 @@ test('each lap has its own marker fill and side, and the legend caption names on
   assert.equal(c.markerSidesCaption(['A','B']),'По ходу движения A слева, B справа. События оценены по GPS.');
   assert.equal(c.markerSidesCaption(['A','B','C']),'По ходу движения A и C слева, B справа. События оценены по GPS.');
   assert.equal(c.markerSidesCaption(['A','B','C','D']),'По ходу движения A и C слева, B и D справа. События оценены по GPS.');
-  // Таблица — легенда: у каждого круга образцы в ячейках торможения и разгона; строки A в шаблоне нет id,
-  // поэтому подпись берёт A всегда, а B–D — по видимости их строк.
+  // The table is the legend: each lap has swatches in the braking and acceleration cells; the A row in the template has no id,
+  // so the label always takes A, and B–D by the visibility of their rows.
   const html=fs.readFileSync(require.resolve('../web/comparison.html'),'utf8');
   for(const label of ['A','B','C','D']) assert.equal([...html.matchAll(new RegExp(`data-marker="${label}"`,'g'))].length,2,label);
   assert.ok(!html.includes('id="markerRowA"')&&['B','C','D'].every(label=>html.includes(`id="markerRow${label}"`)));

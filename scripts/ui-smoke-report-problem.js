@@ -1,4 +1,4 @@
-// Native WKWebView check of «Сообщить о проблеме» with an isolated library.
+// Native WKWebView check of "Report a problem" with an isolated library.
 // Opens the preview the same way as Help → Report a Problem… and leaves it open for the snapshot.
 // The save panel is not opened: that needs a person to choose a destination.
 const $=id=>document.getElementById(id);
@@ -12,7 +12,7 @@ location.hash='settings';await until(()=>!$('settingsScreen').hidden,'settings s
 const supportText=$('supportContact').textContent;
 if(!supportText)throw new Error('Support contact text missing');
 if($('reportProblem').hidden)throw new Error('Report button hidden');
-// Как меню «Справка»: оболочка отправляет отменяемое событие и ждёт preventDefault.
+// Like the "Help" menu: the shell sends a cancelable event and waits for preventDefault.
 const event=new CustomEvent('lapscope-report-problem',{cancelable:true});
 const unhandled=window.dispatchEvent(event);
 if(unhandled)throw new Error('Report event not handled by the page');
@@ -20,7 +20,7 @@ await until(()=>$('reportDialog').open&&!$('reportSave').disabled,'report previe
 const preview=$('reportPreview').textContent;
 for(const expected of ['Phasta diagnostic report','App: Phasta ','Shell: ','Architecture: arm64','macOS: ','Active jobs: 0','ui smoke uncaught error','Session details: not included'])if(!preview.includes(expected))throw new Error('Preview lacks '+expected);
 for(const forbidden of ['/Users/','lapscope_session=','127.0.0.1:'])if(preview.includes(forbidden))throw new Error('Preview leaks '+forbidden);
-// Контакт поддержки задан и не затирается очисткой (строка шапки добавляется после неё).
+// The support contact is set and not wiped by clearing (the header row is added after it).
 const contactLine=preview.split('\n').find(line=>line.startsWith('Support contact: '))||'';
 if(!/^Support contact: [^\s<>]+@[^\s<>]+\.[^\s<>]+/.test(contactLine))throw new Error('Support contact missing in report header: '+contactLine.replace(/@.*/,'@…'));
 if(!$('supportContact').querySelector('a[href^="mailto:"]'))throw new Error('Support e-mail is not a mailto link in settings');

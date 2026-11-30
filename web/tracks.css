@@ -1,7 +1,7 @@
 /* Track geometry and sector results share the local library's visual language. */
 .tracks-layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;align-items:start}
-/* Список «Трассы»: карточка на каждую трассу библиотеки — мини-схема, название, число сессий и конфигураций;
-   под ней конфигурации с мини-схемой секторов или «Разметки секторов пока нет» и кнопка создания разметки. */
+/* "Tracks" list: a card per library track — mini map, name, number of sessions and configurations;
+   below it the configurations with a sector mini map, or "no sector layout yet" and a button to create one. */
 #trackConfigurationList{padding:6px 14px}
 .track-card{padding:14px 0;border-bottom:1px solid var(--line)}.track-card:last-child{border-bottom:0}
 .track-card-head{display:flex;align-items:center;gap:12px;margin:0 0 8px}
@@ -16,7 +16,7 @@
 .track-config-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
 .track-add-configuration{margin:6px 0 0 60px;padding:5px 11px;min-height:0;font-size:11px}
 #trackConfigurationList>p{margin:0 0 12px}
-/* «Новая конфигурация»: заголовок, подсказка и узкая форма с кнопкой и ссылкой в одну строку. */
+/* "New configuration": heading, hint and a narrow form with a button and a link on one line. */
 .track-create-title{margin:0 0 6px}.track-create-hint{margin:0 0 16px;max-width:640px}
 .track-create{max-width:520px}.track-create .field{margin:0 0 14px}.track-create select{width:100%}
 .track-create-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}.track-create-actions button{font-size:12px}
@@ -24,7 +24,7 @@
 .track-create-track{margin:-2px 0 4px;font-weight:600;color:#eeeef0}
 .track-duplicate{font-size:10px;margin:0 0 6px 60px}
 .track-manage{margin:16px 0 4px;font-size:12px}.track-manage summary{cursor:pointer;color:var(--muted)}.track-manage .button-row{margin-top:10px;flex-wrap:wrap}
-/* Черновик без формы настроек: трасса, опорный круг, название конфигурации; остальное — в свёрнутом блоке. */
+/* Draft without a settings form: track, reference lap, configuration name; the rest is in a collapsed block. */
 .track-draft-reference{margin:0 0 8px}.track-draft-name{max-width:400px}.track-draft-existing{margin:4px 0 8px}
 .track-draft-more{margin:8px 0 4px;font-size:12px}.track-draft-more summary{cursor:pointer;color:var(--muted)}.track-draft-more>p{margin:0 0 8px}
 .track-config-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;margin:12px 0}.track-config-fields input,.track-config-fields select{width:100%}
@@ -33,7 +33,7 @@
 .sector-map svg{display:block;width:100%;max-height:560px;touch-action:none}.sector-map svg [data-gate]{cursor:grab}.sector-map svg [data-gate]:active{cursor:grabbing}.sector-map text{font:12px -apple-system,BlinkMacSystemFont,sans-serif;paint-order:stroke;stroke:#101511;stroke-width:3px;stroke-linejoin:round}.sector-map [data-gate] text{pointer-events:none;stroke:none}
 .sector-gate-tools .field{margin:0 0 12px}.sector-gate-tools input{width:100%}.sector-map-legend{display:flex;gap:13px;font-weight:650}
 .track-sector-entry{display:block;font-size:10px;margin:0 7px 10px;color:var(--muted)}.track-sector-entry:hover{color:var(--a)}
-/* Уведомления секторов над таблицей кругов: пересчёт, предупреждения и оговорки — только когда применимы. */
+/* Sector notices above the lap table: recalculation, warnings and caveats — only when applicable. */
 .session-sectors{margin:-4px 0 10px}.session-sectors:empty{display:none}.session-sectors p{margin:4px 0}.session-sectors .warning{padding:4px 0}
 .editor-status{padding:10px 0;overflow-wrap:anywhere}.editor-status:empty{display:none}.editor-status.success{color:var(--a)}
 .sector-notice{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:7px 10px;border-left:2px solid #efb778;border-radius:4px;background:#1a191b;font-size:12px}.sector-notice button{font-size:11px;padding:5px 10px}
@@ -43,14 +43,14 @@
 @media(max-width:1100px){.tracks-layout{grid-template-columns:270px minmax(0,1fr)}.track-editor-layout{grid-template-columns:minmax(0,1fr)}.sector-gate-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}.sector-gate-tools p,.sector-map-legend{grid-column:1/-1}}
 @media(max-width:750px){.tracks-layout{grid-template-columns:minmax(0,1fr)}.track-config-fields{grid-template-columns:1fr}}
 
-/* Маркеры торможения лучшего круга в редакторе секторов — ориентиры, мышь проходит сквозь них к воротам. */
+/* Braking markers of the best lap in the sector editor — landmarks; the mouse passes through them to the gates. */
 .sector-braking-markers{pointer-events:none}
 .sector-braking{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.sector-braking p{margin:0}
 .sector-braking{grid-column:1/-1}.sector-braking .check-label{display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer}.sector-gate-tools .sector-braking input{width:auto;flex:0 0 auto;margin:2px 0 0}
 .sector-braking .check-label small{display:block;font-size:11px;margin-top:2px}
 .sector-braking-mark{flex:0 0 auto;width:0;height:0;margin-top:4px;border-left:9px solid #ff747c;border-top:5px solid transparent;border-bottom:5px solid transparent}
 .track-recalc-prompt{margin:10px 0}.track-recalc-prompt>span{flex:1 1 280px}.track-recalc-prompt small{display:block;margin-top:2px}.track-recalc-prompt button{font-size:12px;padding:5px 12px}
-/* Плашка пересчёта сессий конфигурации: внизу справа поверх любого экрана, как плашка скачивания. */
+/* Configuration session recalculation badge: bottom right over any screen, like the download badge. */
 .recalc-toast{position:fixed;right:24px;bottom:24px;z-index:40;width:min(360px,calc(100vw - 48px));padding:11px 13px;border:1px solid #366740;border-radius:9px;background:#16201a;box-shadow:0 10px 32px #000a;font-size:12px}
 .recalc-toast p{margin:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.recalc-toast progress{display:block;width:100%;margin:6px 0 2px;accent-color:var(--a)}
 .recalc-toast.warning{border-color:#8a4a3b;background:#221714}

@@ -1,21 +1,21 @@
-// Офлайн-приёмка в настоящем WKWebView (чек-лист MAS, этап 4): локальный анализ
-// без аккаунта и интернета, просмотр телеметрии без спутниковой подложки.
+// Offline acceptance in a real WKWebView (MAS checklist, stage 4): local analysis
+// without an account or internet, telemetry viewing without satellite imagery.
 //
-// Внутри страницы fetch, XMLHttpRequest, Image/src, WebSocket, EventSource и sendBeacon
-// подменяются так, что любой запрос не к локальному backend (127.0.0.1:<порт>) сразу
-// падает; хост записывается в blocked (без query — в нём токен ArcGIS). Ресурсы, уже
-// загруженные до запуска сценария, проверяются по performance resource timing.
-// Сеть backend отключается адресом сообщества `.invalid` в community.json тестовой
-// библиотеки: публичный аккаунт отсутствует, каталог/публикации/политика недоступны.
-// Сетевые настройки Mac не меняются.
+// Inside the page fetch, XMLHttpRequest, Image/src, WebSocket, EventSource and sendBeacon
+// are replaced so that any request not to the local backend (127.0.0.1:<port>) fails
+// immediately; the host is recorded in blocked (without the query, which holds the ArcGIS token). Resources already
+// loaded before the scenario started are checked via performance resource timing.
+// The backend network is cut by a `.invalid` community address in the test library's
+// community.json: no public account, catalog/publications/policy unavailable.
+// The Mac network settings are not changed.
 //
-// Два прохода одного сценария; режим выбирается по location.pathname:
-//   «/»        — библиотека, сессия, сектора (создание разметки и расчёт), аккаунт и
-//                «Сессии сообщества» без сети; возвращает viewerPath для второго прохода;
-//   «/viewer»  — анализ круга и сравнение двух кругов: графики, карта без подложки,
-//                отказ ArcGIS с повтором, курсор.
-// Подготовка (только копии записей из runs/, сами runs/ не меняются; библиотека
-// наполняется упакованным backend через тот же протокол, что scripts/verify-macos.py):
+// Two passes of one scenario; the mode is chosen by location.pathname:
+//   "/"        — library, session, sectors (layout creation and calculation), account and
+//                "Community sessions" without network; returns viewerPath for the second pass;
+//   "/viewer"  — lap analysis and comparison of two laps: charts, map without imagery,
+//                ArcGIS failure with retry, cursor.
+// Preparation (only copies of recordings from runs/, runs/ itself is not changed; the library
+// is filled by the packaged backend through the same protocol as scripts/verify-macos.py):
 //
 //   dir=$(mktemp -d) && mkdir "$dir/rec"
 //   cp runs/20261027T172251.449685Z/downloads/a_0252.xrz \
@@ -38,8 +38,8 @@
 //   LAPSCOPE_DATA_DIR="$dir/lib" dist/Phasta.app/Contents/MacOS/Phasta \
 //     --ui-smoke-script "$PWD/scripts/ui-smoke-offline.js" --ui-smoke-path "$viewer" --ui-smoke-output "$dir/viewer"
 //
-// Результаты: "$dir/out.checks.json" и "$dir/viewer.checks.json" (+ .page.json, .png).
-// Первый проход создаёт тестовую разметку секторов — только в изолированной библиотеке.
+// Results: "$dir/out.checks.json" and "$dir/viewer.checks.json" (+ .page.json, .png).
+// The first pass creates a test sector layout — only in the isolated library.
 const $=id=>document.getElementById(id), sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const require=(ok,message)=>{if(!ok)throw Error(message);};
@@ -55,11 +55,11 @@ async function waitFor(test,label,limit=30000){
   }
 }
 
-// --- Подмена сети страницы -------------------------------------------------
+// --- Page network replacement -----------------------------------------------
 const blocked=[];
 const isLocal=value=>{
   try{const url=new URL(String(value),location.href);return url.origin===location.origin||['data:','blob:','about:'].includes(url.protocol);}
-  catch(_){return true;} // Некорректный адрес браузер отклонит сам.
+  catch(_){return true;} // The browser will reject an invalid address itself.
 };
 const note=(kind,value)=>{const url=new URL(String(value),location.href);blocked.push(kind+' '+url.host+url.pathname);};
 const offlineError=()=>new TypeError('Offline smoke: network unavailable');
@@ -90,11 +90,11 @@ for(const name of ['WebSocket','EventSource'])if(window[name]){
   window[name]=function(url,...rest){if(!isLocal(url)){note(name,url);throw new DOMException('Offline smoke','NetworkError');}return new Original(url,...rest);};
 }
 if(navigator.sendBeacon){const beacon=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=(url,data)=>{if(!isLocal(url)){note('beacon',url);return false;}return beacon(url,data);};}
-// Всё, что страница загрузила до запуска сценария: только локальный backend.
+// Everything the page loaded before the scenario started: only the local backend.
 const remoteResources=()=>performance.getEntriesByType('resource').map(entry=>new URL(entry.name))
   .filter(url=>url.origin!==location.origin&&!['data:','blob:'].includes(url.protocol)).map(url=>url.host+url.pathname);
 const api=async path=>{const response=await originalFetch('/api/v1/'+path,{credentials:'same-origin'});const data=await response.json();if(!response.ok)throw Error(path+': '+JSON.stringify(data));return data;};
-// Яркие (не сетка #232225 и не фон) пиксели холста: линия траектории или графика.
+// Bright pixels of the canvas (not the #232225 grid and not the background): a trajectory or chart line.
 function brightPixels(canvas){
   require(canvas.width>=100&&canvas.height>=50,canvas.id+' not sized');
   const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let count=0;
@@ -103,11 +103,11 @@ function brightPixels(canvas){
 }
 
 if(location.pathname.startsWith('/viewer')){
-  // --- Анализ круга и сравнение ---------------------------------------------
+  // --- Lap analysis and comparison --------------------------------------------
   const ready=async()=>{await waitFor(()=>window.LapScopeApp&&!$('workspace').hidden&&/км\/ч|km\/h/.test($('cursorLapA').textContent),'viewer ready');await frame();};
   const change=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('change',{bubbles:true}));};
   const cursor=value=>{$('cursor').value=String(value);$('cursor').dispatchEvent(new Event('input',{bubbles:true}));};
-  // Чипы кругов: круги на экране — data-lap чипов, «+ Круг» добавляет круг, «✕» убирает.
+  // Lap chips: laps on screen are the chips' data-lap, "+ Lap" adds a lap, "✕" removes it.
   const shown=()=>['A','B','C','D'].map(s=>$('lapChip'+s).dataset.lap).filter(Boolean);
   const addLap=async()=>{$('addLap').click();await ready();if(!$('lapPopover').hidden)$('lapPopoverClose').click();};
   await ready();
@@ -118,7 +118,7 @@ if(location.pathname.startsWith('/viewer')){
   require($('mapRetry').hidden&&!$('mapStatus').classList.contains('warning'),'Offline racing-line map shows an error');
   const plots=['speedPlot','deltaPlot','longitudinalPlot','lateralPlot'];
   const plotCheck=()=>Object.fromEntries(plots.filter(id=>!$(id.replace('Plot','Panel'))?.hidden).map(id=>[id,brightPixels($(id))]));
-  // Сравнение двух кругов.
+  // Comparison of two laps.
   if(shown().length<2)await addLap();
   require(shown().length===2&&shown()[0]!==shown()[1],'Two distinct laps are not selected');
   cursor(500);await frame();
@@ -129,12 +129,12 @@ if(location.pathname.startsWith('/viewer')){
   require(comparePlots.speedPlot>20,'Speed chart hidden or blank');
   const trackPixels=brightPixels($('mapCanvas'));
   require(trackPixels>50,'Racing lines missing on the offline map');
-  // Анализ одного круга.
+  // Analysis of one lap.
   $('removeB').click();await ready();
   require($('deltaPanel').hidden&&shown().length===1,'Single lap shows delta');
   const singlePlots=plotCheck();require(singlePlots.speedPlot>20,'Single-lap speed chart blank');
   await addLap();
-  // Спутник без сети: отказ ArcGIS не трогает телеметрию.
+  // Satellite without network: an ArcGIS failure does not affect telemetry.
   const satelliteStarted=performance.now();
   change('mapMode','satellite');
   await waitFor(()=>!$('mapRetry').hidden,'satellite failure shown',25000);
@@ -153,7 +153,7 @@ if(location.pathname.startsWith('/viewer')){
   change('mapMode','tracks');await frame();
   require($('mapRetry').hidden&&!$('mapStatus').classList.contains('warning')&&$('mapTiles').hidden,'Racing-line map did not recover');
   require(!$('warning').textContent.trim(),'Viewer warning: '+$('warning').textContent);
-  // Снимок оставляем в состоянии отказа подложки: траектории и графики на нейтральном фоне.
+  // The snapshot is left in the imagery-failure state: trajectories and charts on a neutral background.
   change('mapMode','satellite');
   await waitFor(()=>!$('mapRetry').hidden,'satellite failure for snapshot',25000);
   $('map').scrollIntoView({block:'center'});await frame();await sleep(300);
@@ -163,7 +163,7 @@ if(location.pathname.startsWith('/viewer')){
     trackPixels,comparePlots,singlePlots,laps:shown(),retry:true,recovered:true};
 }
 
-// --- Библиотека, сессия, сектора, сообщество ---------------------------------
+// --- Library, session, sectors, community -----------------------------------
 const I=window.LapScopeI18n, t=key=>I?.t?I.t(key):key;
 const clickText=(root,key)=>{const control=[...root.querySelectorAll('button,a')].find(el=>el.textContent===t(key));require(control,'Missing '+key);control.click();};
 const input=(id,value,event='input')=>{$(id).value=String(value);$(id).dispatchEvent(new Event(event,{bubbles:true}));};
@@ -177,7 +177,7 @@ require(session.full_lap_count>=3,'Need a session with at least three full laps'
 const loadedRemote=remoteResources();
 require(!loadedRemote.length,'App loaded remote resources: '+loadedRemote.join(', '));
 
-// Аккаунт: без входа и без сети — понятный статус, без зависания.
+// Account: without sign-in and network — a clear status, no hanging.
 const auth=await api('community/auth');
 require(!auth.authenticated,'Smoke must run without a signed-in account');
 let mark=performance.now();
@@ -188,13 +188,13 @@ require(!$('communityApple').hidden,'Sign-in action missing');
 $('communityClose').click();
 require(!$('communityDialog').open,'Account dialog does not close');
 
-// Сессия и круги.
+// Session and laps.
 location.hash='session='+session.id;
 await waitFor(()=>!$('sessionScreen').hidden&&$('sessionLaps').children.length&&!$('lapContent').hidden,'session');
 require($('progression').querySelector('svg'),'Lap progression missing');
 require($('sessionLaps').querySelector('tr.lap-analysable a.lap-open-link')&&!$('compareLaps').disabled,'Lap analysis/comparison disabled');
 
-// «Сессии сообщества» без сети: каталог из приложения и сообщение о недоступности.
+// "Community sessions" without network: the app's catalog and an unavailability message.
 mark=performance.now();
 $('communityBrowse').click();
 await waitFor(()=>$('communityDialog').open&&$('communityCircuitStatus').textContent.trim()&&$('communityCircuitStatus').textContent!==t('Загрузка трасс…'),'community catalog',20000);
@@ -208,7 +208,7 @@ if(community.configuration)require(community.status.trim(),'Publication failure 
 $('communityClose').click();
 require(!$('communityDialog').open&&!$('sessionScreen').hidden&&$('sessionLaps').children.length,'Community failure affected the session screen');
 
-// Сектора: разметка и расчёт из исходного GPS без сети.
+// Sectors: layout and calculation from the original GPS without network.
 let sectors=await api('sessions/'+session.id+'/sectors');
 if(sectors.status==='unconfigured'){
   await waitFor(()=>!$('sectorSetup').hidden,'sector entry');
@@ -222,11 +222,11 @@ if(sectors.status==='unconfigured'){
   $('tracksReturn').click();
 }
 await waitFor(()=>!$('sessionScreen').hidden&&$('recalculateSectors')&&!$('recalculateSectors').disabled||$('sessionStats').querySelector('.session-stat-theoretical'),'sector action');
-let sectorSeconds=null; // null: результаты уже были посчитаны прежним прогоном.
+let sectorSeconds=null; // null: results were already computed by a previous run.
 if(!$('sessionStats').querySelector('.session-stat-theoretical')){
   mark=performance.now();
   $('recalculateSectors').click();
-  // Готовые секторы больше не предлагают пересчёт: уведомление с кнопкой исчезает.
+  // Ready sectors no longer offer recalculation: the notification with a button disappears.
   await waitFor(()=>$('sessionStats').querySelector('.session-stat-theoretical')&&!$('recalculateSectors'),'sector calculation',120000);
   sectorSeconds=Math.round(performance.now()-mark)/1000;
 }
@@ -235,7 +235,7 @@ require(sectors.status==='ready','Sectors not ready: '+sectors.status);
 for(const lap of sectors.laps.filter(row=>row.eligible))require(lap.sector_ms.reduce((a,b)=>a+b,0)===lap.duration_ms,'Sector sum differs from lap time');
 await waitFor(()=>!$('lapContent').hidden&&$('sessionStats').querySelector('.session-stat-theoretical'),'sector results shown');
 
-// Адрес сравнения для второго прохода — тот же, что откроет кнопка «Сравнить».
+// The comparison URL for the second pass — the same one the "Compare" button opens.
 const metadata=await api('sessions/'+session.id+'/laps');
 const lapId=lap=>lap&&(lap.id||session.id+':'+lap.lap);
 const lapA=lapId(metadata.laps.find(lap=>lap.eligible&&lap.lap===session.best_full_lap?.lap)||metadata.laps.find(lap=>lap.eligible));

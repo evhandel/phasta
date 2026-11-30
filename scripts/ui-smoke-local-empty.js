@@ -10,8 +10,8 @@ while(!$('libraryLoading').hidden){
 if($('libraryEmpty').hidden)throw new Error('Empty state missing');
 if($('sessions').children.length)throw new Error('Unexpected sample sessions');
 if(!$('emptyImport'))throw new Error('Import action missing');
-// Сверху вниз: строка демо, основная карточка «Скачать с MyChron по Wi-Fi», компактная строка импорта —
-// одной ширины по центру. О разрешениях macOS пустой экран не говорит: это делает экран «Устройство».
+// Top to bottom: demo row, the main card "Download from MyChron over Wi-Fi", compact import row —
+// the same width, centered. The empty screen says nothing about macOS permissions: the "Device" screen does that.
 const T=key=>window.LapScopeI18n.t(key);
 const visible=node=>!!node&&!!node.offsetParent;
 if(!$('main').classList.contains('library-empty'))fail('Empty library flag missing on <main>');
@@ -28,7 +28,7 @@ if(Math.abs((boxes[0].left-content.left)-(content.right-boxes[0].right))>2)fail(
 if(boxes[2].height>boxes[1].height)fail('Import row must be more compact than the device card');
 if(document.documentElement.scrollWidth>innerWidth+1)fail('Empty state scrolls horizontally: '+document.documentElement.scrollWidth+' > '+innerWidth);
 const subtitle=$('libraryEmptyTitle').nextElementSibling;if(subtitle!==rows[0])fail('Subtitle must be gone: '+subtitle?.textContent);
-// Подсказка импорта: фокусируемая, текст связан aria-describedby, видна при фокусе с клавиатуры и в пределах окна.
+// Import hint: focusable, text linked by aria-describedby, visible on keyboard focus and within the window.
 const infoIcon=$('startImportInfoIcon'),tip=$(infoIcon.getAttribute('aria-describedby')||'');
 const tipText=T('Оригиналы копируются в библиотеку. Можно выбрать папку с записями или перетащить файлы в окно Phasta.');
 if(!tip||tip.textContent!==tipText||infoIcon.tabIndex!==0)fail('Import info tooltip is not wired: '+tip?.textContent);
@@ -37,16 +37,16 @@ infoIcon.focus();await new Promise(r=>setTimeout(r,200));
 if(getComputedStyle(tip).visibility!=='visible')fail('Import tooltip does not show on keyboard focus');
 const tipBox=tip.getBoundingClientRect();if(tipBox.left<0||tipBox.right>innerWidth||tipBox.top<0)fail('Import tooltip leaves the window: '+JSON.stringify(tipBox));
 infoIcon.blur();
-// Схема трассы демо: пакет сборки содержит outline — миниатюра и подпись появляются в строке демо слева.
+// Demo track outline: the build package contains the outline — a thumbnail and caption appear in the demo row on the left.
 await wait(()=>!$('emptyDemoTrack').hidden,'Demo track outline did not render');
 const thumb=$('emptyDemoTrack').querySelector('.track-thumb svg polyline');
 if(!thumb||thumb.getAttribute('points').split(' ').length<2)fail('Demo thumbnail has no outline');
 if($('emptyDemoTrack').getBoundingClientRect().left>$('startDemoTitle').getBoundingClientRect().left)fail('Demo thumbnail must be left of the text');
 if(!/RIM Kart/.test($('emptyDemoCaption').textContent)||!/0:54\.878/.test($('emptyDemoCaption').textContent))fail('Demo caption: '+$('emptyDemoCaption').textContent);
-// Один акцент: зелёная только «Подключить прибор».
+// One accent: only "Connect device" is green.
 const primaries=[...$('libraryEmpty').querySelectorAll('.primary')].filter(visible);
 if(primaries.length!==1||primaries[0].id!=='emptyDevice')fail('Only Connect device may be primary: '+primaries.map(node=>node.id).join());
-// Обычный вид библиотеки скрыт: заголовок с кнопками импорта, треки, поиск, строка выбора, «Задания» без заданий.
+// The normal library view is hidden: heading with import buttons, tracks, search, selection row, "Jobs" without jobs.
 for(const [label,node] of [['title',document.querySelector('#libraryScreen>.app-header h1')],['header import',$('import')],['header device',document.querySelector('#libraryScreen>.app-header a[href="#device"]')],['track panel',document.querySelector('.track-panel')],['search',$('search')],['panel head',$('libraryHeading')],['compare',$('compare')],['selection hint',$('selectionCount')],['local indicator',document.querySelector('.local-indicator')]])
   if(visible(node))fail(label+' must be hidden in an empty library');
 const layout=document.querySelector('.library-layout'),sessionsPanel=document.querySelector('.sessions-panel');
@@ -58,24 +58,24 @@ if(!visible($('communityAccountEntry')))fail('Account must stay available');
 const permissions=T('macOS может спросить разрешения');
 if($('libraryEmpty').textContent.includes(permissions)||/геолокац|Location/i.test($('libraryEmpty').textContent))fail('Permissions must not be explained on the empty screen');
 if(!$('emptyImportError').hidden)fail('Import error shown without a failed import: '+$('emptyImportError').textContent);
-// «Сравнить» в пустой библиотеке скрыт, но его проверка (requireSelection) по-прежнему ведёт к импорту.
+// "Compare" in an empty library is hidden, but its check (requireSelection) still leads to import.
 $('compare').click();
 if(!$('emptyImport').classList.contains('needs-attention'))throw new Error('Compare without sessions must point to import');
 if($('message').textContent)throw new Error($('message').textContent);
-// Импорт открывает выбор файлов оболочки: команда моста перехвачена, настоящая панель не открывается.
+// Import opens the shell file picker: the bridge command is intercepted, the real panel does not open.
 const bridgeHandlers=window.webkit.messageHandlers,originalNative=bridgeHandlers.native,commands=[];
 Object.defineProperty(bridgeHandlers,'native',{configurable:true,value:{postMessage(message){commands.push(message?.command);}}});
 try{$('emptyImport').click();}finally{Object.defineProperty(bridgeHandlers,'native',{configurable:true,value:originalNative});}
 if(commands.join()!=='import')fail('Import did not ask the shell for a file chooser: '+commands.join());
 if($('message').textContent)fail($('message').textContent);
-// «Подключить прибор» ведёт на экран «Устройство» с подсказкой о тех же разрешениях.
+// "Connect device" leads to the "Device" screen with a hint about the same permissions.
 $('emptyDevice').click();
 await wait(()=>location.hash==='#device'&&!$('deviceScreen').hidden&&$('libraryScreen').hidden,'Device action did not open the device screen');
-// Разрешения объясняет однократный диалог перед первым действием с Wi-Fi/прибором, не текст экрана.
+// Permissions are explained by a one-time dialog before the first Wi-Fi/device action, not by screen text.
 if($('devicePermissions')||$('permissionsDialog').open)fail('Device screen explains permissions before any action');
 location.hash='#library';
 await wait(()=>!$('libraryScreen').hidden,'Library did not return');
-// Первая сессия (демо в изолированной библиотеке smoke) возвращает обычный вид библиотеки.
+// The first session (demo in the isolated smoke library) restores the normal library view.
 $('emptyDemo').click();
 await wait(()=>!$('sessionScreen').hidden,'Demo session did not open');
 location.hash='#library';

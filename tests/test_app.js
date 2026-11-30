@@ -82,17 +82,17 @@ test('local network access: waiting for the macOS prompt, then settings help; gr
     for(const state of ['granted','unavailable'])assert.deepEqual(localNetworkModel({state,started},started),{phase:'search',message:'',settings:false,auto:false});
     const checking=localNetworkModel({state:'checking',started},started);
     assert.equal(checking.phase,'checking');assert.equal(checking.settings,false);
-    // Запрос на экране: не «не найдено», а ожидание разрешения с автоповтором.
+    // Request on screen: not "not found" but waiting for permission with automatic retry.
     for(const state of ['pending','waiting']){
       const waiting=localNetworkModel({state,started},started+LOCAL_NETWORK_GRACE_MS-1);
       assert.equal(waiting.phase,'pending');assert.equal(waiting.auto,true);assert.equal(waiting.settings,false);
       assert.match(waiting.message,/Разрешить/);assert.doesNotMatch(waiting.message,/не найден/);
     }
-    // Ответа нет дольше паузы — объясняем, где включить доступ; проба продолжает ждать.
+    // No answer for longer than the pause: explain where to enable access; the probe keeps waiting.
     const late=localNetworkModel({state:'waiting',started},started+LOCAL_NETWORK_GRACE_MS);
     assert.equal(late.phase,'denied');assert.equal(late.settings,true);assert.equal(late.auto,true);
     assert.match(late.message,/Конфиденциальность и безопасность → Локальная сеть/);assert.match(late.message,/продолжится сам/);
-    // Поиск уже получил отказ macOS — подсказка сразу, без паузы.
+    // The search already got a macOS denial: hint immediately, no pause.
     assert.equal(localNetworkModel({state:'waiting',started,deniedByDiscovery:true},started).phase,'denied');
     for(const state of ['timeout','denied']){
       const final=localNetworkModel({state,started},started);
@@ -107,7 +107,7 @@ test('local network access: waiting for the macOS prompt, then settings help; gr
 });
 test('device screen waits for the local network probe before searching and retries after access is granted', () => {
   const source=require('node:fs').readFileSync(require.resolve('../web/app.js'),'utf8');
-  // Кнопки поиска идут через пробу оболочки, а отказ поиска Python не показывается как «не найдено».
+  // The search buttons go through the shell probe, and a Python search denial is not shown as "not found".
   assert.match(source,/function findDevice\(full\)\{cancelWifiAutoDiscovery\(\);discoveryDenials=0;[^\n]*Promise\.resolve\(requestDiscovery\(full\)\)/);
   assert.match(source,/\['fullDiscovery',true\]\]\)\$\(id\)\.addEventListener\('click',\(\)=>withPermissionsNotice\(\(\)=>findDevice\(full\)\)\);/);
   assert.match(source,/job\.result\?\.local_network_denied\)discoveryDenied\(/);
@@ -117,16 +117,16 @@ test('after a successful Wi-Fi connection the device search waits for fresh Wi-F
   const {wifiAutoDiscoveryStep,WIFI_AUTO_DISCOVERY_WAIT_MS,WIFI_SAME_ADDRESS_MS}=require('../web/app.js');
   const fresh={wifiFresh:true,previous:'192.168.1.20',elapsed:0};
   assert.equal(wifiAutoDiscoveryStep(null),'wait');
-  // Статус Wi-Fi ещё старый: смена SSID иначе отменила бы уже начатый поиск.
+  // Wi-Fi status is still old: an SSID change would otherwise cancel an already started search.
   assert.equal(wifiAutoDiscoveryStep({...fresh,wifiFresh:false,address:'10.0.0.2'}),'wait');
-  // DHCP ещё не выдал адрес.
+  // DHCP has not assigned an address yet.
   assert.equal(wifiAutoDiscoveryStep({...fresh,address:null}),'wait');
   assert.equal(wifiAutoDiscoveryStep({...fresh,address:'10.0.0.2'}),'search');
-  // Прежний адрес может остаться от старой сети — принимаем его только после паузы.
+  // The previous address may be left over from an old network, so accept it only after a pause.
   assert.equal(wifiAutoDiscoveryStep({...fresh,address:'192.168.1.20',elapsed:WIFI_SAME_ADDRESS_MS-1}),'wait');
   assert.equal(wifiAutoDiscoveryStep({...fresh,address:'192.168.1.20',elapsed:WIFI_SAME_ADDRESS_MS}),'search');
   assert.equal(wifiAutoDiscoveryStep({previous:null,wifiFresh:true,address:'10.0.0.2',elapsed:0}),'search');
-  // Без адреса и статуса поиск всё равно запускается и сам объяснит причину.
+  // With no address and no status the search still starts and explains the reason itself.
   assert.equal(wifiAutoDiscoveryStep({wifiFresh:false,address:null,previous:null,elapsed:WIFI_AUTO_DISCOVERY_WAIT_MS}),'search');
   assert.ok(WIFI_SAME_ADDRESS_MS<WIFI_AUTO_DISCOVERY_WAIT_MS);
 });
@@ -139,10 +139,10 @@ test('a single device found in the AiM network is connected automatically; sever
   assert.equal(autoConnectHost([{host:'10.0.0.5'},{host:'10.0.0.6'}]),'');
   for(const empty of [[],null,undefined,[{host:''}],[{}]])assert.equal(autoConnectHost(empty),'');
   const source=require('node:fs').readFileSync(require.resolve('../web/app.js'),'utf8');
-  // Конец поиска → discoveryFinished: один прибор — сразу connect, иначе подсказка и выбор.
+  // End of search → discoveryFinished: one device connects right away, otherwise a hint and a choice.
   assert.match(source,/else if\(job\.kind==='discovery'\)discoveryFinished\(\);/);
   assert.match(source,/const host=autoConnectHost\(knownDevices\);\n\s+if\(host\)\{\$\('foundDevice'\)\.value=host;connect\(host\)\.catch\(report\);return;\}/);
-  // Экран уже в сети AIM: поиск сам, один раз на сеть.
+  // Screen already on the AIM network: search by itself, once per network.
   assert.match(source,/function findDevice\(full\)\{[^\n]*autoFoundEpoch=deviceEpoch;/);
   assert.match(source,/if\(!permissionsNoticeSeen\|\|screen!=='device'\|\|document\.hidden\|\|autoFoundEpoch===deviceEpoch/);
 });
@@ -151,13 +151,13 @@ test('macOS permissions are announced once, in an app dialog, before the first W
   const html=fs.readFileSync(require.resolve('../web/app.html'),'utf8'),source=fs.readFileSync(require.resolve('../web/app.js'),'utf8');
   assert.match(html,/<dialog id="permissionsDialog" class="permissions-dialog"[^>]*>/);
   for(const id of ['permissionsContinue','permissionsCancel'])assert.ok(html.includes('id="'+id+'"'),id);
-  // Универсальный текст: точный набор запросов зависит от версии macOS и её настроек.
+  // Generic text: the exact set of prompts depends on the macOS version and its settings.
   for(const key of ['macOS может спросить разрешения','Локальная сеть','чтобы найти MyChron («находить устройства в локальных сетях»).','Геолокация','чтобы показать имена сетей Wi-Fi. Координаты Phasta не получает.',
     'чтобы подключиться к сети MyChron (управление Wi-Fi, иногда пароль администратора).','Число запросов зависит от macOS — в каждом нажми «Разрешить».','Понятно'])
     assert.ok(Object.hasOwn(catalog.en,key)&&html.includes('data-i18n="'+key+'"'),key);
   for(const key of ['macOS попросит два разрешения','В обоих запросах нажми «Разрешить».'])assert.ok(!Object.hasOwn(catalog.en,key),key);
   assert.equal((html.match(/<ul class="permissions-list">[\s\S]*?<\/ul>/)[0].match(/<li>/g)||[]).length,3);
-  // Все действия, после которых macOS спрашивает разрешения, идут через предупреждение; «Понятно» запоминается в библиотеке.
+  // Every action after which macOS asks for permissions goes through the warning; «Понятно» is remembered in the library.
   assert.match(source,/\['wifiSetup','changeWifi'\]\)\$\(id\)\.addEventListener\('click',\(\)=>\{cancelWifiAutoDiscovery\(\);withPermissionsNotice\(/);
   assert.match(source,/\$\('listDevice'\)\.addEventListener\('click',\(\)=>withPermissionsNotice\(/);
   assert.match(source,/withPermissionsNotice\(\(\)=>connect\(\$\('host'\)\.value\)/);
@@ -172,7 +172,7 @@ test('device loader walks network → device → session list and hides while ma
   assert.deepEqual(deviceProgressModel('device').steps.map(s=>s.state),['done','active','pending']);
   assert.deepEqual(deviceProgressModel('sessions').steps.map(s=>s.state),['done','done','active']);
   assert.ok(deviceProgressModel('device').title);
-  // Ждём «Разрешить» или нужны Системные настройки — вместо лоадера объяснение со статусом.
+  // Waiting for «Разрешить» or System Settings is needed: an explanation with status instead of the loader.
   assert.equal(deviceProgressModel('device','pending'),null);
   assert.equal(deviceProgressModel('device','denied'),null);
   assert.ok(deviceProgressModel('device','checking'));
@@ -182,12 +182,12 @@ test('device loader walks network → device → session list and hides while ma
 });
 test('successful Wi-Fi connection starts the same device search as the Find device button', () => {
   const source=require('node:fs').readFileSync(require.resolve('../web/app.js'),'utf8');
-  // Событие оболочки после подключения → ожидание адреса → findDevice(false), как кнопка «Найти прибор».
+  // Shell event after connecting → wait for an address → findDevice(false), like the «Найти прибор» button.
   assert.match(source,/global\.addEventListener\('lapscope-wifi-connected',\(\)=>\{/);
   const tick=source.slice(source.indexOf('async function wifiAutoDiscoveryTick'));
   assert.match(tick.slice(0,tick.indexOf('\n  }\n')),/wifiAutoDiscoveryStep\([\s\S]*?\)==='wait'[\s\S]*findDevice\(false\);$/);
   assert.match(source,/\['discover',false\],\['retryDiscovery',false\],\['fullDiscovery',true\]\]\)\$\(id\)\.addEventListener\('click',\(\)=>withPermissionsNotice\(\(\)=>findDevice\(full\)\)\)/);
-  // Пока ждём адрес, кнопки прибора заблокированы; повторное открытие окна Wi-Fi отменяет ожидание.
+  // While waiting for an address the device buttons are locked; reopening the Wi-Fi window cancels the wait.
   assert.match(source,/localNetwork\?\.state === 'checking' \|\| wifiAutoDiscovery !== null/);
   assert.match(source,/\['wifiSetup','changeWifi'\]\)\$\(id\)\.addEventListener\('click',\(\)=>\{cancelWifiAutoDiscovery\(\);/);
   const native=require('node:fs').readFileSync(require.resolve('../macos/Phasta/App.swift'),'utf8');
@@ -227,7 +227,7 @@ test('empty library explains a failed import and the next step; device errors sa
   I.setLanguage('ru');
   try {
     const failed={kind:'import',status:'failed',created:2,error:{message:'notes.txt: Поддерживаются существующие файлы XRZ, HRZ, XRK'}};
-    // Показывается только для пустой библиотеки и только по последнему импорту.
+    // Shown only for an empty library and only for the last import.
     assert.equal(importFailureMessage([failed],1),'');
     assert.equal(importFailureMessage([failed,{kind:'import',status:'completed',created:3}],0),'');
     assert.equal(importFailureMessage([{kind:'download',status:'failed',created:5},{kind:'import',status:'cancelled',created:1}],0),'');
@@ -242,25 +242,25 @@ test('empty library explains a failed import and the next step; device errors sa
     const toast=downloadToastModel({status:'failed',error:{message:'MyChronError: timeout'}},1);
     assert.match(toast.detail,/Download selected again/);assert.doesNotMatch(toast.detail,/[А-Яа-яЁё]/);
   } finally { I.setLanguage('en'); }
-  // Все новые подсказки шагов из app.js переведены.
+  // All new step hints from app.js are translated.
   const source=fs.readFileSync(require.resolve('../web/app.js'),'utf8');
   for(const key of ['Прибор не найден. Проверь, что MyChron включён, а Mac подключён к его сети Wi-Fi, затем повтори поиск или укажи IP прибора в «Дополнительно».',
     'Wi-Fi на этом Mac выключен или недоступен. Включи Wi-Fi в строке меню или в Системных настройках, затем нажми «Настроить Wi-Fi».',
     'Попробуй «Пересчитать» в разделе «Повторный анализ записи» ниже. Если ошибка повторится, файл может быть повреждён: скачай запись с прибора заново или сообщи о проблеме (Справка → Сообщить о проблеме…).']){
     assert.ok(source.includes("t('"+key+"')"),key);assert.ok(Object.hasOwn(catalog.en,key),key);
   }
-  // Пустая библиотека: демо, карточка прибора и компактный импорт; кнопка прибора ведёт на экран «Устройство», импорт — через выбор файлов оболочки.
+  // Empty library: demo, device card and compact import; the device button leads to the «Устройство» screen, import goes through the shell file picker.
   const html=fs.readFileSync(require.resolve('../web/app.html'),'utf8');
   const empty=html.slice(html.indexOf('<div id="libraryEmpty"'),html.indexOf('<div class="table-scroll">'));
   assert.match(empty,/<a id="emptyDevice" class="button primary" href="#device">/);
-  // Один акцент: зелёная только «Подключить прибор», «Выбрать файлы…» и «Открыть демо» — обычные кнопки.
+  // One accent: only «Подключить прибор» is green; «Выбрать файлы…» and «Открыть демо» are regular buttons.
   assert.match(empty,/<button id="emptyImport" type="button">/);
   assert.equal((empty.match(/class="[^"]*\bprimary\b/g)||[]).length,1);
   assert.match(empty,/XRZ, HRZ или XRK/);assert.doesNotMatch(empty,/DRK/i);
-  // Заголовок пустого экрана — h1 без подзаголовка (заголовок «Библиотека сессий» в пустой библиотеке скрыт).
+  // The empty screen title is an h1 without a subtitle (the «Библиотека сессий» title is hidden in an empty library).
   assert.match(empty,/<h1 id="libraryEmptyTitle"><span data-i18n="Первая сессия — начало анализа">Первая сессия — начало анализа<\/span><\/h1><section class="start-demo"/);
   assert.ok(!Object.hasOwn(catalog.en,'Выбери, откуда взять первую запись.'));
-  // Порядок: строка демо → карточка прибора → компактный импорт; карточка одна.
+  // Order: demo row → device card → compact import; there is exactly one card.
   const order=['class="start-demo"','class="start-path"','class="start-import"'].map(marker=>empty.indexOf(marker));
   assert.ok(order.every(index=>index>=0)&&order[0]<order[1]&&order[1]<order[2],order.join());
   assert.equal((empty.match(/class="start-path"/g)||[]).length,1);
@@ -268,47 +268,47 @@ test('empty library explains a failed import and the next step; device errors sa
   assert.match(empty,/<strong id="startDemoTitle"/);
   assert.match(empty,/<button id="emptyDemo" type="button">/);
   assert.match(source,/api\('demo',\{\}\);catalogs=await api\('catalogs'\)/);
-  // Схема трассы демо: место под миниатюру и подпись скрыты, пока GET /api/v1/demo не вернул схему.
+  // Demo track outline: the thumbnail slot and caption are hidden until GET /api/v1/demo returns the outline.
   assert.match(empty,/<span id="emptyDemoTrack" class="start-demo-track" hidden><\/span>/);
   assert.match(empty,/<p id="emptyDemoCaption" class="start-demo-caption" hidden><\/p>/);
   assert.match(source,/demoPreview=api\('demo'\)\.then\(info=>\{demoInfo=info;paintDemoPreview\(\);\}\)\.catch\(\(\)=>\{\}\)/);
   assert.match(source,/replaceChildren\(thumbnail\(info\.outline,info\.track_name\|\|''\)\)/);
   assert.match(source,/if\(!\$\('libraryEmpty'\)\.hidden\)renderDemoPreview\(\);/);
   assert.match(source,/I\.setLanguage\(language\);I\.apply\(\);paintDemoPreview\(\);/);
-  // Импорт — одна строка: «Есть файл записи?», форматы, подсказка ⓘ (фокусируемая, aria-describedby) и вторичная кнопка.
+  // Import is one row: «Есть файл записи?», formats, an ⓘ hint (focusable, aria-describedby) and a secondary button.
   const importRow=empty.slice(empty.indexOf('class="start-import"'),empty.indexOf('<p id="emptyImportError"'));
   assert.match(importRow,/<strong id="startImportTitle" data-i18n="Есть файл записи\?">/);
   assert.match(importRow,/tabindex="0"[^>]*aria-describedby="startImportInfo"/);
   assert.match(importRow,/<span id="startImportInfo" class="info-tip-text" role="tooltip" data-i18n="Оригиналы копируются в библиотеку\. Можно выбрать папку с записями или перетащить файлы в окно Phasta\.">/);
   const css=fs.readFileSync(require.resolve('../web/app.css'),'utf8');
   assert.match(css,/\.info-tip:hover \.info-tip-text,\.info-tip:focus-within \.info-tip-text\{visibility:visible/);
-  // В шапке библиотеки акцент — на скачивании с прибора, импорт — обычная кнопка.
+  // In the library header the accent is on downloading from the device; import is a regular button.
   assert.match(html,/<a class="button primary" href="#device">/);
   assert.match(html,/<button id="import" type="button">/);
   assert.match(source,/if\(screen==='library'\)openSession\(sessionId\(result\.session\)\)/);
   for(const key of ['Нет записи под рукой?','Открой демо-сессию.','Открыть демо','Не удалось открыть демо-сессию: {reason}','{track} · кругов: {count} · лучший {best}',
     'Есть файл записи?','XRZ, HRZ или XRK','Подробнее об импорте','Оригиналы копируются в библиотеку. Можно выбрать папку с записями или перетащить файлы в окно Phasta.'])assert.ok(Object.hasOwn(catalog.en,key),key);
   for(const key of ['Посмотреть демо-сессию','Посмотри демо-сессию — настоящий заезд на картодроме Pomposa.','Импортировать файл','Файлы можно перетащить в окно Phasta.'])assert.ok(!Object.hasOwn(catalog.en,key),key);
-  // Разрешения macOS на пустом экране не упоминаются — их объясняет экран «Устройство».
+  // macOS permissions are not mentioned on the empty screen; the «Устройство» screen explains them.
   const shortPermissions='macOS попросит доступ к геолокации и локальной сети — зачем, объясним на следующем шаге.';
   const fullPermissions='macOS может попросить два разрешения: геолокацию — чтобы показать список сетей Wi-Fi (координаты не запрашиваются), и локальную сеть — чтобы найти прибор.';
   assert.ok(!empty.includes(shortPermissions));assert.ok(!empty.includes(fullPermissions));assert.doesNotMatch(empty,/геолокац/);
   assert.ok(!Object.hasOwn(catalog.en,shortPermissions));
-  // С 29.11.2026 абзац о разрешениях на экране «Устройство» заменён однократным диалогом перед первым действием.
+  // Since 29.11.2026 the permissions paragraph on the «Устройство» screen is replaced by a one-time dialog before the first action.
   assert.ok(!html.includes('id="devicePermissions"')&&!html.includes(fullPermissions)&&!Object.hasOwn(catalog.en,fullPermissions));
   assert.match(source,/for\(const id of \['import','emptyImport'\]\)\$\(id\)\.addEventListener\('click',\(\)=>\{try\{clearReport\(\);native\('import'\);/);
 });
 test('empty library hides the library chrome; the first session brings it back', () => {
   const fs=require('node:fs');const {libraryChromeState}=require('../web/app.js');
-  // Загрузка: ни пустого экрана, ни обычного вида — только «Загрузка библиотеки…».
+  // Loading: neither the empty screen nor the normal view, only «Загрузка библиотеки…».
   assert.deepEqual(libraryChromeState(false,0,0),{'library-pending':true,'library-empty':false,'jobs-none':true});
   assert.deepEqual(libraryChromeState(true,0,0),{'library-pending':false,'library-empty':true,'jobs-none':true});
-  // Идущий или упавший импорт в пустой библиотеке оставляет «Задания» видимыми.
+  // A running or failed import in an empty library keeps «Задания» visible.
   assert.deepEqual(libraryChromeState(true,0,1),{'library-pending':false,'library-empty':true,'jobs-none':false});
-  // С сессиями экран прежний, даже без заданий.
+  // With sessions the screen is as before, even without jobs.
   assert.deepEqual(libraryChromeState(true,3,0),{'library-pending':false,'library-empty':false,'jobs-none':true});
   const source=fs.readFileSync(require.resolve('../web/app.js'),'utf8');
-  // Классы ставятся из тех же мест, где решается показ пустого экрана и заданий.
+  // Classes are set from the same places that decide whether to show the empty screen and jobs.
   assert.match(source,/\$\('libraryEmpty'\)\.hidden=!loaded\|\|sessions\.length>0; syncLibraryChrome\(\);/);
   assert.match(source,/function renderJobs\(\) \{\n    renderImportFailure\(\);syncLibraryChrome\(\);/);
   assert.match(source,/libraryChromeState\(loaded,sessions\.length,jobs\.length\)/);
@@ -321,7 +321,7 @@ test('empty library hides the library chrome; the first session brings it back',
   for(const selector of ['.library-empty #libraryScreen>.app-header','.library-empty .track-panel','.library-empty .sessions-panel>.panel-head','.library-empty .selection-bar','.library-empty.jobs-none .jobs-panel','.library-pending .selection-bar'])
     assert.ok(hiddenRule.includes(selector),selector);
   assert.match(css,/\.library-empty \.library-layout\{grid-template-columns:minmax\(0,1fr\)\}/);
-  // Строка демо, карточка прибора и строка импорта — одной ширины по центру; сетки из двух колонок больше нет.
+  // The demo row, device card and import row have the same width, centred; the two-column grid is gone.
   assert.match(css,/\.start-demo,\.start-path,\.start-import\{max-width:800px;margin-left:auto;margin-right:auto/);
   assert.doesNotMatch(css,/\.start-paths/);
   assert.doesNotMatch(css,/auto-fit,minmax\(240px/);
@@ -343,7 +343,7 @@ test('the Settings screen stays lean: no eyebrow, subtitle or imagery card; shor
   const html=fs.readFileSync(require.resolve('../web/app.html'),'utf8');
   const screen=html.slice(html.indexOf('<section id="settingsScreen"'),html.indexOf('<section class="panel jobs-panel">'));
   assert.ok(screen.length>0);
-  // Маркеры торможения/разгона включаются флажками A–D на карте анализа (с 29.11.2026), не в настройках.
+  // Braking/acceleration markers are toggled by the A–D flags on the analysis map (since 29.11.2026), not in settings.
   for(const removed of ['НА ЭТОМ MAC','Язык интерфейса и настройки анализа','Спутниковая подложка','ArcGIS Satellite','Скользящее среднее','закрашенные треугольники','Перед сохранением отчёт можно просмотреть','id="drivingZones"','Показывать маркеры торможения','Красный — начало торможения, зелёный — начало разгона']){
     assert.ok(!screen.includes(removed),removed);
     assert.ok(!Object.keys(catalog.en).some(key=>key.includes(removed)),removed);
@@ -355,10 +355,10 @@ test('the Settings screen stays lean: no eyebrow, subtitle or imagery card; shor
 test('first launch: «Start New Library» shows a loader at once, errors replace it', () => {
   const fs=require('node:fs');
   const native=fs.readFileSync(require.resolve('../macos/Phasta/App.swift'),'utf8');
-  // Лоадер ставится в обработчике кнопки до запуска сервиса, а не после ответа порта.
+  // The loader is set in the button handler before the service starts, not after the port responds.
   const choice=native.slice(native.indexOf('if response == .alertFirstButtonReturn {'));
   assert.match(choice.slice(0,choice.indexOf('self.startBackend()')),/showStatus\(self\.l\("Создаём библиотеку…", "Creating Your Library…"\)[\s\S]*busy: true\)\s*$/);
-  // Спиннер рисуется только при busy; страницы ошибок вызываются без него.
+  // The spinner is drawn only when busy; error pages are called without it.
   assert.match(native,/func showStatus\(_ title: String, _ detail: String, busy: Bool = false\)/);
   assert.match(native,/\\\(busy \? "<div class=\\"busy\\" role=\\"status\\"/);
   for(const title of ['Ошибка запуска','Не удалось запустить сервис','Обработка остановилась','Не удалось открыть библиотеку']){
@@ -366,11 +366,11 @@ test('first launch: «Start New Library» shows a loader at once, errors replace
     assert.ok(call.length<native.length,title);
     assert.doesNotMatch(call.slice(0,call.indexOf('\n')),/busy: true/,title);
   }
-  // Сбой первой загрузки страницы библиотеки — ошибка вместо вечного лоадера.
+  // First library page load failure: an error instead of an endless loader.
   const shell=fs.readFileSync(require.resolve('../macos/Phasta/Diagnostics.swift'),'utf8');
   assert.match(shell,/didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error\) \{ recordNavigation\(webView, error\); startupNavigationFailed\(navigation, error\) \}/);
   assert.match(native,/self\.startupNavigation = navigation; self\.smokeNavigation = navigation/);
-  // Веб-часть продолжает тот же лоадер до появления экрана библиотеки.
+  // The web part continues the same loader until the library screen appears.
   const html=fs.readFileSync(require.resolve('../web/app.html'),'utf8');
   assert.match(html,/<p id="libraryLoading" class="empty-state library-loading" role="status" aria-live="polite"><span class="device-spinner" aria-hidden="true"><\/span>/);
 });

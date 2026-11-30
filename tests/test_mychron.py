@@ -84,14 +84,14 @@ class ClientTests(unittest.TestCase):
         self.assertFalse(sock.wire)
 
     def test_transfer_reports_verified_bytes_of_current_file(self):
-        data = bytes(range(256)) * 600  # 153 600 байт: три блока.
+        data = bytes(range(256)) * 600  # 153,600 bytes: three blocks.
         request = m.command(2, 4, "1:/mem/a_1.xrz")
         sock = self.feed(transfer_wire(request, data), fragment=4096)
         seen = []
         self.client.transfer(request, io.BytesIO(), expected_size=len(data),
                              on_bytes=lambda received, total: seen.append((received, total)))
         self.assertEqual(seen, [(0, 153600), (65472, 153600), (130944, 153600), (153600, 153600)])
-        # Колбэк не добавляет команд: только запрос и подтверждения смещений.
+        # The callback adds no commands: only the request and offset acknowledgements.
         self.assertEqual(len(sock.sent), 1 + 3)
 
     def test_trailer_split_across_reads(self):
@@ -284,7 +284,7 @@ class DiscoveryTests(unittest.TestCase):
 
 
 class LocalNetworkDiscoveryTests(unittest.TestCase):
-    """Фейковые сокеты: «Локальная сеть» запрещена ≠ прибор не найден. Без сети и прибора."""
+    """Fake sockets: "Local Network" denied != device not found. No network or device needed."""
     wifi = ("en0", "10.0.0.2", ipaddress.IPv4Network("10.0.0.0/24"), ["10.0.0.1"])
 
     def discover(self, side_effect, full=False):
@@ -304,7 +304,7 @@ class LocalNetworkDiscoveryTests(unittest.TestCase):
         result, calls = self.discover(denied)
         self.assertEqual(result["devices"], [])
         self.assertIs(result["local_network_denied"], True)
-        # Перебор /24 не доводится до конца: после первой пачки ясно, что всё отклонено.
+        # The /24 scan is not run to the end: after the first batch it is clear everything is rejected.
         self.assertLess(len(calls), 100)
 
     def test_eperm_is_also_policy_denial(self):
@@ -321,7 +321,7 @@ class LocalNetworkDiscoveryTests(unittest.TestCase):
         result, calls = self.discover(absent)
         self.assertEqual(result["devices"], [])
         self.assertNotIn("local_network_denied", result)
-        self.assertEqual(len(calls), 253)  # Обычный «не найдено»: вся /24 без себя.
+        self.assertEqual(len(calls), 253)  # An ordinary "not found": the whole /24 minus itself.
 
     def test_mixed_errors_are_not_reported_as_denied(self):
         def mixed(host):

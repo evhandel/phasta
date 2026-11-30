@@ -32,15 +32,15 @@ REVIEWED_LABELS = {
     ('matplotlib', '3.11.2'): 'Matplotlib license and bundled third-party notices',
     ('python-dateutil', '3.0.0'): 'Apache-2.0 and BSD-3-Clause; see license texts',
 }
-# Уведомления, чьи имена не похожи на лицензии. Разрешение Adobe для AFM-файлов
-# 14 базовых PDF-шрифтов требует поставлять этот readme вместе с ними.
+# Notices whose names do not look like licenses. Adobe's permission for the AFM files
+# of the 14 base PDF fonts requires shipping this readme along with them.
 EXTRA_NOTICES = {
     'matplotlib': ('matplotlib/mpl-data/fonts/pdfcorefonts/readme.txt',),
 }
-# Данные, которые backend с одним Agg не читает: иконки панелей GUI, примеры
-# (включая сторонние фото/картинки) и метрики не-core шрифтов Adobe без текста
-# разрешения в wheel. Проверено 24.11.2026 на matplotlib 3.11.2: превью и его
-# тесты работают без них. См. THIRD_PARTY.md, «Шрифты и изображения».
+# Data that a backend with Agg only does not read: GUI toolbar icons, examples
+# (including third-party photos/images) and metrics of non-core Adobe fonts without
+# permission text in the wheel. Checked 24.11.2026 on matplotlib 3.11.2: the preview and its
+# tests work without them. See THIRD_PARTY.md, "Fonts and images" (Шрифты и изображения).
 UNUSED_DATA = (
     re.compile(r'matplotlib/mpl-data/(?:sample_data|images)/'),
     re.compile(r'matplotlib/mpl-data/fonts/afm/p[^/]*\.afm\Z'),
@@ -80,7 +80,7 @@ def copy_notices(out, component, pairs):
 
 
 def exclude_unused_data(datas):
-    """Убирает из datas PyInstaller проверенные неиспользуемые сторонние данные."""
+    """Removes verified unused third-party data from the PyInstaller datas."""
     return [entry for entry in datas if not any(rule.match(str(entry[0])) for rule in UNUSED_DATA)]
 
 

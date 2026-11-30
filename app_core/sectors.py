@@ -169,11 +169,11 @@ def _reference(reference):
 
 
 def layout_preview(version, samples=96):
-    """Мини-схема разметки для списка трасс: опорная линия, разбитая на секторы.
+    """Mini-schematic of the layout for the track list: the reference line split into sectors.
 
-    Точки нормированы в квадрат 0…1 с сохранением пропорций (север сверху, как у
-    Library.track_outline), на всю линию — около `samples` точек пропорционально длине
-    секторов. Только для отрисовки: времена секторов отсюда не считаются."""
+    Points are normalized into a 0…1 square preserving proportions (north up, like
+    Library.track_outline), about `samples` points over the whole line, proportional to the length of the
+    sectors. For drawing only: sector times are not computed from it."""
     _, points, progress = _reference(version.get('reference'))
     length = float(progress[-1])
     bounds = [0.] + [float(gate['position_m']) for gate in version.get('gates') or []] + [length]
@@ -263,11 +263,11 @@ def _compatible(points, reference, ref_points, ref_progress):
 
 
 def reference_mismatch(first, second):
-    """Код несовместимости двух опорных траекторий или None, если они совпадают.
+    """Code of incompatibility of two reference trajectories, or None if they match.
 
-    Те же допуски, что и для круга против опорной линии: старт/финиш, длина,
-    направление и весь упорядоченный путь. Вторая траектория переводится
-    в метрическую систему первой через её собственную точку начала.
+    The same tolerances as for a lap against the reference line: start/finish, length,
+    direction and the whole ordered path. The second trajectory is converted
+    into the first one's metric system through its own origin point.
     """
     first, ref_points, ref_progress = _reference(first)
     second, points, _ = _reference(second)

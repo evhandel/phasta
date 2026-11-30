@@ -1,6 +1,6 @@
-"""Приватный канал backend → нативная оболочка поверх stdout/stdin (протокол 1).
+"""Private backend -> native shell channel over stdout/stdin (protocol 1).
 
-Секреты (refresh token) идут только по этим pipe и никогда не пишутся в stderr/журнал.
+Secrets (refresh token) travel only over these pipes and are never written to stderr or the log.
 """
 import json
 import secrets
@@ -9,7 +9,7 @@ import threading
 
 from app_core.community_auth import CommunityError
 
-KEYCHAIN_TIMEOUT = 60  # login keychain без entitlement может ждать ответа на системный запрос
+KEYCHAIN_TIMEOUT = 60  # the login keychain without an entitlement may wait for a system prompt response
 
 
 class NativeChannel:

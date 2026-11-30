@@ -16,7 +16,7 @@ const visibleCyrillic=()=>{
 const errors=[];addEventListener('error',event=>errors.push(event.message));
 await until(()=>!$('saveSettings').disabled,'preferences loaded');
 location.hash='settings';await until(()=>!$('settingsScreen').hidden,'settings screen');
-// Маркеры торможения/разгона настраиваются флажками на карте анализа, не здесь; сохранение настроек их не трогает.
+// Braking/acceleration markers are set by checkboxes on the analysis map, not here; saving settings does not touch them.
 const initialPrefs=await(await fetch('/api/v1/settings')).json();
 if($('drivingZones'))throw new Error('Settings still expose the markers checkbox');
 for(const id of ['НА ЭТОМ MAC','Спутниковая подложка'])if($('settingsScreen').querySelector('[data-i18n="'+id+'"]'))throw new Error('Removed settings text is back: '+id);
@@ -47,8 +47,8 @@ location.hash='settings';await until(()=>!$('settingsScreen').hidden,'settings r
 change('language','ru');$('saveSettings').click();await until(()=>document.documentElement.lang==='ru'&&!$('saveSettings').disabled,'Russian preferences saved');
 if(!$('settingsStatus').textContent.includes('сохранены'))throw new Error('Russian save status missing');
 change('language','en');$('saveSettings').click();await until(()=>document.documentElement.lang==='en'&&!$('saveSettings').disabled,'English restored');await frame();
-// «Справка → Сообщить о проблеме» из просмотрщика: #settings&report=1&return=… открывает отчёт,
-// а return остаётся в адресе и у «← Вернуться к анализу».
+// "Help → Report a problem" from the viewer: #settings&report=1&return=… opens the report,
+// and return stays in the URL and in "← Back to analysis".
 {
  const target='/viewer?session=qa&lapA=qa%3A1&view=single';
  location.hash='settings&report=1&return='+encodeURIComponent(target);

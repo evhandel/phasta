@@ -272,14 +272,14 @@ def plot_session(summary, gps, laps, flags, output, lap_number=None, rpm=None):
     return chosen["lap"]
 
 
-# Этапы analyze() и их доли общей шкалы 0..1 — по замерам на записях 1–8 МБ
-# (см. docs/LOCAL_APP.md, «Ход анализа»). Влияют только на прогресс, не на результаты.
+# analyze() stages and their shares of the overall 0..1 scale, measured on 1-8 MB recordings
+# (see docs/LOCAL_APP.md, "Ход анализа"). They only affect progress, not results.
 ANALYZE_STAGES = {
-    "read": (0, .22),       # SHA-256, распаковка XRZ/HRZ и разбор libxrk
-    "channels": (.22, .24),  # GPS, обороты, температуры, круги и проверка по списку прибора
-    "export": (.24, .46),    # laps.csv, gps.parquet/csv, rpm и температуры
-    "preview": (.46, .90),   # схема трассы preview.png (импорт matplotlib и отрисовка)
-    "laps": (.90, 1),        # данные кругов для просмотрщика (compare.html)
+    "read": (0, .22),       # SHA-256, XRZ/HRZ unpacking and libxrk parsing
+    "channels": (.22, .24),  # GPS, RPM, temperatures, laps and validation against the device list
+    "export": (.24, .46),    # laps.csv, gps.parquet/csv, rpm and temperatures
+    "preview": (.46, .90),   # track outline preview.png (matplotlib import and rendering)
+    "laps": (.90, 1),        # lap data for the viewer (compare.html)
 }
 
 
@@ -288,12 +288,12 @@ def analyze(source, destination, lap_number=None, include_rpm=None, manifest=Non
     report = on_progress or (lambda value: None)
 
     def stage(name, fraction=0.0):
-        """Начало этапа: имя — в on_stage, доля — в on_progress; возвращает ход внутри этапа."""
+        """Start of a stage: name goes to on_stage, share to on_progress; returns the in-stage progress callback."""
         start, end = ANALYZE_STAGES[name]
         within = lambda value: report(start + (end - start) * min(1, max(0, value)))
         within(fraction)
         if on_stage:
-            on_stage(name)  # после значения: смена этапа пишется сразу вместе с ним
+            on_stage(name)  # after the value: the stage change is written together with it
         return within
 
     read = stage("read")

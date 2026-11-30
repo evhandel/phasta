@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-// «Сообщить о проблеме»: кольцевой буфер ошибок интерфейса и диалог предпросмотра отчёта.
-// Буфер хранится в sessionStorage, поэтому ошибки просмотрщика (/viewer) доступны и после
-// перехода на экран настроек. Сам отчёт собирает и очищает backend (app_core/diagnostics.py);
-// сохраняет файл оболочка через NSSavePanel. Ничего не отправляется по сети.
+// "Report a problem": a ring buffer of UI errors and the report preview dialog.
+// The buffer lives in sessionStorage, so viewer (/viewer) errors remain available after
+// switching to the settings screen. The report itself is assembled and sanitized by the backend (app_core/diagnostics.py);
+// the shell saves the file via NSSavePanel. Nothing is sent over the network.
 (function (global) {
   'use strict';
   const STORAGE_KEY = 'phasta-diagnostics-js-v1', LIMIT = 30, MESSAGE_LIMIT = 1000, STACK_LIMIT = 2000, REQUEST_LIMIT = 50;
   const clip = (value, limit) => { const text = String(value ?? ''); return text.length > limit ? text.slice(0, limit - 1) + '…' : text; };
-  // Адрес локального сервиса (порт меняется при каждом запуске) в отчёте не нужен.
+  // The local service address (the port changes on every launch) is not needed in the report.
   const local = value => String(value ?? '').replace(/https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/g, '');
 
   function createBuffer({limit = LIMIT, storage = null, key = STORAGE_KEY, now = () => new Date()} = {}) {
@@ -15,15 +15,15 @@
     try {
       const saved = JSON.parse(storage?.getItem(key) || '[]');
       if (Array.isArray(saved)) entries = saved.filter(entry => entry && typeof entry.message === 'string').slice(-limit);
-    } catch (_) { /* Повреждённый или недоступный буфер начинается заново. */ }
-    function persist() { try { storage?.setItem(key, JSON.stringify(entries)); } catch (_) { /* Без storage буфер живёт до перехода. */ } }
+    } catch (_) { /* A corrupted or unavailable buffer starts over. */ }
+    function persist() { try { storage?.setItem(key, JSON.stringify(entries)); } catch (_) { /* Without storage the buffer lives until navigation. */ } }
     function record(kind, message, extra = {}) {
       const entry = {time:now().toISOString(), kind:clip(kind, 40), message:clip(local(message), MESSAGE_LIMIT)};
       if (extra.source) entry.source = clip(local(extra.source), 300);
       if (extra.stack) entry.stack = clip(local(extra.stack), STACK_LIMIT);
       const last = entries[entries.length - 1];
       if (last && last.kind === entry.kind && last.message === entry.message && last.source === entry.source) {
-        last.count = (last.count || 1) + 1; last.time = entry.time;  // повтор той же ошибки не вытесняет остальные
+        last.count = (last.count || 1) + 1; last.time = entry.time;  // a repeat of the same error does not push out the others
       } else {
         entries.push(entry);
         if (entries.length > limit) entries.splice(0, entries.length - limit);
@@ -36,19 +36,19 @@
 
   function install(win, buffer) {
     win.addEventListener('error', event => {
-      // Ошибки загрузки картинок и плиток карты приходят без message и не являются ошибками кода.
+      // Image and map tile load errors come without a message and are not code errors.
       if (!event.message && event.target && event.target !== win) return;
       const source = event.filename ? event.filename + ':' + (event.lineno || 0) + ':' + (event.colno || 0) : '';
       buffer.record('error', event.message || String(event.error || 'error'), {source, stack:event.error?.stack});
     });
     win.addEventListener('unhandledrejection', event => {
       const reason = event.reason;
-      if (reason?.name === 'AbortError') return;  // отменённые загрузки кругов — штатный случай
+      if (reason?.name === 'AbortError') return;  // cancelled lap loads are a normal case
       buffer.record('unhandledrejection', reason?.message || String(reason), {stack:reason?.stack});
     });
   }
 
-  // '#session=…&lap=…' → 'session': идентификаторы сессий и кругов в отчёт не попадают.
+  // '#session=…&lap=…' → 'session': session and lap identifiers do not get into the report.
   function screenName(hash) {
     const first = String(hash || '').replace(/^#/, '').split('&')[0].split('=')[0];
     return /^[a-z-]{1,24}$/.test(first) ? first : 'library';
@@ -67,7 +67,6 @@
     return {text:t('Контакт поддержки пока не указан в этой сборке.'), href:'', label:''};
   }
 
-  // Что именно войдёт в файл — по разделам, которые вернул backend.
   // Links to public pages (support site, policy, map terms) — https only.
   function pageLinks(contact, t) {
     const pages = contact?.pages && typeof contact.pages === 'object' ? contact.pages : {};
@@ -76,6 +75,7 @@
       .map(([key, label]) => ({href:pages[key], label:t(label)}));
   }
 
+  // What exactly goes into the file — by the sections the backend returned.
   function previewModel(report, t) {
     const items = [];
     for (const section of report?.sections || []) {
@@ -167,7 +167,7 @@
     api('support').then(showSupport).catch(() => showSupport(null));
     return {
       open() {
-        $('reportIncludeSessions').checked = false;  // метаданные сессий — только явным выбором в этом окне
+        $('reportIncludeSessions').checked = false;  // session metadata — only by explicit choice in this window
         if (!dialog.open) dialog.showModal();
         return prepare();
       },

@@ -10,7 +10,7 @@
       if (!response.ok) throw Object.assign(new Error(result.error?.message || result.message || 'Ошибка ' + response.status), {status:response.status});
       return result;
     } catch (error) {
-      // Для «Сообщить о проблеме»: путь без query, отмены загрузки кругов не считаются ошибкой.
+      // For "Report a problem": the path without the query; cancelled lap loads are not counted as errors.
       if (error?.name !== 'AbortError') global.PhastaDiagnostics?.buffer.record('api', String(path).split('?')[0] + ': ' + (error?.message || error));
       throw error;
     }
@@ -53,7 +53,7 @@
     return candidate?.id === a?.id ? ordered.find(lap => lap.id !== a.id) || candidate : candidate;
   }
   const MAX_LAPS = 4;
-  // Уведомление о сессиях, отмеченных в библиотеке, но не попавших в сравнение.
+  // Notice about sessions marked in the library that did not make it into the comparison.
   function selectionNotice(withoutLap, overLimit) {
     const notes = [];
     if (withoutLap === 1) notes.push(tr('В одной из выбранных сессий нет пригодного полного круга — она не попала в сравнение.', 'One selected session has no eligible complete lap and was left out of the comparison.'));
@@ -61,10 +61,10 @@
     if (overLimit) notes.push(tr(`Сравнить можно до ${MAX_LAPS} кругов: показаны лучшие круги первых ${MAX_LAPS} сессий, ещё ${overLimit} — нет.`, `Up to ${MAX_LAPS} laps can be compared: showing the best laps of the first ${MAX_LAPS} sessions, ${overLimit} more not shown.`));
     return notes.join(' ');
   }
-  // bestPerSession — сравнение отмеченных в библиотеке сессий: по умолчанию лучший пригодный
-  // круг каждой из первых четырёх отмеченных сессий, упорядоченный по времени (A — самый быстрый,
-  // B — следующий и т. д.). Круги, добавленные потом в просмотрщике, этот порядок не меняют. Для трассы целиком
-  // (scope=track, «+ Круг» по трассе) остаётся пара A/B: сессий трассы может быть сколько угодно.
+  // bestPerSession — comparing sessions marked in the library: by default the best eligible
+  // lap of each of the first four marked sessions, ordered by time (A is the fastest,
+  // B the next, and so on). Laps added later in the viewer do not change this order. For a whole track
+  // (scope=track, "+ Lap" for the track) the A/B pair remains: a track can have any number of sessions.
   function combine(sessions, {bestPerSession = false} = {}) {
     const laps = sessions.flatMap(session => session.laps.map(lap => ({...lap, external: session.external === true, session_id: session.session_id, id: lap.id || session.session_id + ':' + lap.lap})));
     const good = laps.filter(lap => lap.eligible).sort((a, b) => a.duration_ms - b.duration_ms);
@@ -75,7 +75,7 @@
     if (bestPerSession && sessions.length > 1) {
       const bests = sessions.map(session => good.filter(lap => lap.session_id === session.session_id)
         .sort((x, y) => x.duration_ms - y.duration_ms || (x.lap || 0) - (y.lap || 0))[0]).filter(Boolean);
-      // Меньше двух сессий с кругами — прежняя пара (два круга одной сессии), но с пояснением.
+      // Fewer than two sessions with laps: the previous pair (two laps of one session), but with an explanation.
       if (bests.length > 1) defaults = bests.slice(0, MAX_LAPS)
         .sort((x, y) => x.duration_ms - y.duration_ms || (x.lap || 0) - (y.lap || 0)).map(lap => lap.id);
       notice = selectionNotice(sessions.length - bests.length, Math.max(0, bests.length - MAX_LAPS));
@@ -104,8 +104,8 @@
   function applySelection(data, params) {
     const good = data.laps.filter(lap => lap.eligible);
     const requestedA = params.get('lapA'), requestedB = params.get('lapB');
-    // Без lapA…lapD в адресе (сравнение из библиотеки) C/D берутся из defaults: лучшие круги
-    // третьей и четвёртой сессий. Явный адрес круга задаёт выбор целиком.
+    // Without lapA…lapD in the URL (comparison from the library), C/D come from defaults: the best laps
+    // of the third and fourth sessions. An explicit lap URL defines the whole selection.
     const explicit = ['lapA', 'lapB', 'lapC', 'lapD'].some(key => params.has(key));
     const extras = explicit ? [params.get('lapC'), params.get('lapD')].filter(Boolean) : (data.defaults || []).slice(2, MAX_LAPS).filter(Boolean);
     const find = id => good.find(lap => lap.id === id);

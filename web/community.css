@@ -18,8 +18,8 @@
 .community-card .button-row { margin-top: 8px }
 .community-account { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px }
 .community-sign-in { display: flex; flex-wrap: wrap; gap: 8px }
-/* Кнопка по правилам Apple (HIG «Sign in with Apple»): чёрная, логотип + «Sign in with Apple»,
-   единственная кнопка входа. Логотип — системный символ U+F8FF шрифта macOS. */
+/* Button per Apple rules (HIG "Sign in with Apple"): black, logo + "Sign in with Apple",
+   the only sign-in button. The logo is the macOS system font symbol U+F8FF. */
 .apple-sign-in { display: inline-flex; align-items: center; gap: 5px; background: #000; color: #fff; border-color: #000 }
 .apple-sign-in:hover:not(:disabled) { background: #1d1d1f; border-color: #1d1d1f }
 .apple-sign-in .apple-logo { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.1em; line-height: 1 }
@@ -42,7 +42,7 @@
 #communityDialog details { margin-top: 16px }
 #communityDialog summary { cursor: pointer }
 
-/* Карточка публикации: поле круга и кнопки на одной базовой линии. */
+/* Publication card: the lap field and buttons on one baseline. */
 .community-card { position: relative }
 .community-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
 .community-card-head > div { min-width: 0 }
@@ -53,7 +53,7 @@
 #communityDialog .community-card button:not(.community-report-toggle) { height: 36px; padding-block: 0 }
 .community-card > p { margin: 8px 0 0 }
 
-/* Жалоба/блокировка обязательны (Apple 1.2), но второстепенны: маленькая кнопка и панель. */
+/* Report/block are mandatory (Apple 1.2) but secondary: a small button and a panel. */
 #communityDialog .community-report-toggle { flex: none; border: 0; background: none; padding: 2px 0; font-size: 11px; color: var(--muted) }
 #communityDialog .community-report-toggle:hover,
 #communityDialog .community-report-toggle[aria-expanded="true"] { color: #eeeef0 }

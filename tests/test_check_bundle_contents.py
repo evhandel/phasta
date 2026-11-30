@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""scripts/check-bundle-contents.py на синтетическом бандле: чистый проходит, утечки находятся.
+"""scripts/check-bundle-contents.py on a synthetic bundle: a clean one passes, leaks are found.
 
-Секретоподобные значения собираются из частей, чтобы сам репозиторий не содержал
-строк, похожих на настоящие ключи.
+Secret-like values are assembled from parts so that the repository itself does not contain
+strings that look like real keys.
 """
 import contextlib
 import importlib.util
@@ -29,7 +29,7 @@ FAKE_PEM = '-----BEGIN ' + 'PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----'
 
 
 def pyz(modules):
-    """PYZ PyInstaller: магия, python magic, смещение каталога, zlib-записи, marshal-каталог."""
+    """PyInstaller PYZ: magic, python magic, TOC offset, zlib entries, marshal TOC."""
     body, toc, offset = b'', [], 12
     for name, text in modules.items():
         data = zlib.compress(marshal.dumps(compile(text, name, 'exec')))
@@ -39,7 +39,7 @@ def pyz(modules):
 
 
 def pkg(entries):
-    """CArchive PyInstaller в конце «исполняемого файла»: записи, каталог, cookie."""
+    """PyInstaller CArchive at the end of the executable: entries, TOC, cookie."""
     body, toc = b'', b''
     for name, kind, data in entries:
         stored = zlib.compress(data) if kind != 'z' else data
@@ -102,7 +102,7 @@ class BundleContentsTests(unittest.TestCase):
     def test_clean_bundle_passes_and_archives_are_read(self):
         found = checker.Checker(self.app, ROOT, home=self.tmp.name)
         self.assertEqual(found.run(), [])
-        # Файлы + каждый модуль PYZ + записи PKG + члены zip.
+        # Files + every PYZ module + PKG entries + zip members.
         self.assertGreaterEqual(found.entries, found.files + len(self.modules) + 1)
 
     def test_recordings_databases_and_dev_folders_are_rejected(self):
@@ -133,7 +133,7 @@ class BundleContentsTests(unittest.TestCase):
             self.assertNotIn(('запрещённый файл', root + allowed), found)
         for rejected in ('other.xrz', 'prepared/other.parquet'):
             self.assertIn(('запрещённый файл', root + rejected), found)
-        # Подменённая запись не получает исключения.
+        # A substituted recording gets no exception.
         self.write(root + 'phasta-demo.xrz', 'user recording')
         found = self.findings()
         self.assertIn(('демо-запись не совпадает с demo.json', root + 'phasta-demo.xrz'), found)
@@ -162,13 +162,13 @@ class BundleContentsTests(unittest.TestCase):
 
     def test_arcgis_key_is_allowed_only_through_the_build_mechanism(self):
         self.assertEqual(self.findings(), [])
-        # Значение ключа в коде или ресурсах вне arcgis.json.
+        # A key value in code or resources outside arcgis.json.
         self.write_backend({'app_core.imagery': 'FALLBACK = %r' % FAKE_ARCGIS})
         self.write('Contents/Resources/web/map-tiles.js', 'const key = "AAPK' + 'z' * 30 + '";')
         found = self.findings()
         self.assertIn(('значение ключа ArcGIS вне arcgis.json', 'Contents/MacOS/phasta-backend!PYZ.pyz!app_core.imagery'), found)
         self.assertIn(('ключ ArcGIS вне arcgis.json', 'Contents/Resources/web/map-tiles.js'), found)
-        # Лишнее поле или копия файла не по механизму backend.spec.
+        # An extra field or a file copy not made via the backend.spec mechanism.
         self.write_backend()
         self.write('Contents/Resources/web/map-tiles.js', '')
         self.write('Contents/Resources/arcgis.json', json.dumps({'arcgis_api_key': FAKE_ARCGIS, 'client_secret': 'x'}))
@@ -190,8 +190,8 @@ class BundleContentsTests(unittest.TestCase):
         found = self.findings()
         self.assertIn(('личный путь /Users/<имя>', 'Contents/Frameworks/libother.dylib'), found)
         self.assertIn(('e-mail (кроме контакта поддержки)', 'Contents/Resources/web/app.html'), found)
-        # Присваивание пароля/токена ищется в тексте ресурсов (JS/JSON/HTML): в marshal-коде
-        # Python имя и значение лежат раздельно, там работают шаблоны секретов и e-mail.
+        # Password/token assignment is searched in resource text (JS/JSON/HTML): in marshal code
+        # Python the name and value are stored separately, so the secret and e-mail patterns apply there.
         self.write('Contents/Resources/web/app.js', "const config = {password: 'hunter2-test-account'};")
         self.assertIn(('строковое значение пароля/токена/ключа', 'Contents/Resources/web/app.js'), self.findings())
 

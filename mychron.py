@@ -187,8 +187,8 @@ class Client:
         return body
 
     def transfer(self, request, output, expected_size=None, progress=False, on_bytes=None):
-        # on_bytes(received, total) вызывается после заголовка и каждого проверенного
-        # блока; только чтение, в прибор уходят те же подтверждения смещений.
+        # on_bytes(received, total) is called after the header and after each verified
+        # block; read-only, the device gets the same offset acknowledgements.
         self.send(request)
         h1 = self.receive()
         if len(h1) != 64 or h1[8:12] != request[20:24]:
@@ -447,9 +447,9 @@ class DiscoveryTrace:
 
 
 def probe_candidate(host, source_ip, timeout, errors=None):
-    """errors — необязательный список: в него добавляется errno каждой неудачной
-    попытки TCP connect (None для таймаута). По нему приложение отличает запрет
-    macOS «Локальная сеть» (мгновенный EHOSTUNREACH на всех адресах) от «не найдено»."""
+    """errors is an optional list: the errno of every failed TCP connect attempt
+    is appended to it (None for a timeout). The app uses it to tell a macOS
+    "Local Network" denial (instant EHOSTUNREACH on all addresses) from "not found"."""
     trace = DiscoveryTrace()
     try:
         with Client(host, trace, timeout=timeout, keepalive=False, source_ip=source_ip):

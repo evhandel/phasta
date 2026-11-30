@@ -34,7 +34,7 @@ const visibleLaps=metadata.laps.filter((lap,index)=>index!==0||!['out','crossing
 if($('sessionLaps').children.length!==visibleLaps.length) throw new Error('Lap table did not hide only the first out marker');
 if([...$('sessionLaps').children].some((row,index)=>Number(row.querySelector('.lap-number').firstChild.textContent)!==visibleLaps[index].lap)) throw new Error('Lap table renumbered laps');
 const sectors=await api('sessions/'+session.id+'/sectors');
-// Флажок сравнения, круг, время, отставание, температура этой записи и «Анализ →» + секторы; неполный круг объединяет секторы и отставание.
+// Compare checkbox, lap, time, gap, temperature of this recording and "Analysis →" + sectors; an incomplete lap merges sectors and gap.
 const expectedColumns=6+(sectors.status==='ready'?sectors.version.sector_names.length:0);
 const spanned=row=>[...row.children].reduce((sum,cell)=>sum+cell.colSpan,0);
 await waitFor(()=>$('sessionLapTable').tHead.rows[0].cells.length===expectedColumns&&[...$('sessionLaps').children].every(row=>spanned(row)===expectedColumns),'official columns plus configured sectors');

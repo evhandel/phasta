@@ -27,8 +27,8 @@
     return matches.length === 1 ? matches[0] : {};
   }
 
-  // Первый недостающий шаг публикации. Шаги, которые пользователь может сделать сам
-  // (login, circuit, nick, laps), не блокируют кнопку: нажатие ведёт к ним.
+  // First missing publication step. Steps the user can do themselves
+  // (login, circuit, nick, laps) do not block the button: pressing it leads to them.
   function publishBlocker({laps, auth, tracks, config, nick, count}) {
     if (!laps) return 'no_laps';
     if (!auth.authenticated) {
@@ -59,7 +59,7 @@
     let session, mode, tracks = [], auth = {}, signingIn = false, publishing = false;
     let generation = 0, catalogGeneration = 0, timer, waitingSince = 0, signingInWith = '';
     let tracksLoading = false, tracksNotice = '', tracksRetry = false;
-    let afterLogin = null; // Действие, ради которого начат вход; выполняется после успешного входа.
+    let afterLogin = null; // The action the sign-in was started for; runs after a successful sign-in.
 
     function setStatus(message) { node('Status').textContent = message; }
     function option(value, label) { return new Option(label, String(value)); }
@@ -131,8 +131,8 @@
       login();
     }
     function showAuth() {
-      // Единственный способ входа — «Вход с Apple» (нативный лист у подписанных сборок);
-      // кнопка communityLogin после входа служит только для «Выйти».
+      // The only sign-in method is "Sign in with Apple" (native sheet in signed builds);
+      // after sign-in the communityLogin button only serves for "Sign out".
       node('Apple').hidden = !!auth.authenticated || !('configured' in auth);
       node('Login').hidden = !auth.authenticated;
       node('Apple').disabled = signingIn || publishing || !auth.configured;
@@ -307,8 +307,8 @@
         card.append(note);
         compare.disabled = true;
       }
-      // Жалоба/блокировка обязательны по Apple 1.2, но второстепенны: маленькая кнопка
-      // в шапке карточки и всплывающая панель. Без входа не показываются (showAuth).
+      // Report/block are mandatory under Apple 1.2 but secondary: a small button
+      // in the card header and a popover panel. Hidden without sign-in (showAuth).
       if (!record.owned) {
         const toggle = document.createElement('button'), panel = document.createElement('div');
         toggle.type = 'button';
@@ -486,7 +486,7 @@
     config.addEventListener('change', circuitChanged);
     node('RetryTracks').addEventListener('click', loadTracks);
     node('Refresh').addEventListener('click', () => loadPublications());
-    // Всплывающая панель жалобы закрывается кликом мимо неё и Escape (сам диалог при этом остаётся открытым).
+    // The report popover closes on a click outside it and on Escape (the dialog itself stays open).
     node('Dialog').addEventListener('click', event => {
       if (!event.target.closest('.community-report-popover, .community-report-toggle')) closeReportPanels();
     });
@@ -499,7 +499,7 @@
     });
     node('Nick').addEventListener('input', updateControls);
     node('Laps').addEventListener('change', () => { renderPreview(); updateControls(); });
-    // Не хватает шага — запускаем его (вход) или ведём к полю; после входа публикация продолжается сама.
+    // A step is missing — start it (sign-in) or lead to the field; after sign-in publishing continues by itself.
     async function publish() {
       if (node('Submit').disabled) return;
       const blocker = currentBlocker(), status = node('Requirements');

@@ -1,4 +1,4 @@
-"""Этапы и точный ход анализа: доли, троттлинг записи, поле stage в задании."""
+"""Analysis stages and precise progress: shares, write throttling, the stage field in a job."""
 import json
 import os
 from pathlib import Path
@@ -40,19 +40,19 @@ class ProgressWriterTests(unittest.TestCase):
         tracker.enter('start', 0)
         inner = tracker.part('analyze')
         tracker.enter('read')
-        for step in range(1, 50):  # Плотный поток колбэков в пределах 0,1 с.
+        for step in range(1, 50):  # A dense stream of callbacks within 0.1 s.
             self.clock.now = step * .001
             inner(step / 100)
         self.assertEqual([w['stage'] for w in self.writes], ['start', 'read'])
-        # Последнее значение перед долгим шагом не теряется: дописывается flush().
+        # The last value before a long step is not lost: flush() writes it out.
         self.clock.now = .2
         tracker.flush()
         self.assertEqual(self.writes[-1]['stage'], 'read')
         self.assertAlmostEqual(self.writes[-1]['progress'], tracker.span('analyze')[0] + .49 * (
             tracker.span('analyze')[1] - tracker.span('analyze')[0]), places=3)
-        tracker.flush()  # Без изменений — без записи.
+        tracker.flush()  # No changes means no write.
         self.assertEqual(len(self.writes), 3)
-        # Смена этапа сразу после записи не ждёт интервала.
+        # A stage change right after a write does not wait for the interval.
         tracker.enter('preview')
         self.assertEqual(self.writes[-1]['stage'], 'preview')
         tracker.report(1)
@@ -84,7 +84,7 @@ class ProgressWriterTests(unittest.TestCase):
             path = Path(folder) / 'analysis-progress.json'
             tracker = AnalysisProgress(path, interval=.02)
             tracker.enter('read', .1)
-            tracker.report(.3)  # Внутри интервала — отложено.
+            tracker.report(.3)  # Within the interval: deferred.
             stop = threading.Event()
             analysis_progress.start_flusher(tracker, stop)
             try:
@@ -155,7 +155,7 @@ class ServiceStageTests(unittest.TestCase):
         stages = [stage for _, _, stage in self.updates]
         self.assertEqual(stages, ['copy', 'start', 'start', 'read', 'export', 'preview', 'laps', 'laps', 'save', None])
         self.assertTrue(all(stage in STAGES for stage in stages if stage))
-        # Конец worker — ещё не 100 %: публикация впереди.
+        # End of the worker is not 100% yet: publishing is still ahead.
         self.assertAlmostEqual(self.updates[-3][0], ANALYSIS_END)
         self.assertAlmostEqual(self.updates[1][0], ANALYSIS_START)
         self.assertEqual(self.updates[-1][0], 1)
@@ -210,14 +210,14 @@ class ServiceStageTests(unittest.TestCase):
             jobs.close()
 
 
-@unittest.skipUnless(SAMPLE.exists(), 'нет образца записи в runs/')
+@unittest.skipUnless(SAMPLE.exists(), 'no sample recording in runs/')
 class TelemetryStageTests(unittest.TestCase):
     def test_analyze_reports_named_stages_without_changing_results(self):
         import pyarrow.parquet as pq
         import telemetry
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / SAMPLE.name
-            shutil.copyfile(SAMPLE, source)  # runs/ только читаем.
+            shutil.copyfile(SAMPLE, source)  # runs/ is read-only.
             events = []
             output, summary = telemetry.analyze(source, Path(folder) / 'with', manifest={},
                                                 on_progress=lambda value: events.append(('value', value)),
@@ -228,7 +228,7 @@ class TelemetryStageTests(unittest.TestCase):
             values = [value for kind, value in events if kind == 'value']
             self.assertEqual(values, sorted(values))
             self.assertEqual((values[0], values[-1]), (0, 1))
-            # Каждый этап начинается со своей доли шкалы.
+            # Each stage starts at its own share of the scale.
             for index, (kind, name) in enumerate(events):
                 if kind == 'stage':
                     self.assertAlmostEqual(events[index - 1][1], telemetry.ANALYZE_STAGES[name][0])

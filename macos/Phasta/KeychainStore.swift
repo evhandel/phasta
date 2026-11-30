@@ -2,15 +2,15 @@
 import Foundation
 import Security
 
-/// Refresh-токен сообщества в связке ключей; backend обращается сюда через приватный stdin/stdout.
+/// Community refresh token in the keychain; the backend reaches it via private stdin/stdout.
 ///
-/// Основной путь — data protection keychain: доступ привязан к application-identifier
-/// из provisioning-профиля, без ACL конкретного бинарника и без системных запросов
-/// после обновления. Без этого entitlement (ad-hoc и Developer ID без профиля) используется
-/// login keychain того же процесса. Выбор делается один раз пробным удалением: чтение
-/// без entitlement отвечает не errSecMissingEntitlement, а errSecItemNotFound.
-/// Новое имя сервиса не пересекается с записью прежнего Python-backend: её ACL выдан
-/// другому бинарнику, и чтение вызвало бы системный запрос. Прежняя запись не читается.
+/// The main path is the data protection keychain: access is tied to the application-identifier
+/// from the provisioning profile, without a per-binary ACL and without system prompts
+/// after an update. Without this entitlement (ad-hoc and Developer ID without a profile) the
+/// login keychain of the same process is used. The choice is made once by a trial delete: a read
+/// without the entitlement answers errSecItemNotFound rather than errSecMissingEntitlement.
+/// The new service name does not overlap with the former Python backend's entry: its ACL was granted to
+/// a different binary, and reading it would trigger a system prompt. The former entry is not read.
 enum KeychainStore {
     static let service = "io.github.evhandel.phasta.refresh"
 
@@ -51,7 +51,7 @@ enum KeychainStore {
                 var item = query
                 item[kSecValueData as String] = data
                 item[kSecAttrLabel as String] = "Phasta"
-                // Только это устройство: токен не синхронизируется через iCloud и не попадает в перенос на другой Mac.
+                // This device only: the token is not synced via iCloud and is not carried over to another Mac.
                 if dataProtection { item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly }
                 status = SecItemAdd(item as CFDictionary, nil)
             }

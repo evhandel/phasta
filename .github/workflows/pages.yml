@@ -1,5 +1,5 @@
-# Публикует статические страницы site/ (поддержка, политика конфиденциальности,
-# условия карт) на GitHub Pages: https://evhandel.github.io/phasta/. Источник Pages — «GitHub Actions».
+# Publishes the static pages in site/ (support, privacy policy, map terms)
+# to GitHub Pages: https://evhandel.github.io/phasta/. The Pages source is "GitHub Actions".
 name: Pages
 
 on:

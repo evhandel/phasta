@@ -5,7 +5,7 @@
 <title>@@TITLE@@ · Сравнение кругов</title><style>@@CSS@@</style></head>
 <body class="analysis-page">@@MASTHEAD@@<main>
 <header><a id="backLink" class="back-link" href="../index.html"><span data-i18n="viewer.static.0">← Все заезды</span></a><p class="eyebrow"><span data-i18n="viewer.static.1">Phasta / АНАЛИЗ КРУГОВ</span></p><div class="analysis-title"><svg id="headerTrack" viewBox="-0.08 -0.08 1.16 1.16" role="img" aria-label="Схема выбранной конфигурации" data-i18n-aria-label="viewer.static.2" hidden></svg><h1 id="title"><span data-i18n="viewer.static.3">Сравнение кругов</span></h1></div></header>
-<!-- Чипы кругов: один чип на круг (A — опорный), он же легенда цвета. Клик открывает поповер выбора сессии, круга и линии. -->
+<!-- Lap chips: one chip per lap (A is the reference), also the color legend. A click opens a popover to choose the session, lap and line. -->
 <div id="lapControls" class="analysis-controls">
 <section id="lapChips" class="lap-chips" aria-label="Выбор кругов" data-i18n-aria-label="viewer.static.8">
 <span id="chipA" class="lap-chip" data-lane="a"><button type="button" id="lapChipA" class="chip-main" aria-haspopup="dialog" aria-expanded="false" aria-controls="lapPopover"><i aria-hidden="true"></i><b>A</b><span id="chipLabelA" class="chip-label"></span><span id="chipTimeA" class="chip-time"></span></button></span>
@@ -29,7 +29,7 @@
 <p id="warning" class="warning" role="status"></p>
 <div id="empty" class="notice" hidden><span data-i18n="viewer.static.29">Нет пригодных полных кругов для сравнения. Причины указаны в списке кругов ниже; исходные данные доступны в отчёте.</span></div>
 <div id="workspace">
-<!-- Строка курсора: позиция и показания каждого круга в одной плотной полосе; ускорения — в подсказке сегмента. -->
+<!-- Cursor row: position and readings of each lap in one dense strip; accelerations are in the segment tooltip. -->
 <section id="cursorBar" class="cursor-bar" aria-label="Показания общего курсора" data-i18n-aria-label="viewer.static.30" aria-live="off">
 <span class="cursor-cell cursor-position" id="cursorPositionCell"><span id="positionLabel" class="visually-hidden"></span><span id="cursorPosition">—</span></span>
 <span id="cursorLapA" class="cursor-cell cursor-lap a"><i aria-hidden="true"></i><b>A</b><span id="cursorSpeedA" class="cursor-speed">—</span><span id="cursorTimeA" class="cursor-time"></span><span id="cursorRpmA" class="cursor-rpm" hidden></span></span>
@@ -128,8 +128,8 @@
 <div id="lateralPanel"><div class="panel-head"><h2><span data-i18n="viewer.static.74">Поперечное ускорение</span></h2><span class="muted" title="Оценка по скорости и направлению GPS в окне около 0,4 с, а не показания датчика. В поворотах погрешность выше; пропуски и неправдоподобные значения не соединяются. Поперечное: + влево, − вправо." data-i18n-title="viewer.helpAccelerationText"><span data-i18n="viewer.static.72">g · оценка по GPS</span></span></div>
 <canvas id="lateralPlot" class="plot acceleration" tabindex="0" aria-label="Поперечное ускорение: оценка по направлению GPS-траектории, g. Плюс влево, минус вправо." data-i18n-aria-label="viewer.static.75"></canvas></div>
 </div>
-<!-- Ползунок общего курсора — доступный с клавиатуры и для VoiceOver способ двигать курсор (aria-valuetext);
-     визуально тонкий. Рядом — единственная подпись оси X. -->
+<!-- The shared cursor slider is a keyboard- and VoiceOver-accessible way to move the cursor (aria-valuetext);
+     visually thin. Next to it is the only X axis label. -->
 <div id="cursorScrub" class="cursor-scrub"><input type="range" id="cursor" min="0" max="1000" value="0" step="1" aria-label="Общий курсор" data-i18n-aria-label="viewer.static.81"><span class="axis" id="axisLabel"><span data-i18n="viewer.axisAlongA">м · вдоль круга A</span></span></div>
 </section></div>
 <details class="panel diagnostics"><summary><span data-i18n="viewer.static.83">Качество сравнения и все круги</span></summary><p id="pairDetails"></p><p class="small"><span data-i18n="viewer.static.89">В анализе круг B сопоставляется с поперечными сечениями траектории A по направлению движения. Поиск ограничен ±4% прогресса круга и 20 м поперечного расстояния; нужны ≥95% покрытия, однозначность и последовательный порядок. GPS остаётся источником погрешности: это оценка времени прохождения общего сечения, а не измерение зазора между картами. На краях без пересечения нет экстраполяции. Разница официальных времён кругов приводится отдельно. Накопленная дельта B − A: минус означает, что B впереди A, снижение — B отыгрывает время, рост — B теряет время. В режиме секунд дельта вычисляется в позиции A; графики скорости показывают одинаковое время после старта. В режиме призраков старт обоих кругов совмещён по времени; после финиша маркер остаётся на финише, а графики заканчиваются. RPM привязан к времени каждого круга. Без фильтра используется предыдущий записанный отсчёт; дополнительное сглаживание усредняет от 2 до 8 соседних точек графика скорости, RPM и оценок ускорения после приведения к общей оси, а не исходные отсчёты датчика. Для чётных окон берётся на одну точку больше слева, на краях окно сокращается. Пропуски сохраняются; за границами канала, при плохих отсчётах и больших разрывах показаны пропуски. Отсутствие RPM не мешает сравнению GPS. Температуры не включены.</span></p><table><thead><tr><th><span data-i18n="viewer.static.84">Заезд / круг</span></th><th><span data-i18n="viewer.static.85">Тип</span></th><th><span data-i18n="viewer.static.86">Время</span></th><th><span data-i18n="viewer.static.87">Пригодность</span></th></tr></thead><tbody id="lapTable"></tbody></table></details>

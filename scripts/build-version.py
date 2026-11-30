@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Версия и номер сборки для build-macos.sh.
+"""Version and build number for build-macos.sh.
 
-Источник — packaging/macos/version.json под Git:
-  version          — маркетинговая версия (CFBundleShortVersionString) по умолчанию;
-  last_store_build — последний номер (CFBundleVersion), использованный для пакета,
-                     предназначенного к загрузке в App Store Connect.
+Source is packaging/macos/version.json under Git:
+  version          — default marketing version (CFBundleShortVersionString);
+  last_store_build — last number (CFBundleVersion) used for a package
+                     meant for upload to App Store Connect.
 
-resolve печатает «ВЕРСИЯ НОМЕР»: без --build-number берётся last_store_build + 1.
-Для магазинного пакета (--store) номер обязан быть больше записанного, а версия —
-не ниже записанной. record вызывается только после успешной сборки и проверки
-подписи .pkg и записывает версию и номер; локальные сборки файл не меняют.
+resolve prints "VERSION NUMBER": without --build-number it takes last_store_build + 1.
+For a store package (--store) the number must be greater than the recorded one and the version
+not lower than the recorded one. record is called only after a successful build and .pkg
+signature check and writes the version and number; local builds do not change the file.
 
-profile-kind определяет тип provisioning-профиля (`security cms -D`): с ключом
-ProvisionedDevices — development (запускается на зарегистрированных Mac), с
-ProvisionsAllDevices — developer-id, иначе — store (Mac App Store). resolve с
---profile-kind store включает магазинные проверки номера сам и требует --store
-(сборка .pkg через --installer-identity); --store с другим профилем — ошибка.
-Apple для macOS требует увеличивать номер сборки перед каждой поставкой, поэтому
-номер растёт сквозным целым числом независимо от версии.
+profile-kind determines the provisioning profile type (`security cms -D`): with the key
+ProvisionedDevices it is development (runs on registered Macs), with
+ProvisionsAllDevices developer-id, otherwise store (Mac App Store). resolve with
+--profile-kind store enables the store number checks itself and requires --store
+(.pkg build via --installer-identity); --store with another profile is an error.
+Apple requires increasing the macOS build number before every delivery, so
+the number grows as a single integer independent of the version.
 """
 import argparse
 import json
@@ -64,7 +64,7 @@ PROFILE_KINDS = ('development', 'developer-id', 'store')
 
 
 def profile_kind(decoded):
-    """Тип профиля по расшифрованному plist."""
+    """Profile type from the decoded plist."""
     if not isinstance(decoded, dict):
         raise ValueError('Provisioning profile: ожидался plist-словарь')
     if 'ProvisionedDevices' in decoded:
@@ -75,7 +75,7 @@ def profile_kind(decoded):
 
 
 def read_profile(path):
-    """Расшифровать .provisionprofile (CMS) без обращения к сертификатам и Keychain."""
+    """Decode a .provisionprofile (CMS) without touching certificates or the Keychain."""
     if not Path(path).is_file():
         raise ValueError(f'Provisioning profile не найден: {path}')
     result = subprocess.run(['security', 'cms', '-D', '-i', str(path)], capture_output=True, check=False)
@@ -88,7 +88,7 @@ def read_profile(path):
 
 
 def check_profile(kind, store):
-    """Магазинный профиль ↔ магазинный пакет: иначе сборка без проверки номера или бесполезная."""
+    """Store profile <-> store package: otherwise the build skips the number check or is pointless."""
     if kind is None:
         return
     if kind not in PROFILE_KINDS:

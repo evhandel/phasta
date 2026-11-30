@@ -120,7 +120,7 @@ test('UI mode switch, playback, seeking, swap and finish update one shared curso
   get('axisSeconds').events.click();frame(0);
   assert.equal(get('deltaPanel').hidden,false);assert.equal(get('playback').hidden,false);
   assert.equal(get('axisLabel').textContent,'с · от общего старта');assert.equal(get('cursorDeltaB').textContent,'+0.000');
-  // Разница официальных времён — в чипе B (B − A); строка участка без выделения скрыта.
+  // Official lap time difference is in chip B (B − A); the unselected section row is hidden.
   assert.equal(get('chipDeltaB').textContent,'+1.000');assert.equal(get('section').hidden,true);assert.match(get('cursor').getAttribute('aria-valuetext'),/^0:00\.000 · B − A \+0\.000$/);
   get('play').events.click();frame(0);frame(200);frame(200);
   assert.equal(get('cursorPosition').textContent,'0:00.200');assert.equal(get('cursorPositionCell').title,'Время после общего старта');
@@ -135,7 +135,7 @@ test('UI mode switch, playback, seeking, swap and finish update one shared curso
   assert.equal(get('deltaPanel').hidden,false);assert.equal(get('playback').hidden,true);
   assert.equal(get('axisLabel').textContent,'м · вдоль круга A');assert.equal(get('cursor').value,0);
   get('cursor').events.input({target:{value:'500'}});frame(1100);
-  // По умолчанию сглаживание — 4 точки: пик 100 среди 40 даёт (100 + 3·40) / 4; дельта та же, что без сглаживания.
+  // Default smoothing is 4 points: a peak of 100 among 40s gives (100 + 3·40) / 4; the delta is the same as without smoothing.
   assert.equal(get('smoothing').value,'4');assert.equal(get('cursorSpeedA').textContent,'55.0 км/ч');
   const defaultDelta=get('cursorDeltaB').textContent;
   get('smoothing').change('1');frame(1150);

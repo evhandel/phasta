@@ -1,4 +1,4 @@
-"""«Сообщить о проблеме»: состав отчёта, очистка секретов и личных данных, лимиты."""
+""""Report a problem": report contents, scrubbing of secrets and personal data, limits."""
 import json
 import os
 from pathlib import Path
@@ -49,7 +49,7 @@ class RedactionTests(unittest.TestCase):
         for value in [*SECRETS.values(), 'opaque-state-1', 'one-time-code-2', 'tester@example.com', '/Users/tester',
                       'Testers-MacBook-Pro', 'tester', 'Test Person', '/private/var/folders', 'Racing Disk']:
             self.assertNotIn(value, clean)
-        # Полезное для разбора остаётся: относительные пути, хост сервиса, имена полей.
+        # What is useful for diagnosis stays: relative paths, the service host, field names.
         for kept in ['~/Library/Application Support/io.github.evhandel.phasta/library.sqlite', '~/dev/phasta/app_core/library.py',
                      'ibasemaps-api.arcgis.com', 'client_id=public', '"expires_in": 3600', 'Bearer <redacted>', '$TMPDIR/phasta-stage']:
             self.assertIn(kept, clean)
@@ -76,10 +76,10 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(clean('/Volumes/Race Disk/runs/Ivanov Sochi.hrz'), '/Volumes/<volume>/…/<recording>.hrz')
         self.assertEqual(clean("No such file: '%s/runs/Ivanov Sochi.hrz'" % HOME), "No such file: '~/…/<recording>.hrz'")
         self.assertEqual(clean('«Мой заезд.drk»'), '«<recording>.drk»')
-        # Путь без кавычек в середине строки: соседний путь и текст после него не задеты.
+        # An unquoted path in the middle of a string: the neighbouring path and the text after it are untouched.
         self.assertEqual(clean('копирование /tmp/a.json и /Users/tester/x/My Race 2026.XRK: нет доступа'),
                          'копирование /tmp/a.json и ~/…/<recording>.XRK: нет доступа')
-        # По выбору пользователя имена записей остаются; имя тома скрывается всегда.
+        # By the user's choice recording names stay; the volume name is always hidden.
         for text in ('~/Documents/My Race 2026.xrk', '"Тренировка Сочи.xrz"'):
             self.assertEqual(redactor(hide_recordings=False)(text), text)
         self.assertEqual(redactor(hide_recordings=False)('/Volumes/Race Disk/runs/Ivanov Sochi.hrz'), '/Volumes/<volume>/runs/Ivanov Sochi.hrz')
@@ -93,7 +93,7 @@ class RedactionTests(unittest.TestCase):
                          '~/Library/Mobile Documents/…/<file>.json')
         self.assertEqual(clean('/Users/tester/dev/x/dist/release.ab/Phasta.app/Contents/MacOS/phasta-backend'),
                          '~/…/Phasta.app/Contents/MacOS/phasta-backend')
-        # Полезное остаётся: служебная ~/Library, стандартные папки, пути к коду.
+        # What is useful stays: the system ~/Library, standard folders, code paths.
         for kept in ('~/Library/Application Support/io.github.evhandel.phasta/library.sqlite', '~/Documents',
                      '~/dev/phasta/app_core/library.py', 'boom in ~ with x'):
             self.assertEqual(clean(kept), kept)

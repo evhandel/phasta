@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Проверка, что в Phasta.app нет пользовательских записей, секретов и лишних файлов.
+"""Check that Phasta.app contains no user recordings, secrets or stray files.
 
-Сканирует все файлы бандла (Resources, web/, Frameworks, MacOS), а также
-содержимое архивов: встроенный PKG/PYZ PyInstaller в backend, base_library.zip,
-прочие zip и gz. Ищет:
+Scans all bundle files (Resources, web/, Frameworks, MacOS) as well as the
+contents of archives: the embedded PyInstaller PKG/PYZ in the backend, base_library.zip,
+other zip and gz files. Looks for:
 
-- записи и базы (*.xrz/*.hrz/*.xrk/*.drk, *.parquet, *.sqlite/*.db; кроме файлов
-  демо-сессии, перечисленных в Contents/Resources/demo/demo.json), локальные
-  конфигурации (.env, *.local.json, races.json), ключи и профили;
-- каталоги runs/, reports/, analysis/, tests/, cloud/, .git, __pycache__, .cache,
-  а в PYZ — модули облака, тестов и сценариев сборки;
-- шаблоны секретов (приватный ключ, AWS, JWT, токены GitHub/Slack/Google, Stripe),
-  ключ ArcGIS вне механизма сборки, личные пути /Users/<имя> и путь проекта;
-- в собственном коде и ресурсах приложения — e-mail (кроме контакта поддержки из
-  app_core/support.py) и строковые присваивания паролей/токенов.
+- recordings and databases (*.xrz/*.hrz/*.xrk/*.drk, *.parquet, *.sqlite/*.db; except the
+  demo session files listed in Contents/Resources/demo/demo.json), local
+  configs (.env, *.local.json, races.json), keys and profiles;
+- directories runs/, reports/, analysis/, tests/, cloud/, .git, __pycache__, .cache,
+  and in the PYZ — cloud, test and build-script modules;
+- secret patterns (private key, AWS, JWT, GitHub/Slack/Google tokens, Stripe),
+  the ArcGIS key outside the build mechanism, personal paths /Users/<name> and the project path;
+- in the app's own code and resources — e-mail (except the support contact from
+  app_core/support.py) and string assignments of passwords/tokens.
 
-Ключ ArcGIS разрешён только механизмом backend.spec: файл Contents/Resources/arcgis.json
-с единственным полем arcgis_api_key. Его значение берётся из бандла лишь затем, чтобы
-убедиться, что оно не встречается ни в одном другом файле или модуле. Публичная
-конфигурация сообщества (community-public.json) проверяется тем же allowlist,
-что и при сборке (app_core/community_config.py).
+The ArcGIS key is allowed only by the backend.spec mechanism: the file Contents/Resources/arcgis.json
+with the single field arcgis_api_key. Its value is taken from the bundle only to
+make sure it does not occur in any other file or module. The public
+community config (community-public.json) is checked by the same allowlist
+as at build time (app_core/community_config.py).
 
-Вывод содержит только правило и место находки, без найденных значений.
-Код возврата 1 при любой находке или нечитаемом архиве PyInstaller.
+Output contains only the rule and location of a finding, without the found values.
+Exit code 1 on any finding or an unreadable PyInstaller archive.
 """
 import argparse
 import ast
@@ -43,13 +43,13 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 
 FORBIDDEN_SUFFIXES = {
-    # Записи MyChron и производные данные библиотеки.
+    # MyChron recordings and derived library data.
     '.xrz', '.hrz', '.xrk', '.drk', '.parquet',
-    # Базы и их журналы.
+    # Databases and their journals.
     '.sqlite', '.sqlite3', '.db', '.db-wal', '.db-shm', '.sqlite-wal', '.sqlite-shm',
-    # Ключи, сертификаты с ключом, профили, переменные окружения.
+    # Keys, certificates with a key, profiles, environment variables.
     '.key', '.p12', '.p8', '.pfx', '.mobileprovision', '.provisionprofile', '.env',
-    # Журналы и остатки редактирования.
+    # Logs and editing leftovers.
     '.log', '.orig', '.bak', '.swp',
 }
 FORBIDDEN_NAMES = {
@@ -60,23 +60,23 @@ FORBIDDEN_DIRS = {
     'runs', 'reports', 'analysis', 'tests', 'test', 'cloud', '.git', '__pycache__',
     '.cache', '.venv', '.venv-build', '.pytest_cache', 'sample_data', 'node_modules',
 }
-# Верхний уровень модулей PYZ, которым нечего делать в клиенте.
+# Top-level PYZ modules that have no business in the client.
 FORBIDDEN_MODULES = {'cloud', 'tests', 'test', 'scripts', 'conftest'}
-# Пути, разрешённые несмотря на общие правила.
+# Paths allowed despite the general rules.
 ALLOWED_PATHS = {'Contents/embedded.provisionprofile'}
-# Демо-сессия (app_core/demo_session.py) — единственные запись и анализ, которые сборка
-# кладёт намеренно. Разрешены ровно файлы из её demo.json, и SHA-256 записи должен совпасть;
-# любая другая XRZ/HRZ/XRK/parquet в бандле остаётся находкой.
+# The demo session (app_core/demo_session.py) is the only recording and analysis the build
+# includes on purpose. Exactly the files from its demo.json are allowed, and the recording SHA-256 must match;
+# any other XRZ/HRZ/XRK/parquet in the bundle remains a finding.
 DEMO_ROOT = 'Contents/Resources/demo/'
 DEMO_MANIFEST = DEMO_ROOT + 'demo.json'
 ARCGIS_PATH = 'Contents/Resources/arcgis.json'
 COMMUNITY_PATH = 'Contents/Resources/community-public.json'
-# Пути сборочных машин в сторонних колёсах (GitHub Actions), а не личные каталоги.
+# Build-machine paths in third-party wheels (GitHub Actions), not personal directories.
 ALLOWED_USERS = {b'runner', b'Shared'}
 
-# Каждый шаблон начинается с литерала: так re быстро проходит ~200 МБ. Границ слова нет
-# намеренно: в marshal-коде PYZ перед строкой стоит байт длины, который может быть буквой.
-# На сборке 24.11.2026 ложных срабатываний нет. Значения совпадений никогда не печатаются.
+# Each pattern starts with a literal so re passes ~200 MB quickly. No word boundaries,
+# on purpose: in PYZ marshal code a length byte precedes the string and may be a letter.
+# No false positives on the 24.11.2026 build. Match values are never printed.
 SECRET_PATTERNS = [
     ('приватный ключ', rb'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'),
     *[('ключ AWS', prefix + rb'[0-9A-Z]{16}') for prefix in (rb'AKIA', rb'ASIA')],
@@ -109,7 +109,7 @@ class ArchiveError(Exception):
 
 
 def support_email(project_root):
-    """SUPPORT_EMAIL из app_core/support.py без импорта модуля."""
+    """SUPPORT_EMAIL from app_core/support.py without importing the module."""
     try:
         tree = ast.parse((project_root / 'app_core/support.py').read_text(encoding='utf-8'))
     except OSError:
@@ -122,7 +122,7 @@ def support_email(project_root):
 
 
 def project_modules(project_root):
-    """Имена собственных модулей верхнего уровня (их код проверяется строже)."""
+    """Names of own top-level modules (their code is checked more strictly)."""
     names = {'backend_entry'}
     for path in project_root.iterdir():
         if path.suffix == '.py':
@@ -133,7 +133,7 @@ def project_modules(project_root):
 
 
 def read_pkg(data):
-    """Записи CArchive PyInstaller: {имя: (тип, байты)}; PYZ раскрывается отдельно."""
+    """PyInstaller CArchive entries: {name: (type, bytes)}; the PYZ is expanded separately."""
     cookie_at = data.rfind(PKG_MAGIC)
     if cookie_at < 0 or cookie_at + struct.calcsize(PKG_COOKIE) > len(data):
         raise ArchiveError('нет заголовка PKG')
@@ -161,7 +161,7 @@ def read_pkg(data):
 
 
 def read_pyz(data):
-    """Модули PYZ: {имя: распакованный marshal-код}."""
+    """PYZ modules: {name: unpacked marshal code}."""
     if not data.startswith(PYZ_MAGIC) or len(data) < 12:
         raise ArchiveError('нет заголовка PYZ')
     (toc_offset,) = struct.unpack_from('!i', data, 8)
@@ -171,7 +171,7 @@ def read_pyz(data):
         raise ArchiveError('нечитаемый каталог PYZ') from error
     modules = {}
     for name, (kind, offset, length) in toc.items():
-        if kind == 3:  # пространство имён без кода
+        if kind == 3:  # namespace without code
             modules[name] = b''
             continue
         modules[name] = zlib.decompress(data[offset:offset + length])
@@ -193,7 +193,7 @@ class Checker:
         self.demo_paths = set()
 
     def check_demo(self):
-        """Разрешить файлы демо-пакета, только если запись совпадает с его манифестом."""
+        """Allow the demo package files only if the recording matches its manifest."""
         path = self.app / DEMO_MANIFEST
         if not path.is_file():
             return
@@ -216,8 +216,8 @@ class Checker:
         self.findings.append((rule, where))
 
     def check_path(self, relative, where=None, is_dir=False, parents=True):
-        """Имя файла/каталога. На диске каталоги проверяются сами (parents=False),
-        чтобы не повторять находку для каждого вложенного файла; в архиве — по пути."""
+        """File/directory name. On disk, directories are checked themselves (parents=False)
+        so the finding is not repeated for every nested file; in an archive — by path."""
         if relative in ALLOWED_PATHS or relative in self.demo_paths:
             return
         parts = [part for part in relative.split('/') if part]
@@ -248,7 +248,7 @@ class Checker:
             self.add('запрещённый модуль', where)
 
     def scan(self, data, where, own):
-        """Содержимое: секреты везде, e-mail и присваивания — только в своём коде."""
+        """Contents: secrets everywhere, e-mail and assignments — only in own code."""
         self.entries += 1
         for rule, pattern in SECRET_RES:
             if pattern.search(data):
@@ -265,7 +265,7 @@ class Checker:
                 break
         if not own:
             return
-        # Разрешённый адрес вырезается заранее: в marshal за строкой может идти байт-буква.
+        # The allowed address is cut out beforehand: in marshal the string may be followed by a letter byte.
         if self.support_email:
             data = data.replace(self.support_email, b' ')
         for match in EMAIL_RE.finditer(data):
@@ -319,8 +319,8 @@ class Checker:
         try:
             entries = read_pkg(data)
         except (ArchiveError, struct.error, zlib.error, UnicodeError):
-            # Сам загрузчик PyInstaller содержит сигнатуру; без PKG это не архив,
-            # но исполняемый файл приложения обязан читаться полностью.
+            # PyInstaller's loader itself contains the signature; without a PKG it is not an archive,
+            # but the app executable must be fully readable.
             if relative.startswith('Contents/MacOS/'):
                 self.add('нечитаемый архив PyInstaller', relative)
             return
@@ -359,7 +359,7 @@ class Checker:
                     target = os.path.realpath(path)
                     if os.path.commonpath([target, self.real_app]) != self.real_app:
                         self.add('символическая ссылка за пределы бандла', relative)
-                    # PyInstaller дублирует данные ссылками Frameworks/x -> ../Resources/x.
+                    # PyInstaller duplicates data via Frameworks/x -> ../Resources/x symlinks.
                     elif target not in self.allowed_targets:
                         self.check_path(relative, is_dir=name in dirnames, parents=False)
                     continue
@@ -370,7 +370,7 @@ class Checker:
                 self.check_path(relative, parents=False)
                 data = path.read_bytes()
                 if relative == ARCGIS_PATH:
-                    # Разрешённое место ключа: проверяется только структура (check_config).
+                    # Allowed key location: only the structure is checked (check_config).
                     continue
                 self.scan(data, relative, self.own_file(relative))
                 self.scan_archive(relative, data)

@@ -5,7 +5,7 @@ const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r
 const ready=async()=>{await waitFor(()=>window.LapScopeApp&&!$('workspace').hidden&&/км\/ч|km\/h/.test($('cursorLapA').textContent),'viewer ready');await frame();};
 const change=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('change',{bubbles:true}));};
 const input=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('input',{bubbles:true}));};
-// Чипы кругов: круги на экране — data-lap чипов; поповер чипа выбирает сессию/круг, цвет и делает круг опорным.
+// Lap chips: laps on screen are the chips' data-lap; a chip popover picks the session/lap, color and makes the lap the reference.
 const shown=()=>['A','B','C','D'].map(s=>$('lapChip'+s).dataset.lap).filter(Boolean);
 const openChip=s=>{if($('lapPopover').hidden||$('lapPopover').dataset.lane!==s.toLowerCase())$('lapChip'+s).click();};
 const closeChip=()=>{if(!$('lapPopover').hidden)$('lapPopoverClose').click();};
@@ -13,7 +13,7 @@ await ready();const a=shown()[0];
 if(shown().length===1){$('addLap').click();await ready();closeChip();}
 if(shown()[0]!==a)throw new Error('Adding a lap replaced reference A');
 const initial=JSON.parse($('comparison-data').textContent);
-// Из библиотеки с 3 сессиями сразу открываются 3 круга — добавляем до четырёх, сколько не хватает.
+// From a library with 3 sessions 3 laps open right away — add up to four, as many as are missing.
 while(shown().length<4){if($('addLap').hidden)throw new Error('Missing + Lap');$('addLap').click();await ready();if($('lapPopover').hidden)throw new Error('+ Lap did not open the new chip');closeChip();}
 if($('chipC').hidden||$('chipD').hidden||!$('addLap').hidden)throw new Error('Four-lap chips incorrect');
 openChip('D');const aSession=shown()[0].split(':')[0],peers=[...$('lapPopoverSession').options].filter(o=>!o.disabled&&o.value!==aSession);

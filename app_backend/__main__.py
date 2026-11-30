@@ -18,8 +18,8 @@ def main(argv=None):
         from app_backend.worker import main as worker_main
         return worker_main()
     if args.diagnostics:
-        # Отчёт оболочки, когда сервис не запустился или упал: без блокировки
-        # библиотеки, только чтение. Вход — JSON оболочки в stdin, выход — JSON.
+        # Shell report for when the service failed to start or crashed: no library lock,
+        # read-only. Input is the shell's JSON on stdin, output is JSON.
         from app_core.diagnostics import standalone_report
         try:
             shell = json.loads(sys.stdin.readline() or '{}')
@@ -72,12 +72,12 @@ def run_service(args):
         channel.emit({'event': 'authentication', 'url': url, 'attempt': attempt})
     api.community_browser = community_browser
     if hello.get('apple_native') == 1:
-        # Оболочка подписана с правом Sign in with Apple: системный лист вместо веб-окна.
+        # The shell is signed with the Sign in with Apple entitlement: system sheet instead of a web window.
         def community_apple(show, attempt):
             channel.emit({'event': 'apple_signin', 'attempt': attempt, 'show': bool(show)})
         api.community_apple = community_apple
     if hello.get('keychain') == 1:
-        # Старые/тестовые контроллеры без моста получают токен только в памяти процесса.
+        # Old/test controllers without a bridge keep the token only in process memory.
         api.native_keychain = channel
     stop = threading.Event()
     def request_stop(*_):
@@ -100,8 +100,8 @@ def run_service(args):
                     if request.get('command') == 'auth_callback' and api.community is not None:
                         callback, attempt = request.get('url', ''), request.get('attempt', '')
                         if isinstance(callback, str) and len(callback) < 16384 and isinstance(attempt, str):
-                            # Не ждать auth.lock в потоке stdin: держатель блокировки может ждать
-                            # keychain_result, который приходит только через этот поток.
+                            # Don't wait for auth.lock in the stdin thread: the lock holder may be waiting for
+                            # keychain_result, which arrives only through this thread.
                             threading.Thread(target=api.community.auth.native_callback,
                                              args=(callback, attempt), daemon=True).start()
                     if request.get('command') == 'apple_result' and api.community is not None:

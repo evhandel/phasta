@@ -17,7 +17,7 @@ const local = data.laps.find(lap => lap.id === requestedLocal);
 if (!remote?.external || remote.time_ms.length !== 1001 || !local?.duration_ms || byId('deltaPanel').hidden)
   throw new Error('Missing community samples, official times, or delta panel');
 const officialDeltaMs = local.duration_ms - remote.duration_ms;
-// Разница официальных времён — в чипе B, со знаком B − A («+» — B медленнее A).
+// The official time difference is in chip B, signed B − A ("+" — B is slower than A).
 const expectedDelta = (officialDeltaMs > 0 ? '−' : '+') + (Math.abs(officialDeltaMs) / 1000).toFixed(3);
 if (byId('chipDeltaB').textContent !== expectedDelta)
   throw new Error('Displayed lap-time difference does not match the two official times');

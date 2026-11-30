@@ -27,9 +27,9 @@ ASSET_TYPES = {
 }
 
 
-# Заголовок для HTML (/, /viewer, страница перезапуска, экспорт). Страницы задают
-# более строгий <meta> CSP, политики пересекаются; внешний хост здесь только один —
-# тайлы и metadata спутниковой подложки ArcGIS в просмотрщике. Шрифты встроены (web/fonts).
+# Header for HTML (/, /viewer, restart page, export). The pages set a
+# stricter <meta> CSP and the policies intersect; there is only one external host here:
+# tiles and metadata of the ArcGIS satellite imagery in the viewer. Fonts are bundled (web/fonts).
 HTML_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: https://ibasemaps-api.arcgis.com; connect-src 'self' https://ibasemaps-api.arcgis.com; "
             "font-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
@@ -56,8 +56,8 @@ class API:
     def __init__(self, library, jobs, service, token):
         self.library, self.jobs, self.service, self.token = library, jobs, service, token
         self.community = None
-        self.app_version = app_version()  # фиксируется при запуске, до возможной замены бандла
-        self.diagnostic_reports = {}  # id → текст последних предпросмотров «Сообщить о проблеме»
+        self.app_version = app_version()  # fixed at startup, before a possible bundle replacement
+        self.diagnostic_reports = {}  # id -> text of the latest "Report a problem" previews
         self.diagnostics_lock = threading.Lock()
         executable = Path(sys.executable).resolve() if getattr(sys, 'frozen', False) else None
         launched = executable_stamp(executable) if executable else None
@@ -178,8 +178,8 @@ class API:
                         if method == 'POST' and match[2] == 'move':
                             return self.send(200, api.library.move_track_configuration(match[1], self.body()))
                         if method == 'POST' and match[2] == 'recalculate':
-                            # Пересчёт всех сессий, следующих текущей версии, после изменения разметки:
-                            # по заданию на сессию, как «Пересчитать сектора» на странице сессии.
+                            # Recompute all sessions following the current version after a layout change:
+                            # one job per session, like "Recompute sectors" on the session page.
                             if self.body():
                                 raise ValueError('Пересчёт секторов не принимает параметры')
                             jobs = []
@@ -204,7 +204,7 @@ class API:
                             return self.send(200, api.library.update_session_sectors(match[1], self.body()))
                     if method == 'GET':
                         if path == '/api/v1/health':
-                            # version/build — из Info.plist запущенного бандла (см. app_core/app_version.py).
+                            # version/build come from the running bundle's Info.plist (see app_core/app_version.py).
                             return self.send(200, {'ok': True, 'protocol': 1, 'schema': SCHEMA_VERSION,
                                                    'version': api.app_version['version'], 'build': api.app_version['build']})
                         if path == '/api/v1/support':
@@ -217,7 +217,7 @@ class API:
                         if path == '/api/v1/catalogs':
                             return self.send(200, api.library.catalogs())
                         if path == '/api/v1/demo':
-                            # Превью демо-пакета для строки пустой библиотеки; сессию не добавляет.
+                            # Demo package preview for the empty-library row; does not add a session.
                             from app_core import demo_session
                             info = demo_session.preview()
                             if info is None:
@@ -281,7 +281,7 @@ class API:
                     if path == '/api/v1/diagnostics':
                         return self.send(200, api.diagnostics(body))
                     if path == '/api/v1/demo':
-                        # Готовая сессия из пакета сборки: копирование без анализа (app_core/demo_session.py).
+                        # Ready-made session from the build package: copied without analysis (app_core/demo_session.py).
                         from app_core import demo_session
                         session = demo_session.install(api.library, api.library.settings().get('language'))
                         return self.send(200, {'session': session})
@@ -364,7 +364,7 @@ class API:
         self.server.daemon_threads = True
 
     def diagnostics(self, body):
-        """Предпросмотр отчёта: текст хранится, пока его не сохранит оболочка (GET по id)."""
+        """Report preview: the text is kept until the shell saves it (GET by id)."""
         if set(body) - {'include_sessions', 'client', 'shell'}:
             raise ValueError('Неизвестные поля отчёта')
         include = body.get('include_sessions', False)
