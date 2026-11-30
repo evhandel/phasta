@@ -338,6 +338,17 @@ test('the masthead has no "On this Mac" indicator and a quiet Account button', (
   assert.match(depot,/#communityAccountEntry \{\n  margin-left: auto;[^}]*border-color: transparent; background: transparent;/);
 });
 
+test('the analysis header has the same sections as the app header', () => {
+  // The lap analysis/comparison page has its own masthead (web/viewer-header.html); it must not lose sections.
+  const fs=require('node:fs');
+  const sections=file=>{const text=fs.readFileSync(require.resolve(file),'utf8');const nav=text.slice(text.indexOf('<nav'),text.indexOf('</nav>'));return [...nav.matchAll(/data-nav="([a-z]+)"/g)].map(match=>match[1]);};
+  const app=sections('../web/app.html');
+  assert.deepEqual(app,['library','tracks','device','settings']);
+  assert.deepEqual(sections('../web/viewer-header.html'),app);
+  const viewer=fs.readFileSync(require.resolve('../web/viewer-header.html'),'utf8');
+  for(const name of app)assert.ok(viewer.includes('href="/#'+name+'" data-nav="'+name+'"'),name);
+});
+
 test('the Settings screen stays lean: no eyebrow, subtitle or imagery card; short help lines', () => {
   const fs=require('node:fs');const catalog=require('../web/i18n-shell.js');
   const html=fs.readFileSync(require.resolve('../web/app.html'),'utf8');
