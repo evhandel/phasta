@@ -753,6 +753,10 @@
       : status==='loaded' ? "" : tr("Загрузка ArcGIS Satellite…","Loading ArcGIS Satellite…");
     $("mapStatus").classList.toggle('warning',status==='error');$("mapRetry").hidden=status!=='error';
   }, attribution => { $("mapCredits").textContent=attribution; }) : null;
+  // Esri imagery terms of use: a link next to the attribution, only in the app.
+  if (typeof mapConfig.terms_url === "string" && /^https:\/\//.test(mapConfig.terms_url)) {
+    $("mapTerms").href = mapConfig.terms_url; $("mapTerms").textContent = tr("Условия карт", "Map terms"); $("mapTermsWrap").hidden = false;
+  }
   const followButton = $("followCursor");
   let following = (global.LapScopeApp?.settings || data.display_settings)?.follow_cursor !== false;
   const followKey = "lapscope.viewer.followCursor";

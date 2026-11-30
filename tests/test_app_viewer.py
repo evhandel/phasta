@@ -65,6 +65,17 @@ class AppViewerTests(unittest.TestCase):
                 exported = comparison.render_payload({'track': 'Test', 'laps': []})
                 self.assertNotIn('test\\u003c/script>key', exported)
                 self.assertNotIn('test</script>key', exported)
+                # The map terms link comes together with the key and also goes only into the app.
+                self.assertIn('"terms_url": "https://evhandel.github.io/phasta/map-terms/"', document)
+                self.assertNotIn('phasta/map-terms/', exported)
+
+    def test_map_terms_link_needs_a_map_key(self):
+        from app_core.viewer_page import _map_config
+        with patch('app_core.viewer_page.app_map_config', return_value={}):
+            self.assertEqual(_map_config(), {})
+        with patch('app_core.viewer_page.app_map_config', return_value={'arcgis_api_key': 'k'}), \
+                patch('app_core.viewer_page.public_pages', return_value={'map_terms': ''}):
+            self.assertEqual(_map_config(), {'arcgis_api_key': 'k'})
 
     def test_export_never_reads_local_map_key_or_app_bootstrap(self):
         with tempfile.TemporaryDirectory() as directory:

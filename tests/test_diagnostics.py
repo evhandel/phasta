@@ -11,7 +11,7 @@ from app_core import diagnostics
 from app_core.diagnostics import (ERRORS, MAX_REPORT_BYTES, ErrorLog, Redactor, build_report, library_snapshot,
                                   standalone_report)
 from app_core.jobs import Cancellation
-from app_core.support import support_contact
+from app_core.support import public_pages, support_contact
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = '/Users/tester/Library/Containers/io.github.evhandel.phasta/Data'
@@ -316,10 +316,18 @@ class APITests(unittest.TestCase):
         self.assertNotIn('Ivan', text)
 
     def test_support_contact_is_one_validated_setting(self):
-        self.assertEqual(json.loads(self.request('/api/v1/support', headers=self.cookie)[1]), support_contact())
+        self.assertEqual(json.loads(self.request('/api/v1/support', headers=self.cookie)[1]),
+                         {**support_contact(), 'pages': public_pages()})
         self.assertEqual(support_contact('help@example.org', 'https://example.org/support'),
                          {'email': 'help@example.org', 'url': 'https://example.org/support'})
         self.assertEqual(support_contact('not an email', 'http://example.org'), {'email': '', 'url': ''})
+
+    def test_public_pages_are_https_only(self):
+        pages = public_pages()
+        self.assertEqual(set(pages), {'support', 'privacy', 'map_terms'})
+        self.assertTrue(all(url.startswith('https://') for url in pages.values()))
+        self.assertEqual(public_pages('http://example.org/', 'https://u:p@example.org/', 'https://example.org/?k=1'),
+                         {'support': '', 'privacy': '', 'map_terms': ''})
 
 
 if __name__ == '__main__':

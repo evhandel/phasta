@@ -208,8 +208,8 @@ class API:
                             return self.send(200, {'ok': True, 'protocol': 1, 'schema': SCHEMA_VERSION,
                                                    'version': api.app_version['version'], 'build': api.app_version['build']})
                         if path == '/api/v1/support':
-                            from app_core.support import support_contact
-                            return self.send(200, support_contact())
+                            from app_core.support import public_pages, support_contact
+                            return self.send(200, {**support_contact(), 'pages': public_pages()})
                         if match := re.fullmatch(r'/api/v1/diagnostics/([a-f0-9]{32})', path):
                             return self.diagnostic_file(match[1])
                         if path == '/api/v1/sessions':

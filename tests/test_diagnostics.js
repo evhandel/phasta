@@ -91,6 +91,9 @@ test('support text is neutral until one contact is configured', () => {
   assert.equal(D.supportText({email:'help@example.org', url:''}, I.t).href, 'mailto:help@example.org');
   assert.equal(D.supportText({email:'', url:'https://example.org/help'}, I.t).text, 'Support: https://example.org/help');
   assert.equal(D.supportText({email:'', url:'javascript:alert(1)'}, I.t).href, '');
+  assert.deepEqual(D.pageLinks({pages:{support:'https://example.org/s', privacy:'javascript:alert(1)', map_terms:'https://example.org/m'}}, I.t).map(link => link.href),
+    ['https://example.org/s', 'https://example.org/m']);
+  assert.deepEqual(D.pageLinks({email:'help@example.org'}, I.t), []);
 });
 
 function fakeDocument(ids) {

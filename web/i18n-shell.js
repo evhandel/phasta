@@ -4,6 +4,9 @@
   "en": {
     "Исключён из расчёта секторов": "Excluded from sector calculation",
     "Поддержка": "Support",
+    "Сайт поддержки": "Support website",
+    "Политика конфиденциальности": "Privacy Policy",
+    "Условия использования карт": "Map Terms of Use",
     "Если что-то не работает, сохраните отчёт и приложите его к письму. Phasta сама ничего не отправляет.": "If something isn't working, save a report and attach it to an email. Phasta never sends anything by itself.",
     "Сглаживает скорость, обороты и ускорение. GPS, времена кругов и дельта не меняются.": "Smooths speed, RPM and acceleration. GPS, lap times and delta are unchanged.",
     "Сообщить о проблеме…": "Report a Problem…",

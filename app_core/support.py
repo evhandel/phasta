@@ -1,27 +1,41 @@
-"""Публичный контакт поддержки, который показывают «Сообщить о проблеме» и настройки.
+"""Public support contact shown by «Report a problem» and the settings.
 
-Единственное место настройки для приложения. Задан публичный e-mail поддержки;
-страница поддержки пока не выбрана. Если оба поля пусты (или значение не прошло
-проверку), интерфейс показывает нейтральный текст без адреса, а отчёт пишет
-«not configured». Сюда — только публичные значения (адрес для пользователей
-или страница поддержки по HTTPS), никаких токенов и приватных адресов.
-Облачный сервис хранит свой адрес отдельно (`SUPPORT_EMAIL`, `/v1/policy`).
+The only configuration place for the app: the public support e-mail and the addresses of
+the public pages (GitHub Pages from `site/`): support, privacy policy,
+map terms. If both contact fields are empty (or the value failed
+validation), the interface shows neutral text without an address, and the report writes
+«not configured». Only public values go here (an address for users
+or an HTTPS support page), no tokens or private addresses.
+The cloud service keeps its own address separately (`SUPPORT_EMAIL`, `/v1/policy`).
 """
 import re
 from urllib.parse import urlsplit
 
 SUPPORT_EMAIL = 'evhandel@gmail.com'
-SUPPORT_URL = ''
+SITE_URL = 'https://evhandel.github.io/phasta/'
+SUPPORT_URL = SITE_URL + 'support/'
+PRIVACY_URL = SITE_URL + 'privacy/'
+MAP_TERMS_URL = SITE_URL + 'map-terms/'
 
 
 def support_contact(email=None, url=None):
-    """{'email': str, 'url': str}; некорректное значение считается ненастроенным."""
+    """{'email': str, 'url': str}; an invalid value is treated as not configured."""
     email = SUPPORT_EMAIL if email is None else email
     url = SUPPORT_URL if url is None else url
     if not (isinstance(email, str) and re.fullmatch(r'[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+', email)):
         email = ''
+    return {'email': email, 'url': url if _public_https(url) else ''}
+
+
+def public_pages(support=None, privacy=None, map_terms=None):
+    """«About Phasta» links and map attribution; an unverified address is an empty string."""
+    pages = {'support': SUPPORT_URL if support is None else support,
+             'privacy': PRIVACY_URL if privacy is None else privacy,
+             'map_terms': MAP_TERMS_URL if map_terms is None else map_terms}
+    return {key: value if _public_https(value) else '' for key, value in pages.items()}
+
+
+def _public_https(url):
     parts = urlsplit(url) if isinstance(url, str) else None
-    if not (parts and parts.scheme == 'https' and parts.hostname and not parts.username
-            and not parts.password and not parts.query):
-        url = ''
-    return {'email': email, 'url': url}
+    return bool(parts and parts.scheme == 'https' and parts.hostname and not parts.username
+                and not parts.password and not parts.query)

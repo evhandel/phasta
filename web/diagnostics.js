@@ -68,6 +68,14 @@
   }
 
   // Что именно войдёт в файл — по разделам, которые вернул backend.
+  // Links to public pages (support site, policy, map terms) — https only.
+  function pageLinks(contact, t) {
+    const pages = contact?.pages && typeof contact.pages === 'object' ? contact.pages : {};
+    return [['support', 'Сайт поддержки'], ['privacy', 'Политика конфиденциальности'], ['map_terms', 'Условия использования карт']]
+      .filter(([key]) => typeof pages[key] === 'string' && /^https:\/\//.test(pages[key]))
+      .map(([key, label]) => ({href:pages[key], label:t(label)}));
+  }
+
   function previewModel(report, t) {
     const items = [];
     for (const section of report?.sections || []) {
@@ -119,6 +127,12 @@
         const link = document.createElement('a'); link.href = info.href; link.textContent = info.label;
         node.replaceChildren(t('Поддержка: {contact}', {contact:''}), link);
       }
+      const about = $('aboutLinks');
+      // The report returns only a contact without pages — then we leave the links alone.
+      if (about && contact?.pages) about.replaceChildren(...pageLinks(contact, t).flatMap((item, index) => {
+        const link = document.createElement('a'); link.href = item.href; link.textContent = item.label;
+        return index ? [' · ', link] : [link];
+      }));
     }
     function render(report) {
       const model = previewModel(report, t);
@@ -165,7 +179,7 @@
   try { storage = global.sessionStorage || null; } catch (_) { storage = null; }
   const buffer = createBuffer({storage});
   if (typeof global.addEventListener === 'function' && typeof document !== 'undefined') install(global, buffer);
-  const api = {buffer, createBuffer, install, screenName, requestBody, supportText, previewModel, createReportDialog, LIMIT};
+  const api = {buffer, createBuffer, install, screenName, requestBody, supportText, pageLinks, previewModel, createReportDialog, LIMIT};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PhastaDiagnostics = api;
 })(typeof window !== 'undefined' ? window : globalThis);
