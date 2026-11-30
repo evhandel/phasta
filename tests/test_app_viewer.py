@@ -28,6 +28,19 @@ class AppViewerTests(unittest.TestCase):
                 self.assertEqual(response.headers.get_content_type(), 'text/html')
                 self.assertIn(b'/assets/viewer-loader.js', response.read())
 
+    def test_viewer_masthead_is_the_app_masthead(self):
+        import re
+        from app_core.viewer_page import WEB
+        app = (WEB / 'app.html').read_text(encoding='utf-8')
+        start = app.index('<div class="masthead">')
+        masthead = app[start:app.index('</button></div></div>', start) + len('</button></div></div>')]
+        document = comparison.render_app_viewer()
+        expected = masthead.replace('href="#', 'href="/#').replace('data-nav="library"', 'data-nav="library" aria-current="page"', 1)
+        self.assertIn(expected, document)
+        self.assertEqual(re.findall(r'data-nav="([a-z]+)"', document), ['library', 'tracks', 'device', 'settings'])
+        self.assertIn('id="communityAccountEntry"', document)
+        self.assertNotIn('href="#', document.split('<main>')[0])
+
     def test_dynamic_viewer_bootstraps_same_origin_without_embedded_samples(self):
         document = comparison.render_app_viewer()
         self.assertIn('/assets/viewer-loader.js', document)

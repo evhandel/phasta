@@ -753,6 +753,8 @@
     const returnPath=params.get('return')||'';
     $('settingsReturn').hidden=screen!=='settings'||!/^\/viewer\?/.test(returnPath)||returnPath.includes('\\');
     $('settingsReturn').dataset.returnPath=$('settingsReturn').hidden?'':returnPath;
+    // #account comes from the Account button on the analysis page: the library with the account window on top.
+    if(hash==='#account'){history.replaceState(null,'','#library');previousHash='#library';community.open('account');}
     // report=1 is removed from the URL, return=… (coming from the viewer) stays for "← Back to analysis".
     if(screen==='settings'&&params.get('report')==='1'){const kept=$('settingsReturn').dataset.returnPath?'#settings&return='+encodeURIComponent(returnPath):'#settings';history.replaceState(null,'',kept);previousHash=kept;reportUI?.open();}
     remember();

@@ -328,7 +328,7 @@ test('empty library hides the library chrome; the first session brings it back',
 });
 test('the masthead has no "On this Mac" indicator and a quiet Account button', () => {
   const fs=require('node:fs');const catalog=require('../web/i18n-shell.js');
-  for(const file of ['../web/app.html','../web/viewer-header.html','../web/app.css','../web/depot.css']){
+  for(const file of ['../web/app.html','../web/app.css','../web/depot.css']){
     const text=fs.readFileSync(require.resolve(file),'utf8');
     assert.doesNotMatch(text,/local-indicator|local-dot|На этом Mac/,file);
   }
@@ -338,15 +338,12 @@ test('the masthead has no "On this Mac" indicator and a quiet Account button', (
   assert.match(depot,/#communityAccountEntry \{\n  margin-left: auto;[^}]*border-color: transparent; background: transparent;/);
 });
 
-test('the analysis header has the same sections as the app header', () => {
-  // The lap analysis/comparison page has its own masthead (web/viewer-header.html); it must not lose sections.
+test('the analysis page reuses the app masthead and its Account button opens the account window', () => {
   const fs=require('node:fs');
-  const sections=file=>{const text=fs.readFileSync(require.resolve(file),'utf8');const nav=text.slice(text.indexOf('<nav'),text.indexOf('</nav>'));return [...nav.matchAll(/data-nav="([a-z]+)"/g)].map(match=>match[1]);};
-  const app=sections('../web/app.html');
-  assert.deepEqual(app,['library','tracks','device','settings']);
-  assert.deepEqual(sections('../web/viewer-header.html'),app);
-  const viewer=fs.readFileSync(require.resolve('../web/viewer-header.html'),'utf8');
-  for(const name of app)assert.ok(viewer.includes('href="/#'+name+'" data-nav="'+name+'"'),name);
+  assert.ok(!fs.existsSync(require.resolve('../web/app.html').replace('app.html','viewer-header.html')),'no separate viewer header');
+  const loader=fs.readFileSync(require.resolve('../web/viewer-loader.js'),'utf8'),app=fs.readFileSync(require.resolve('../web/app.js'),'utf8');
+  assert.match(loader,/getElementById\('communityAccountEntry'\)\?\.addEventListener\('click', \(\) => \{ location\.href = '\/#account'; \}\)/);
+  assert.match(app,/if\(hash==='#account'\)\{history\.replaceState\(null,'','#library'\);previousHash='#library';community\.open\('account'\);\}/);
 });
 
 test('the Settings screen stays lean: no eyebrow, subtitle or imagery card; short help lines', () => {

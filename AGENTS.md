@@ -45,7 +45,7 @@ LapScope / Race Studio Mac; внутренние имена `LAPSCOPE_*`, `LapSc
 | Библиотека, устройство, сессия, формы настроек | `web/app.html`, `web/app.js`, `web/app.css`, `app_core/viewer_settings.py` |
 | Карта, графики, курсор, пространственное сравнение и призраки | `web/comparison.js`, `web/comparison.html`, `web/comparison.css`, `web/depot.css`, `web/map-tiles.js` |
 | Общая виртуальная линия старта, исходные данные для пересчёта | `web/common-start.js`, `app_core/common_start.py` |
-| Просмотрщик внутри приложения и загрузка выбранных кругов | `app_core/viewer_page.py`, `web/viewer-loader.js`, `web/viewer-header.html` |
+| Просмотрщик внутри приложения и загрузка выбранных кругов | `app_core/viewer_page.py` (шапка — из `web/app.html`), `web/viewer-loader.js` |
 | Разбор файлов, подготовка кругов, автономные отчёты, RPM | `telemetry.py`, `comparison.py`, `rpm.py`, `temperatures.py` |
 | Wi-Fi-протокол и CLI MyChron | `mychron.py`, `vendor/mychron_wifi/` |
 | Переводы RU/EN | `web/i18n.js`, `web/i18n-shell.js`, `web/i18n-viewer.js` |

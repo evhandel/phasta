@@ -137,6 +137,8 @@
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = {MAX_LAPS, pairLoader, sourceLoader, combine, applySelection, defaultComparison, trackSessions, viewerSessions};
   if (typeof document === 'undefined') return;
+  // The masthead is the app's own (app_core/viewer_page.py); the account window lives on the app page.
+  document.getElementById('communityAccountEntry')?.addEventListener('click', () => { location.href = '/#account'; });
   async function boot() {
     const params = new URLSearchParams(location.search);
     const ids = [...new Set(params.getAll('session'))];
