@@ -26,6 +26,7 @@ AppKit + WKWebView (macos/Phasta/*.swift)
 | --- | --- |
 | Нативная оболочка, меню, пути | `macos/Phasta/App.swift`, `AppPaths.swift` |
 | Refresh token в Keychain (через оболочку) | `macos/Phasta/KeychainStore.swift`, `app_backend/native.py` |
+| Нативный «Вход с Apple» (лист → Auth0 token exchange) | `macos/Phasta/AppleSignIn.swift`, `app_core/community_auth.py` |
 | Wi-Fi к прибору (CoreWLAN), проба «Локальной сети» | `macos/Phasta/WiFiSetup.swift`, `LocalNetworkProbe.swift`, `docs/WIFI_SETUP.md` |
 | HTTP API / протокол запуска | `app_backend/api.py`, `app_backend/__main__.py` |
 | Библиотека, пути, миграция со старого ID | `app_core/library.py`, `paths.py`, `library_migration.py` |

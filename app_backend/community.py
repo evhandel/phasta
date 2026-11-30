@@ -143,7 +143,7 @@ def request(method, url, *, body=None, token=None, binary=False, limit=4*1024*10
 
 
 class Community:
-    def __init__(self, library, *, base=None, auth=None, native_browser=None, keychain=None):
+    def __init__(self, library, *, base=None, auth=None, native_browser=None, keychain=None, native_apple=None):
         self.library = library
         path = library.paths.root / "community.json"
         bundled = resources() / "community-public.json"
@@ -163,7 +163,7 @@ class Community:
                                   apple_enabled=settings.get("apple_enabled", False),
                                   audience=settings.get("audience", "https://api.phasta.local"),
                                   native_browser=native_browser if settings.get("native_auth") is True else None,
-                                  keychain=keychain)
+                                  keychain=keychain, native_apple=native_apple)
         self.auth = auth
         self.pending_db = library.paths.root / "community-requests.sqlite"
 
@@ -324,7 +324,7 @@ class Community:
             publication = str(UUID(match[1]))
             return self.remote(method, f"publications/{publication}/{match['action']}", body=body, token=self.auth.token())
         if method == "POST" and path == "login":
-            return self.auth.login(body.get("provider", "google"))
+            return self.auth.login(body.get("provider"))
         if method == "POST" and path == "logout":
             return self.auth.logout()
         if method == "GET" and path == "tracks":

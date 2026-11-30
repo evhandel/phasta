@@ -57,7 +57,7 @@
     const dialog = node('Dialog'), track = node('Track'), config = node('Config');
     const requestIds = new Map();
     let session, mode, tracks = [], auth = {}, signingIn = false, publishing = false;
-    let generation = 0, catalogGeneration = 0, timer, waitingSince = 0;
+    let generation = 0, catalogGeneration = 0, timer, waitingSince = 0, signingInWith = '';
     let tracksLoading = false, tracksNotice = '', tracksRetry = false;
     let afterLogin = null; // Действие, ради которого начат вход; выполняется после успешного входа.
 
@@ -131,7 +131,10 @@
       login();
     }
     function showAuth() {
-      node('Apple').hidden = auth.authenticated || !auth.providers?.includes('apple');
+      // «Вход с Apple» — основной способ (нативный лист у подписанных сборок), Google — мелкой ссылкой.
+      const apple = !auth.authenticated && !!auth.providers?.includes('apple');
+      node('Apple').hidden = !apple;
+      node('Login').classList.toggle('text-button', apple);
       node('Apple').disabled = signingIn || publishing || !auth.configured;
       node('Delete').hidden = !auth.authenticated;
       node('Delete').disabled = publishing || signingIn;
@@ -140,8 +143,9 @@
       if (!auth.authenticated) closeReportPanels();
       node('DeletionCheck').hidden = !auth.deletion_pending;
       node('Login').textContent = t(auth.authenticated ? 'Выйти' : 'Войти через Google');
-      const label = auth.authenticated ? 'Вход выполнен' : signingIn ? 'Заверши вход в системном браузере.' : !('configured' in auth) ? 'Проверка входа…' :
-        auth.configured ? 'Для публикации войди в аккаунт.' : 'Для входа через Google нужны Domain и Client ID приложения Phasta в Auth0.';
+      const waiting = signingInWith === 'apple' && auth.native_apple ? 'Подтверди вход в окне Apple.' : 'Заверши вход в открывшемся окне.';
+      const label = auth.authenticated ? 'Вход выполнен' : signingIn ? waiting : !('configured' in auth) ? 'Проверка входа…' :
+        auth.configured ? 'Для публикации войди в аккаунт.' : 'Для входа нужны Domain и Client ID приложения Phasta в Auth0.';
       node('Account').textContent = (auth.error && diagnostic(auth.error)) || t(label);
       updateControls();
     }
@@ -180,7 +184,7 @@
         }
       }, 900);
     }
-    async function login(provider = 'google') {
+    async function login(provider) {
       const token = generation;
       signingIn = true;
       updateControls();
@@ -192,6 +196,8 @@
           await loadAuth(token);
           if (token === generation && mode === 'browse') await loadPublications();
         } else {
+          provider = provider || auth.providers?.[0] || 'google';
+          signingInWith = provider;
           await api('community/login', {provider});
           if (token !== generation) return;
           waitingSince = Date.now();
@@ -203,7 +209,7 @@
         if (token === generation) { afterLogin = null; signingIn = false; showAuth(); node('Account').textContent = error.message; }
       }
     }
-    node('Login').addEventListener('click', () => login());
+    node('Login').addEventListener('click', () => login(auth.authenticated ? undefined : 'google'));
     node('Apple').addEventListener('click', () => login('apple'));
     node('Delete').addEventListener('click', () => { node('DeleteConfirm').hidden = false; node('DeleteCancel').focus(); });
     node('DeleteCancel').addEventListener('click', () => { node('DeleteConfirm').hidden = true; node('Delete').focus(); });

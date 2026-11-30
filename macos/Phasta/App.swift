@@ -22,6 +22,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var viewer: DropWebView!
     var authenticationSession: ASWebAuthenticationSession?
     var authenticationAttempt: String?
+    lazy var appleSignIn = AppleSignIn { [unowned self] in self.window }
     var backend: Process?
     var appPaths: AppPaths!
     var migrationTask: Process?
@@ -338,7 +339,8 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 }
             }
             backend = task; try task.run()
-            send(["token": token, "protocol": 1, "parent_pid": ProcessInfo.processInfo.processIdentifier, "keychain": 1])
+            send(["token": token, "protocol": 1, "parent_pid": ProcessInfo.processInfo.processIdentifier, "keychain": 1,
+                  "apple_native": AppleSignIn.available ? 1 : 0])
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
                 guard let self = self, self.origin == nil, !self.stopping else { return }
                 ShellDiagnostics.shared.record("backend", "Local service did not report its port within 30 seconds")
@@ -379,6 +381,21 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         }
     }
 
+    func signInWithApple(_ event: [String: Any]) {
+        guard let attempt = event["attempt"] as? String, (1...128).contains(attempt.count) else { return }
+        guard event["show"] as? Bool == true else { appleSignIn.cancel(attempt: attempt); return }
+        NSApp.activate(ignoringOtherApps: true)
+        appleSignIn.start(attempt: attempt) { [weak self] attempt, outcome in
+            var reply: [String: Any] = ["command": "apple_result", "attempt": attempt]
+            switch outcome {
+            case .code(let code): reply["code"] = code
+            case .canceled: reply["error"] = "canceled"
+            case .failed: reply["error"] = "failed"
+            }
+            self?.send(reply)
+        }
+    }
+
     func keychain(_ event: [String: Any]) {
         guard let request = event["request"] as? String, request.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return }
         guard let name = event["operation"] as? String, let operation = KeychainStore.Operation(rawValue: name),
@@ -415,6 +432,7 @@ final class PhastaApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any], event["protocol"] as? Int == 1 else { continue }
             if event["event"] as? String == "authentication" { authenticate(event); continue }
             if event["event"] as? String == "keychain" { keychain(event); continue }
+            if event["event"] as? String == "apple_signin" { signInWithApple(event); continue }
             guard origin == nil, let port = event["port"] as? Int, (1...65535).contains(port),
                   let url = URL(string: "http://127.0.0.1:\(port)") else { continue }
             origin = url

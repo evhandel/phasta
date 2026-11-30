@@ -72,7 +72,7 @@ release_dir=$(mktemp -d "$project_dir/dist/$release_prefix.XXXXXX")
 app_dir="$release_dir/Phasta.app"
 ditto dist/PhastaRuntime.app "$app_dir"
 xcrun swiftc -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "$project_dir/.cache/swift-modules" \
-  -framework AppKit -framework WebKit -framework Security -framework AuthenticationServices -framework CoreWLAN -framework CoreLocation -framework Network macos/Phasta/App.swift macos/Phasta/AppPaths.swift macos/Phasta/Diagnostics.swift macos/Phasta/KeychainStore.swift macos/Phasta/WiFiSetup.swift macos/Phasta/LocalNetworkProbe.swift -o "$app_dir/Contents/MacOS/Phasta"
+  -framework AppKit -framework WebKit -framework Security -framework AuthenticationServices -framework CoreWLAN -framework CoreLocation -framework Network macos/Phasta/App.swift macos/Phasta/AppleSignIn.swift macos/Phasta/AppPaths.swift macos/Phasta/Diagnostics.swift macos/Phasta/KeychainStore.swift macos/Phasta/WiFiSetup.swift macos/Phasta/LocalNetworkProbe.swift -o "$app_dir/Contents/MacOS/Phasta"
 "$python" - "$app_dir/Contents/Info.plist" "$sandbox_audit" "$app_version" "$build_number" <<'PY'
 import json, plistlib, sys
 from pathlib import Path

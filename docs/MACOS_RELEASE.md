@@ -48,8 +48,10 @@ App ID `io.github.evhandel.phasta` (Sign in with Apple включён). Созд
 `com.apple.application-identifier` и `com.apple.developer.team-identifier`;
 `phasta-backend` — только `app-sandbox` + `inherit`. Hardened runtime и timestamp
 в этом режиме не включаются: магазинную сборку Apple переподписывает сама.
-`com.apple.developer.applesignin` не нужен: вход идёт через
-ASWebAuthenticationSession и Auth0, а не через нативный API Apple.
+С 30.11.2026 добавляется и `com.apple.developer.applesignin`, если его даёт профиль:
+по нему оболочка показывает нативный лист «Вход с Apple» (`AppleSignIn.swift`) вместо
+веб-окна Auth0 ([подробности](LAP_SHARING.md#вход-и-apple-48)). Без профиля права нет,
+и вход через Apple идёт через ASWebAuthenticationSession.
 В Info.plist добавлена `LSApplicationCategoryType` (`public.app-category.sports`),
 обязательная для магазина; категорию карточки можно выбрать отдельно.
 

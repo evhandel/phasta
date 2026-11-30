@@ -99,7 +99,7 @@ class AuthFailureTests(unittest.TestCase):
         with self.assertRaises(CommunityError):
             driver.login('apple')
         driver.apple_enabled = True
-        self.assertEqual(driver.status()['providers'],['google','apple'])
+        self.assertEqual(driver.status()['providers'],['apple','google'])
 
 class NativeAuthTests(unittest.TestCase):
     def test_native_pkce_apple_callback_state_and_logout(self):
@@ -135,6 +135,84 @@ class NativeAuthTests(unittest.TestCase):
         self.assertEqual(driver.exchange.call_args.args[0]['redirect_uri'],NATIVE_CALLBACK)
         driver.logout()
         store.delete.assert_called_once()
+
+
+class NativeAppleTests(unittest.TestCase):
+    """Системный лист Sign in with Apple: код авторизации → Auth0 Token Exchange."""
+
+    def driver(self, apple):
+        store = Mock()
+        store.read.return_value = None
+        return DriverAuth('https://provider.invalid','native',store,apple_enabled=True,
+                          native_browser=Mock(),native_apple=apple)
+
+    def wait_done(self, driver):
+        import time
+        deadline = time.monotonic()+2
+        while driver.attempt and time.monotonic()<deadline:
+            time.sleep(.01)
+        self.assertIsNone(driver.attempt)
+
+    def test_default_login_uses_native_sheet_and_token_exchange(self):
+        import threading
+        from app_core.community_auth import APPLE_CODE, TOKEN_EXCHANGE
+        calls, opened = [], threading.Event()
+        def apple(show, attempt):
+            calls.append((show, attempt))
+            if show: opened.set()
+        driver = self.driver(apple)
+        driver.exchange = Mock(return_value='access')
+        self.assertTrue(driver.status()['native_apple'])
+        self.assertTrue(driver.login()['pending'])  # основной способ — Apple
+        self.assertTrue(opened.wait(2))
+        attempt = calls[0][1]
+        driver.native_browser.assert_not_called()
+        driver.apple_result('stale','foreign')
+        self.assertFalse(driver.native_event.is_set())
+        driver.apple_result(attempt,'apple-code')
+        self.wait_done(driver)
+        fields = driver.exchange.call_args.args[0]
+        self.assertEqual(fields['grant_type'],TOKEN_EXCHANGE)
+        self.assertEqual(fields['subject_token_type'],APPLE_CODE)
+        self.assertEqual(fields['subject_token'],'apple-code')
+        self.assertEqual(fields['scope'],'openid offline_access')
+        self.assertNotIn('nonce',fields)
+        self.assertEqual(calls[-1],(False,attempt))
+
+    def test_cancel_and_failure_report_errors_without_exchange(self):
+        import threading
+        for error, message in (('canceled','Вход отменён'),('failed','Не удалось войти через Apple')):
+            opened = threading.Event()
+            attempts = []
+            def apple(show, attempt):
+                attempts.append(attempt)
+                if show: opened.set()
+            driver = self.driver(apple)
+            driver.exchange = Mock()
+            driver.login('apple')
+            self.assertTrue(opened.wait(2))
+            driver.apple_result(attempts[0],'',error)
+            self.wait_done(driver)
+            driver.exchange.assert_not_called()
+            self.assertIn(message,driver.status()['error'])
+
+    def test_google_and_web_apple_without_native_sheet(self):
+        driver = self.driver(None)
+        self.assertFalse(driver.status()['native_apple'])
+        self.assertEqual(driver.status()['providers'],['apple','google'])
+        apple_off = DriverAuth('https://provider.invalid','native',Mock(),native_apple=Mock())
+        self.assertIsNone(apple_off.native_apple)  # без apple_enabled нативный лист не используется
+
+    def test_token_exchange_requires_refresh_token(self):
+        from app_core.community_auth import TOKEN_EXCHANGE
+        driver = self.driver(Mock())
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        with patch('app_core.community_auth.open_request', return_value=response), \
+             patch('app_core.community_auth.json.load', return_value={'access_token':'a','token_type':'Bearer','expires_in':60}):
+            with self.assertRaises(CommunityError):
+                driver.exchange({'grant_type':TOKEN_EXCHANGE,'subject_token':'x'})
 
 
 class PublicConfigurationTests(unittest.TestCase):

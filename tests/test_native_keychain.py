@@ -145,6 +145,66 @@ class BackendProtocolTests(unittest.TestCase):
                 process.wait(10)
                 process.stdout.close()
 
+    def test_native_apple_sheet_round_trip(self):
+        """apple_native: 1 → backend просит лист Apple, отмена приходит ошибкой входа без обмена."""
+        import queue
+        with tempfile.TemporaryDirectory() as data:
+            env = dict(os.environ, LAPSCOPE_DATA_DIR=data, PYTHONPATH=str(ROOT))
+            for key in ("AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "PHASTA_API_URL"):
+                env.pop(key, None)
+            process = subprocess.Popen([sys.executable, "-m", "app_backend", "--data-dir", data], cwd=ROOT, env=env,
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                # Из исходников встроенного community-public.json нет: включаем Apple локальной настройкой.
+                Path(data, "community.json").write_text(json.dumps({"apple_enabled": True}))
+                token = "b" * 64
+                process.stdin.write(json.dumps({"protocol": 1, "token": token, "parent_pid": os.getpid(),
+                                                "keychain": 1, "apple_native": 1}) + "\n")
+                process.stdin.flush()
+                port = json.loads(process.stdout.readline())["port"]
+                events = queue.Queue()
+
+                def shell():
+                    # Оболочка: на Keychain отвечает «пусто», события Apple отдаёт тесту.
+                    for line in process.stdout:
+                        event = json.loads(line)
+                        if event.get("event") == "keychain":
+                            process.stdin.write(json.dumps({"command": "keychain_result", "request": event["request"],
+                                                            "status": 0}) + "\n")
+                            process.stdin.flush()
+                        else:
+                            events.put(event)
+                threading.Thread(target=shell, daemon=True).start()
+
+                def call(method, path, body=None):
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+                    payload = json.dumps(body).encode() if body is not None else None
+                    connection.request(method, "/api/v1/community/" + path, body=payload,
+                                       headers={"Cookie": "lapscope_session=" + token, "Content-Type": "application/json"})
+                    response = connection.getresponse()
+                    result = (response.status, json.loads(response.read()))
+                    connection.close()
+                    return result
+
+                status, body = call("GET", "auth")
+                self.assertEqual(status, 200)
+                self.assertEqual(body["providers"][0], "apple")
+                self.assertTrue(body["native_apple"])
+                self.assertEqual(call("POST", "login", {})[1], {"pending": True})
+                shown = events.get(timeout=10)
+                self.assertEqual((shown["event"], shown["show"]), ("apple_signin", True))
+                process.stdin.write(json.dumps({"command": "apple_result", "attempt": shown["attempt"], "error": "canceled"}) + "\n")
+                process.stdin.flush()
+                closed = events.get(timeout=10)
+                self.assertEqual((closed["event"], closed["show"], closed["attempt"]), ("apple_signin", False, shown["attempt"]))
+                status, body = call("GET", "auth")
+                self.assertFalse(body["authenticated"])
+                self.assertIn("Вход отменён", body["error"])
+            finally:
+                process.stdin.close()
+                process.wait(10)
+                process.stdout.close()
+
 
 if __name__ == "__main__":
     unittest.main()

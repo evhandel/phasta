@@ -52,6 +52,10 @@ if profile:
     rights = plistlib.loads((entitlements / 'sandbox-audit-app.plist').read_bytes())
     rights.update({'com.apple.application-identifier': f'{team}.{bundle_id}',
                    'com.apple.developer.team-identifier': team})
+    # Нативный «Вход с Apple» (AppleSignIn.swift): право берём из профиля, иначе оболочка
+    # сама вернётся к веб-входу через ASWebAuthenticationSession.
+    if granted.get('com.apple.developer.applesignin'):
+        rights['com.apple.developer.applesignin'] = granted['com.apple.developer.applesignin']
     work = Path(tempfile.mkdtemp(prefix='phasta-entitlements.'))
     app_rights = work / 'app.plist'
     app_rights.write_bytes(plistlib.dumps(rights))

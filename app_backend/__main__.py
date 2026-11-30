@@ -71,6 +71,11 @@ def run_service(args):
     def community_browser(url, attempt):
         channel.emit({'event': 'authentication', 'url': url, 'attempt': attempt})
     api.community_browser = community_browser
+    if hello.get('apple_native') == 1:
+        # Оболочка подписана с правом Sign in with Apple: системный лист вместо веб-окна.
+        def community_apple(show, attempt):
+            channel.emit({'event': 'apple_signin', 'attempt': attempt, 'show': bool(show)})
+        api.community_apple = community_apple
     if hello.get('keychain') == 1:
         # Старые/тестовые контроллеры без моста получают токен только в памяти процесса.
         api.native_keychain = channel
@@ -99,6 +104,11 @@ def run_service(args):
                             # keychain_result, который приходит только через этот поток.
                             threading.Thread(target=api.community.auth.native_callback,
                                              args=(callback, attempt), daemon=True).start()
+                    if request.get('command') == 'apple_result' and api.community is not None:
+                        attempt, code, error = request.get('attempt'), request.get('code', ''), request.get('error', '')
+                        if isinstance(attempt, str) and isinstance(code, str) and isinstance(error, str):
+                            threading.Thread(target=api.community.auth.apple_result,
+                                             args=(attempt, code, error), daemon=True).start()
                     if request.get('command') == 'import':
                         selected = request.get('paths')
                         if not isinstance(selected, list) or not selected or not all(isinstance(p, str) for p in selected):

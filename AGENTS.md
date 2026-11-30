@@ -31,6 +31,7 @@ LapScope / Race Studio Mac; внутренние имена `LAPSCOPE_*`, `LapSc
 | --- | --- |
 | Окно macOS, меню, диалоги файлов, запуск backend | `macos/Phasta/App.swift` |
 | Refresh token в Keychain (оболочка ↔ backend) | `macos/Phasta/KeychainStore.swift`, `app_backend/native.py` |
+| Нативный «Вход с Apple» (лист → Auth0 token exchange) | `macos/Phasta/AppleSignIn.swift`, `app_core/community_auth.py` |
 | Список Wi-Fi, Location-разрешение и подключение через CoreWLAN; проба разрешения «Локальная сеть» перед поиском | `macos/Phasta/WiFiSetup.swift`, `macos/Phasta/LocalNetworkProbe.swift`, `docs/WIFI_SETUP.md` |
 | Локальный HTTP API и протокол запуска | `app_backend/api.py`, `app_backend/__main__.py` |
 | Библиотека SQLite, параметры сессии, пути | `app_core/library.py`, `app_core/session_info.py`, `app_core/paths.py` |

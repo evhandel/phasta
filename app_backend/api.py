@@ -153,7 +153,8 @@ class API:
                         with community_lock:
                             if api.community is None:
                                 api.community = Community(api.library, native_browser=getattr(api, "community_browser", None),
-                                                          keychain=getattr(api, "native_keychain", None))
+                                                          keychain=getattr(api, "native_keychain", None),
+                                                          native_apple=getattr(api, "community_apple", None))
                         result = api.community.route(method, path.removeprefix('/api/v1/community/'),
                                      urlsplit(self.path).query, self.body() if method != 'GET' else {})
                         return self.send(200, result)

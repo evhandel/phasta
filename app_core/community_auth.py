@@ -19,6 +19,10 @@ CALLBACK = "http://127.0.0.1:43821/callback"
 AUDIENCE = "https://api.phasta.local"
 NATIVE_CALLBACK = "io.github.evhandel.phasta://auth/callback"
 REVOKE_TIMEOUT = 5  # «Выйти» не должен надолго зависать без сети
+# Нативный «Вход с Apple»: код авторизации Apple обменивается на токены Auth0
+# (Native Social Login, Token Exchange). Нужен Device Settings → Native Social Login.
+TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+APPLE_CODE = "http://auth0.com/oauth/token-type/apple-authz-code"
 
 
 class CommunityError(Exception):
@@ -85,9 +89,13 @@ class KeychainItem:
 
 class DriverAuth:
     def __init__(self, issuer, client_id, store=None, browser=None, *, apple_enabled=False, audience=AUDIENCE, native_browser=None,
-                 keychain=None):
+                 keychain=None, native_apple=None):
         self.native_browser = native_browser
+        # native_apple(True/False, attempt): открыть/закрыть системный лист Sign in with Apple
+        # в оболочке; есть только у сборок с правом com.apple.developer.applesignin.
+        self.native_apple = native_apple if apple_enabled is True else None
         self.native_reply = None
+        self.native_error = ""
         self.native_event = threading.Event()
         self.apple_enabled = apple_enabled is True
         self.audience = audience
@@ -123,6 +131,10 @@ class DriverAuth:
             exc.close()
             if code == "invalid_grant" and fields["grant_type"] == "refresh_token":
                 self.store.delete()
+            if fields["grant_type"] == TOKEN_EXCHANGE:
+                # Код ошибки Auth0 не секретен и помогает отличить настройку tenant от сбоя Apple.
+                from app_core.diagnostics import ERRORS
+                ERRORS.record("sign-in", f"Apple token exchange failed: HTTP {exc.code} {code[:64]}")
             if exc.code >= 500 or exc.code == 429:
                 raise CommunityError("Не удалось связаться с провайдером входа.") from None
             self.access, self.expiry = None, 0
@@ -136,7 +148,7 @@ class DriverAuth:
             raise CommunityError("Провайдер вернул некорректный ответ.", 401)
         if result.get("refresh_token"):
             self.store.write(result["refresh_token"])
-        elif fields["grant_type"] == "authorization_code":
+        elif fields["grant_type"] in ("authorization_code", TOKEN_EXCHANGE):
             raise CommunityError("Auth0 не выдал refresh token. Проверьте Allow Offline Access.", 401)
         self.access = result["access_token"]
         self.expiry = time.monotonic() + int(result.get("expires_in", 60))
@@ -157,24 +169,31 @@ class DriverAuth:
                 raise CommunityError("Для публикации войдите в аккаунт.", 401)
             return None
 
+    def providers(self):
+        # Первый — основной способ входа («Войти и опубликовать» использует его).
+        return (["apple"] if self.apple_enabled else []) + ["google"]
+
     def status(self):
         with self.lock:
-            providers = ['google'] + (['apple'] if self.apple_enabled else [])
+            providers = self.providers()
             try:
                 active = bool(self.token(False))
             except CommunityError as exc:
                 return dict(providers=providers, configured=self.configured, authenticated=False, pending=False, error=str(exc))
             return dict(providers=providers, configured=self.configured, authenticated=active,
-                        pending=bool(self.attempt), error=self.error)
+                        pending=bool(self.attempt), error=self.error, native_apple=bool(self.native_apple))
 
-    def login(self, provider="google"):
-        if provider not in (["google", "apple"] if self.apple_enabled else ["google"]):
+    def login(self, provider=None):
+        provider = provider or self.providers()[0]
+        if provider not in self.providers():
             raise CommunityError("Этот способ входа ещё не настроен.", 422)
         with self.lock:
             if not self.configured:
-                raise CommunityError("Вход через Google ожидает настройки Auth0.", 503)
+                raise CommunityError("Вход ожидает настройки Auth0.", 503)
             if self.attempt:
                 return {"pending": True}
+            if provider == "apple" and self.native_apple:
+                return self.login_apple()
             if self.native_browser:
                 return self.login_native(provider)
             state = secrets.token_urlsafe(32)
@@ -253,6 +272,49 @@ class DriverAuth:
                 return
             self.native_reply = params.get("code", [""])[0] if valid else ""
             self.native_event.set()
+
+    def apple_result(self, attempt, code="", error=""):
+        """Ответ оболочки на системный лист Apple: код авторизации или причина отказа."""
+        with self.lock:
+            if not self.attempt or attempt != self.attempt or not self.native_apple:
+                return
+            self.native_reply = code if isinstance(code, str) and 1 <= len(code) <= 4096 else ""
+            self.native_error = error if error in ("canceled", "failed") else ""
+            self.native_event.set()
+
+    def login_apple(self):
+        state = secrets.token_urlsafe(32)
+        self.attempt, self.error, self.native_reply, self.native_error = state, "", None, ""
+        self.native_event.clear()
+
+        def run():
+            try:
+                self.native_apple(True, state)
+                self.native_event.wait(300)
+                with self.lock:
+                    if self.attempt != state:
+                        return
+                    if not self.native_reply:
+                        raise CommunityError("Не удалось войти через Apple. Повторите попытку." if self.native_error == "failed"
+                                             else "Вход отменён или время ожидания истекло.", 401)
+                    # Без nonce и без имени/почты: Phasta запрашивает у Apple только вход.
+                    self.exchange(dict(grant_type=TOKEN_EXCHANGE, subject_token=self.native_reply,
+                                       subject_token_type=APPLE_CODE, audience=self.audience,
+                                       scope="openid offline_access"))
+            except Exception as exc:
+                with self.lock:
+                    if self.attempt == state:
+                        self.error = str(exc) if isinstance(exc, CommunityError) else "Не удалось открыть окно входа Apple."
+            finally:
+                with self.lock:
+                    if self.attempt == state:
+                        self.attempt = None
+                try:
+                    self.native_apple(False, state)  # закрыть лист, если он ещё открыт
+                except Exception:
+                    pass
+        threading.Thread(target=run, daemon=True).start()
+        return {"pending": True}
 
     def login_native(self, provider):
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
