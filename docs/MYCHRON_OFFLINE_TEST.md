@@ -8,7 +8,7 @@
 ## Что делать
 
 1. **До переключения сети** найдите в Finder файл
-   `/Users/eugene/dev/race-studio-mac/scripts/MyChron-Offline-Test.command`.
+   `<репозиторий>/scripts/MyChron-Offline-Test.command`.
    Оставьте эту инструкцию открытой. Можно сразу открыть файл двойным щелчком:
    он остановится на вопросе о подключении, не начиная поиск.
 2. Включите MyChron и его Wi-Fi. Закройте другие приложения, работающие с
@@ -48,13 +48,13 @@
 - **Запуск двойным щелчком не сработал:** откройте Терминал и выполните:
 
   ```sh
-  /Users/eugene/dev/race-studio-mac/scripts/MyChron-Offline-Test.command
+  <репозиторий>/scripts/MyChron-Offline-Test.command
   ```
 
 ## Где лежат результаты
 
 Последний обычный запуск доступен через
-`/Users/eugene/dev/race-studio-mac/reports/offline-mychron-test/latest/`.
+`<репозиторий>/reports/offline-mychron-test/latest/`.
 Это ссылка на уникальную папку внутри:
 
 ```text
