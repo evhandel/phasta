@@ -241,13 +241,19 @@ Auth0/Google/Apple в ASWebAuthenticationSession этой работой не п
   в буфер ошибок для «Сообщить о проблеме».
 - Пользователь Auth0 тот же `apple|<sub>`, что и при веб-входе: `sub` Apple один
   на команду разработчика для App ID и связанного Services ID.
-- **Нужно в Auth0** (Applications → «Phasta» → Settings → Advanced Settings →
-  Device Settings): в блоке iOS — Team ID `D432VT9UNX` и App ID
-  `io.github.evhandel.phasta`; в Native Social Login — включить
-  «Enable Sign In with Apple». Connection `apple` остаётся прежней (ключ, Key ID,
-  Team ID). Без этого обмен кода отвечает 4xx, и вход через Apple в подписанной
-  сборке показывает «Авторизация не удалась». Порядок — в phasta-cloud
-  `docs/SERVICE.md`. [Auth0: Sign In with Apple для нативных приложений](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/apple-native)
+- **Настроено в Auth0 30.11.2026** (приложение «Phasta»): вкладка URLs →
+  Application IDs → iOS — Team ID `D432VT9UNX`, App ID `io.github.evhandel.phasta`
+  (сначала их, иначе переключатель не сохраняется: «The app bundle identifier is
+  required…»); затем Settings → Advanced Settings → Device Settings → Native Social
+  Login → «Enable Sign In with Apple». Connection `apple` прежняя. Без этого обмен
+  отвечает `403 unauthorized_client` («…apple-authz-code is not enabled for this
+  client»), и вход показывает «Авторизация не удалась». Порядок — в phasta-cloud
+  `docs/SERVICE.md`.
+- **Проверено 30.11.2026** в подписанной профилем Development сборке 0.3.3 (13)
+  в Sandbox на временной библиотеке: «Вход с Apple» → системный лист → Touch ID →
+  вход выполнен (~10 с после подтверждения), «Выйти» снимает вход. Отмена и закрытие
+  листа выходом проверены отдельно. Не проверены магазинная/TestFlight-сборка и
+  английский интерфейс macOS у листа. [Auth0: Sign In with Apple для нативных приложений](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/apple-native)
 
 **Настроено 24.11.2026 (веб-вариант через Auth0):**
 
