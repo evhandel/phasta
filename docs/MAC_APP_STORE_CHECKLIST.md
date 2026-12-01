@@ -516,7 +516,7 @@ App Sandbox обязателен для Mac App Store; требования к �
   `dist/app-store-screenshots/` (вне Git), снимаются заново `scripts/app-store-screenshots.sh`;
   порядок и состав — [APP_STORE_LISTING.md](APP_STORE_LISTING.md#скриншоты). Атрибуция Esri на
   спутниковом кадре видна. Иконка для Mac App Store берётся из сборки: `Phasta.icns` содержит
-  16–512 pt, включая 512@2x (1024×1024). В App Store Connect скриншоты ещё не загружены.
+  32, 256 и 512 pt с @2x, включая 512@2x (1024×1024). В App Store Connect скриншоты ещё не загружены.
 - [ ] Добавить Support URL, Privacy Policy URL, сведения об авторских правах и
   контакт для App Review; проверить доступность страниц без входа.
   30.11.2026: адреса опубликованы (см. карточку выпуска), copyright — в APP_STORE_LISTING.md.
