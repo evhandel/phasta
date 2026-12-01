@@ -6,7 +6,8 @@ map terms. If both contact fields are empty (or the value failed
 validation), the interface shows neutral text without an address, and the report writes
 «not configured». Only public values go here (an address for users
 or an HTTPS support page), no tokens or private addresses.
-The cloud service keeps its own address separately (`SUPPORT_EMAIL`, `/v1/policy`).
+The community section reads it through the local `/api/v1/support` too, so no cloud request
+is needed. The cloud keeps its own copy (`SUPPORT_EMAIL`, `/v1/policy`) for older clients.
 """
 import re
 from urllib.parse import urlsplit

@@ -17,7 +17,6 @@ window.fetch = async (url, options = {}) => {
   calls.push([path, options.method || 'GET']);
   const json = (data, status=200) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}});
   if (path === 'auth') return json({authenticated:signedIn,configured:true,providers:['apple'],deletion_pending:deletion !== 'none' && deletion !== 'complete'});
-  if (path === 'policy') return json({support_email:''});
   if (path === 'logout') { signedIn = false; return json({authenticated:false}); }
   if (path === 'account') {
     if (outage) return json({error:{message:'Сервис обмена недоступен. Проверьте подключение и повторите попытку.'}},503);
@@ -38,6 +37,11 @@ const before = await (await originalFetch('/api/v1/sessions')).json();
 document.getElementById('communityAccountEntry').click();
 await waitFor(() => !byId('Delete').hidden, 'signed-in account');
 if (!byId('Apple').hidden) throw Error('Unconfigured Apple login visible');
+// The support contact is built into the app: shown from the local /api/v1/support, no cloud call.
+const support = await (await originalFetch('/api/v1/support')).json();
+if (!support.email) throw Error('Built-in support e-mail is missing');
+await waitFor(() => byId('Support').textContent.includes(support.email), 'built-in support contact');
+if (calls.some(([path]) => path === 'policy')) throw Error('Community asked the cloud for the support contact');
 byId('Delete').click();
 if (byId('DeleteConfirm').hidden) throw Error('No deletion confirmation');
 byId('DeleteCancel').click();

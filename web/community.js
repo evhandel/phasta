@@ -250,11 +250,13 @@
         if (mode === 'browse') await loadPublications(t('Блокировки сброшены.'));
       } catch (error) { setStatus(error.message); }
     });
-    async function loadPolicy(token) {
+    // The contact is built into the app (app_core/support.py via the local /api/v1/support),
+    // so the community section shows it without a cloud request and while the cloud is down.
+    async function loadSupport(token) {
       try {
-        const policy = await api('community/policy');
+        const support = await api('support');
         if (token !== generation) return;
-        node('Support').textContent = policy.support_email ? t('Поддержка и жалобы: {email}', {email:policy.support_email}) : t('Публичный контакт поддержки ещё не настроен.');
+        node('Support').textContent = support.email ? t('Поддержка и жалобы: {email}', {email:support.email}) : t('Публичный контакт поддержки ещё не настроен.');
       } catch (_) { if (token === generation) node('Support').textContent = t('Контакт поддержки сейчас недоступен.'); }
     }
 
@@ -445,7 +447,7 @@
       node('DeleteConfirm').hidden = true;
       node('DeletionStatus').textContent = '';
       showAuth();
-      loadPolicy(token);
+      loadSupport(token);
       if (next === 'account') {
         updateControls();
         dialog.showModal();
