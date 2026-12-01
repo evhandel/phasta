@@ -74,6 +74,45 @@ App ID `io.github.evhandel.phasta` (Sign in with Apple включён). Созд
   ещё не проходил: в Xcode 27.1 нет `altool`, проверка — приложением Transporter
   (Verify) после создания карточки в App Store Connect.
 
+## Sandbox на коде сборки 1.0 (15) — 01.12.2026
+
+Магазинная сборка (Apple Distribution) локально не запускается, поэтому проверялась
+dev-копия того же кода: `build-macos.sh --version 1.0 --build-number 15 --profile
+<Phasta Development> --identity 'Apple Development: …'` → `dist/signed.jq9m5b/Phasta.app`.
+Код совпадает со сборкой 15 (`aefc218`; после неё менялись только документы и скрипт
+скриншотов); entitlements оболочки и `phasta-backend` совпадают с магазинным
+`dist/signed.PfEdtP` за вычетом ключей профиля. При сборке прошли 294 Python-теста,
+JS-тесты и нативные Wi-Fi-проверки без радио; `codesign --verify --deep --strict` — ok.
+macOS 26.6.2.
+
+| Проверка | Результат |
+| --- | --- |
+| Запуск, health, сеть | HTTP 200, en0 определён; после выхода `phasta-backend` не остаётся |
+| Повторный разбор демо (worker + libxrk) | `completed` за 15,7 с, 13 кругов без изменений |
+| Пересчёт секторов | `ready`; theoretical 0:54.738, best 0:54.878 — как в эталоне демо |
+| Облако | `community/auth`, `policy`, `tracks` — 200 (3 трассы), нативный «Вход с Apple» включён |
+| Подложка ArcGIS | `ui-smoke-arcgis-live.js` в просмотрщике: тайлы, зум, атрибуция Esri, телеметрия поверх |
+| Keychain | `--keychain-self-test`: `dataProtection=true`, все операции 0, без запросов |
+| Первый запуск (LaunchServices) | Лист «Настроить библиотеку» → «Начать с новой» |
+| Импорт NSOpenPanel | Внешний `a_0252.xrz` без манифеста — `ready`, SHA-256 совпал |
+| Экспорт NSSavePanel | HTML-отчёт сохранён вне контейнера |
+| Разрешения | Появились запросы Location и Local Network; при отключённой Location окно Wi-Fi объясняет, что делать, после включения работает |
+| CoreWLAN | Окно Wi-Fi Phasta показало сети и подключило Mac к Wi-Fi MyChron |
+| Настоящий MyChron | Поиск: `10.0.0.1`, `aim_hello`; список; скачан `a_0251.xrz` (1 165 613 байт = размер в списке), SHA-256 совпал с манифестом, сессия `ready` |
+
+Автоматические проверки запускались из Terminal (Local Network для них разрешена
+автоматически, TN3179); ручные — пользователем через `open -n --env LAPSCOPE_DATA_DIR=…`,
+то есть с обычными системными запросами. Обе библиотеки — новые, в контейнере
+`io.github.evhandel.phasta/Data/{sandbox,manual}-15-*`; рабочая библиотека не использовалась.
+
+Не проверено: отказ и повтор Local Network (на macOS 26.6 разрешение не сбрасывается —
+нужна чистая учётная запись или VM), «Сохранить оригинал» на этой подписи (проверено
+18.11.2026 в ad-hoc Sandbox), Keychain при обновлении поверх магазинной версии и реальный
+вход, Transporter Verify сборки 15, бинарник после переподписи Apple (только из TestFlight/App
+Store). `community/policy` из production отдаёт пустой `support_email`; приложение берёт
+адрес из `SUPPORT_EMAIL`. Доказательства: `reports/sandbox-15-2026-12-01/`
+(`acceptance.json`, снимки, JSON проверок, entitlements, журнал сборки).
+
 ## Версия и номер сборки — 23.11.2026
 
 Маркетинговая версия и последний номер сборки, загруженный в App Store Connect,
