@@ -35,6 +35,14 @@ class MyChronError(Exception):
     pass
 
 
+class MyChronTransientError(MyChronError):
+    """The connection dropped or the device answered out of step with this request.
+
+    Seen on a MyChron 6 right after another connection was closed or cut off: a reply that
+    belongs to the previous connection, or a reset in the first second. A fresh connection
+    after a short pause works, so the app retries these (app_core/device_service.py)."""
+
+
 def frame(tag, payload):
     return (b"<h" + tag + struct.pack("<I", len(payload)) + b"\0>" + payload
             + b"<" + tag + struct.pack("<H", sum(payload) & 0xffff) + b">")
@@ -93,13 +101,16 @@ class RunLog:
 
 class Client:
     def __init__(self, host, log, timeout=10, keepalive=True, port=2000, udp_port=36002,
-                 source_ip=None):
+                 source_ip=None, checkpoint=None):
         self.host, self.port, self.udp_port = host, port, udp_port
         self.log, self.timeout, self.keepalive = log, timeout, keepalive
         self.tcp = self.udp = self.worker = None
         self.stop = threading.Event()
         self.last_status = None
         self.source_ip = source_ip
+        # checkpoint() runs between complete request/reply exchanges and may raise to stop
+        # cleanly: the device never sees the socket vanish in the middle of a reply.
+        self.checkpoint = checkpoint
 
     def __enter__(self):
         try:
@@ -110,7 +121,7 @@ class Client:
             self.send(HELLO)
             reply = self.receive()
             if len(reply) != 8 or reply[4:6] != b"\x06\x09":
-                raise MyChronError(f"Неизвестный HELLO: {reply.hex()}")
+                raise MyChronTransientError(f"Неизвестный HELLO: {reply.hex()}")
             if self.keepalive:
                 self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 self.udp.bind((self.tcp.getsockname()[0], 0))
@@ -165,7 +176,7 @@ class Client:
             self.tcp.settimeout(remaining)
             block = self.tcp.recv(size - len(data))
             if not block:
-                raise MyChronError("Прибор закрыл соединение до завершения ответа")
+                raise MyChronTransientError("Прибор закрыл соединение до завершения ответа")
             self.log.wire("rx", block)
             data.extend(block)
         return bytes(data)
@@ -174,7 +185,8 @@ class Client:
         deadline = time.monotonic() + self.timeout
         header = self._exact(12, deadline)
         if header[:2] != b"<h" or header[11:] != b">":
-            raise MyChronError(f"Неизвестный заголовок кадра: {header.hex()}")
+            # Out of step with the stream (for example the tail of a previous reply): not data corruption.
+            raise MyChronTransientError(f"Неизвестный заголовок кадра: {header.hex()}")
         tag, size = header[2:6], struct.unpack_from("<I", header, 6)[0]
         if tag != b"STCP" or size > MAX_FRAME:
             raise MyChronError(f"Неожиданный кадр: tag={tag!r}, size={size}")
@@ -189,13 +201,16 @@ class Client:
     def transfer(self, request, output, expected_size=None, progress=False, on_bytes=None):
         # on_bytes(received, total) is called after the header and after each verified
         # block; read-only, the device gets the same offset acknowledgements.
+        if self.checkpoint:
+            self.checkpoint()
         self.send(request)
         h1 = self.receive()
         if len(h1) != 64 or h1[8:12] != request[20:24]:
-            raise MyChronError("Первый заголовок не подтверждает запрошенную команду")
+            # A reply to some other request: the device is still answering a previous connection.
+            raise MyChronTransientError("Первый заголовок не подтверждает запрошенную команду")
         h2 = self.receive()
         if len(h2) != 64:
-            raise MyChronError(f"Неизвестный заголовок передачи: {len(h2)} байт")
+            raise MyChronTransientError(f"Неизвестный заголовок передачи: {len(h2)} байт")
         total = struct.unpack_from("<I", h2, 16)[0]
         if total > MAX_TRANSFER:
             raise MyChronError(f"Размер {total} превышает лимит {MAX_TRANSFER}")
@@ -208,6 +223,8 @@ class Client:
         if on_bytes:
             on_bytes(0, total)
         while offset < total:
+            if self.checkpoint:
+                self.checkpoint()
             self.send(frame(b"STCP", struct.pack("<I", offset)))
             chunk = self.receive()
             if len(chunk) < 5:

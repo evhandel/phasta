@@ -134,6 +134,24 @@ test('after a successful Wi-Fi connection the device search waits for fresh Wi-F
   assert.equal(wifiAutoDiscoveryStep({wifiFresh:false,address:null,previous:null,elapsed:WIFI_AUTO_DISCOVERY_WAIT_MS}),'search');
   assert.ok(WIFI_SAME_ADDRESS_MS<WIFI_AUTO_DISCOVERY_WAIT_MS);
 });
+test('the Wi-Fi connection path never starts a second search while one is already running', () => {
+  // 01.12.2026, MyChron 6: the periodic Wi-Fi refresh started a search before the window reported the connection,
+  // the connection path started another 0.35 s later, and the list cancelled it mid-exchange with the device.
+  const {wifiAutoDiscoveryStep,WIFI_AUTO_DISCOVERY_WAIT_MS}=require('../web/app.js');
+  const ready={wifiFresh:true,previous:'192.168.1.20',address:'10.0.0.2',elapsed:0};
+  assert.equal(wifiAutoDiscoveryStep({...ready,deviceBusy:true}),'wait');
+  // Even the 20 s limit does not start a parallel search.
+  assert.equal(wifiAutoDiscoveryStep({wifiFresh:false,address:null,elapsed:WIFI_AUTO_DISCOVERY_WAIT_MS,deviceBusy:true}),'wait');
+  // The running search reached the device on this network: done, no new search.
+  assert.equal(wifiAutoDiscoveryStep({...ready,deviceFound:true}),'done');
+  assert.equal(wifiAutoDiscoveryStep({...ready,deviceBusy:false,deviceFound:false}),'search');
+  const source=require('node:fs').readFileSync(require.resolve('../web/app.js'),'utf8');
+  const tick=source.slice(source.indexOf('async function wifiAutoDiscoveryTick'));
+  const body=tick.slice(0,tick.indexOf('\n  }\n'));
+  assert.match(body,/const deviceBusy=pendingDeviceRequests>0\|\|deviceJobs\.size>0\|\|localNetwork!==null;/);
+  assert.match(body,/deviceBusy,deviceFound:!!\(listedHost\|\|knownDevices\.length\)\}\);/);
+  assert.match(body,/if\(next==='done'\)\{cancelWifiAutoDiscovery\(\);return;\}/);
+});
 test('a single device found in the AiM network is connected automatically; several stay a user choice', () => {
   const {autoConnectHost}=require('../web/app.js');
   assert.equal(autoConnectHost([{host:'192.168.0.1',status:'aim_hello'}]),'192.168.0.1');
@@ -189,7 +207,7 @@ test('successful Wi-Fi connection starts the same device search as the Find devi
   // Shell event after connecting → wait for an address → findDevice(false), like the «Найти прибор» button.
   assert.match(source,/global\.addEventListener\('lapscope-wifi-connected',\(\)=>\{/);
   const tick=source.slice(source.indexOf('async function wifiAutoDiscoveryTick'));
-  assert.match(tick.slice(0,tick.indexOf('\n  }\n')),/wifiAutoDiscoveryStep\([\s\S]*?\)==='wait'[\s\S]*findDevice\(false\);$/);
+  assert.match(tick.slice(0,tick.indexOf('\n  }\n')),/const next=wifiAutoDiscoveryStep\([\s\S]*?if\(next==='wait'\)[\s\S]*findDevice\(false\);$/);
   assert.match(source,/\['discover',false\],\['retryDiscovery',false\],\['fullDiscovery',true\]\]\)\$\(id\)\.addEventListener\('click',\(\)=>withPermissionsNotice\(\(\)=>findDevice\(full\)\)\)/);
   // While waiting for an address the device buttons are locked; reopening the Wi-Fi window cancels the wait.
   assert.match(source,/localNetwork\?\.state === 'checking' \|\| wifiAutoDiscovery !== null/);

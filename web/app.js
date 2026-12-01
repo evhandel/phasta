@@ -342,9 +342,14 @@
   // from the old network — it is accepted only via WIFI_SAME_ADDRESS_MS. After WIFI_AUTO_DISCOVERY_WAIT_MS
   // the search starts anyway and reports the reason itself (for example, "no IPv4").
   const WIFI_AUTO_DISCOVERY_WAIT_MS = 20000, WIFI_SAME_ADDRESS_MS = 5000;
-  // auto: {address, previous, elapsed, wifiFresh} → 'wait' | 'search'. Data only, no DOM.
+  // auto: {address, previous, elapsed, wifiFresh, deviceBusy, deviceFound} → 'wait' | 'search' | 'done'. Data only, no DOM.
+  // deviceBusy — a search, list or download is already running (or the "Local Network" probe is); deviceFound —
+  // it already reached the device on this network. The periodic Wi-Fi refresh can see the AIM network and start
+  // the search before the window reports the connection; a second search then broke the device's exchange with
+  // the first one (01.12.2026, MyChron 6), so the connection path waits for that work instead of duplicating it.
   function wifiAutoDiscoveryStep(auto) {
-    if (!auto) return 'wait';
+    if (!auto || auto.deviceBusy) return 'wait';
+    if (auto.deviceFound) return 'done';
     if (auto.elapsed >= WIFI_AUTO_DISCOVERY_WAIT_MS) return 'search';
     if (!auto.wifiFresh || !auto.address) return 'wait';
     if (auto.address === auto.previous && auto.elapsed < WIFI_SAME_ADDRESS_MS) return 'wait';
@@ -1519,8 +1524,14 @@
     try{networkData=await api('network');networkError=null;address=networkData?.address||null;}catch(error){networkError=error;}
     renderNetwork();
     if(auto!==wifiAutoDiscovery)return;
-    if(wifiAutoDiscoveryStep({...auto,address,elapsed:Date.now()-auto.started})==='wait'){
-      $('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');renderDeviceStep();
+    const deviceBusy=pendingDeviceRequests>0||deviceJobs.size>0||localNetwork!==null;
+    const next=wifiAutoDiscoveryStep({...auto,address,elapsed:Date.now()-auto.started,deviceBusy,deviceFound:!!(listedHost||knownDevices.length)});
+    // The search started by another path already reached the device on this network: nothing more to do.
+    if(next==='done'){cancelWifiAutoDiscovery();return;}
+    if(next==='wait'){
+      // Waiting for a search that is already running: show it, not "waiting for an address".
+      if(deviceBusy){if(deviceFlow==='network')setDeviceFlow('device');}
+      else{$('deviceStatus').textContent=t('Wi-Fi подключён. Ждём IP-адрес в сети прибора…');renderDeviceStep();}
       wifiAutoDiscoveryTimer=setTimeout(wifiAutoDiscoveryTick,700);return;
     }
     findDevice(false);

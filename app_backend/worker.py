@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 import threading
 import time
@@ -65,8 +66,11 @@ def main():
             tracker.report(1)
             result = {'output': str(output), 'summary': summary}
         else:
-            from app_core.device_service import execute
-            result = execute(request)
+            from app_core import device_service
+            # Cancellation (AnalysisService.worker sends SIGTERM): finish the current exchange and close
+            # the connection in order instead of dying mid-reply; the parent kills after a few seconds anyway.
+            signal.signal(signal.SIGTERM, lambda signum, frame: device_service.STOP.set())
+            result = device_service.execute(request)
         write_json(stage / 'result.json', result)
         return 0
     except Exception as exc:

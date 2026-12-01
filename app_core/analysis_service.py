@@ -1,5 +1,6 @@
 """Crash isolation: every decoder/device operation runs in a child process."""
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,14 @@ from .session_info import recording_sort_key
 
 
 # Live download progress fields that go into the job status and the API.
-TRANSFER_FIELDS = ('current', 'current_bytes', 'current_size', 'bytes_done', 'bytes_total')
+# device_retries: silent reconnects after a transient device error (device_service.RETRY_DELAYS).
+TRANSFER_FIELDS = ('current', 'current_bytes', 'current_size', 'bytes_done', 'bytes_total', 'device_retries')
+
+# Worker kinds that talk to the device. MyChron serves one connection at a time, so these never overlap.
+DEVICE_KINDS = frozenset({'discovery', 'list', 'download'})
+# Quiet time for the device after a device worker was cancelled or failed, before the next connection
+# (01.12.2026: a list started right after a cancelled search got a reply meant for the search).
+DEVICE_SETTLE_AFTER_ABORT = 1.0
 
 # Share of one recording: copy into the library -> worker -> publish. Copying and
 # publishing take hundredths of a second; the main time is the worker (see analysis_progress).
@@ -33,8 +41,31 @@ class AnalysisService:
     def __init__(self, library):
         self.library = library
         self.paths = library.paths
+        self.device_lock = threading.Lock()
+        self.device_ready_at = 0.0
+
+    @contextlib.contextmanager
+    def device_slot(self, cancel):
+        """Exclusive device access; the previous device worker has exited and the device had its pause."""
+        with self.device_lock:
+            while (remaining := self.device_ready_at - time.monotonic()) > 0:
+                cancel.check()
+                time.sleep(min(.1, remaining))
+            clean = False
+            try:
+                yield
+                clean = True
+            finally:
+                if not clean:
+                    self.device_ready_at = time.monotonic() + DEVICE_SETTLE_AFTER_ABORT
 
     def worker(self, request, cancel, on_progress=None, stage=None):
+        if request['kind'] in DEVICE_KINDS:
+            with self.device_slot(cancel):
+                return self._worker(request, cancel, on_progress, stage)
+        return self._worker(request, cancel, on_progress, stage)
+
+    def _worker(self, request, cancel, on_progress=None, stage=None):
         stage = stage or self.paths.staging / uuid.uuid4().hex
         stage.mkdir()
         request.update(stage=str(stage), data_dir=str(self.paths.root))
@@ -72,6 +103,7 @@ class AnalysisService:
             return result, stage
         except BaseException:
             if process is not None and process.poll() is None:
+                # A device worker closes its connection on SIGTERM after the current exchange (worker.py).
                 process.terminate()
                 try:
                     process.wait(timeout=3)

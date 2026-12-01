@@ -168,10 +168,25 @@ await wait(()=>!$('deviceRecords').hidden,'automatic discovery and connection af
 assert(discoveries()===searchesAuto+1&&probes.length===probesAuto+1&&$('foundDevice').value==='192.168.0.1','Wi-Fi connection did not run the Find device path once');
 assert(requests.filter(r=>r.path.endsWith('/discovery')).at(-1).body.full===false,'Automatic search is not the regular Find device search');
 assert(requests.at(-1).path.endsWith('/devices/list')&&requests.at(-1).body.host==='192.168.0.1'&&$('deviceProgress').hidden,'Wi-Fi connection did not end with the session list');
+// Race seen on a real MyChron 6 (01.12.2026): the periodic Wi-Fi refresh already saw the AIM network and started a search
+// before the window reported the connection. The connection event joins that search: no second discovery, one list.
+const searchesRace=discoveries(),listsRace=lists();
+holdDiscovery=true;netAddress='10.0.0.3';
+await network({powered:true,ssid:'AiM_RACE',interface:'en0'});
+await wait(()=>discoveries()===searchesRace+1&&queue[0]?.kind==='discovery'&&queue[0].status==='running','search started by the Wi-Fi refresh');
+window.dispatchEvent(new CustomEvent('lapscope-wifi-connected'));
+await new Promise(r=>setTimeout(r,1500));
+assert(discoveries()===searchesRace+1,'Wi-Fi connection started a second search while one was running');
+assert(!$('deviceProgress').hidden&&$('deviceProgress').querySelector('[data-step="device"]').dataset.state==='active','Joined search runs without the loader');
+queue[0].status='succeeded';holdDiscovery=false;
+await wait(()=>!$('deviceRecords').hidden,'list after the single search');
+await new Promise(r=>setTimeout(r,1000));
+assert(discoveries()===searchesRace+1&&lists()===listsRace+1&&requests.at(-1).path.endsWith('/devices/list'),'Joined search did not end with one list');
+await done();
 netAddress='192.168.0.2';
 $('deviceAdvanced').open=false;
 assert(!errors.length,errors.join('; '));
 const noticeSaved=(await(await originalFetch('/api/v1/settings')).json()).device_permissions_notice;
 assert(noticeSaved===true,'Permissions notice not remembered');
 const setupsBefore=setupCalls;$('changeWifi').click();assert(!$('permissionsDialog').open&&setupCalls===setupsBefore+1,'Permissions notice shown twice');
-return {ok:true,permissionsNoticeOnce:true,autoConnect:true,deviceLoader:true,severalDevicesManual:true,nextSteps:true,caseInsensitiveAIM:true,failedConnect:true,networkChange:true,lateDiscoveryIgnored:true,emptyDiscovery:true,hiddenSSIDManualFallback:true,failedToastInFlow:true,localNetworkPendingRetry:true,localNetworkDeniedHint:true,localNetworkDeniedDiscovery:true,radioOff:true,wifiConnectedAutoDiscovery:true,requests:requests.length};
+return {ok:true,permissionsNoticeOnce:true,autoConnect:true,deviceLoader:true,severalDevicesManual:true,nextSteps:true,caseInsensitiveAIM:true,failedConnect:true,networkChange:true,lateDiscoveryIgnored:true,emptyDiscovery:true,hiddenSSIDManualFallback:true,failedToastInFlow:true,localNetworkPendingRetry:true,localNetworkDeniedHint:true,localNetworkDeniedDiscovery:true,radioOff:true,wifiConnectedAutoDiscovery:true,wifiConnectedJoinsRunningSearch:true,requests:requests.length};
