@@ -312,21 +312,26 @@
     if (knownHost) return 'connect'; // An explicit discovery/manual path also works when macOS hides SSID.
     return wifi?.powered && /^aim/i.test(wifi.ssid || '') ? 'discover' : 'wifi';
   }
-  // How long to show "waiting for the macOS prompt" before explaining how to enable access.
-  // The Network framework cannot tell a shown prompt from a denial (both are waiting), see docs/WIFI_SETUP.md.
+  // How long to show "waiting for the macOS prompt" before trying the real search anyway.
+  // The Network framework cannot tell a shown prompt from a denial (both are waiting), and on some macOS
+  // versions the probe never leaves waiting without a prompt although access works (docs/WIFI_SETUP.md).
+  // The Python search detects a real denial itself (local_network_denied → discoveryDenied).
   const LOCAL_NETWORK_GRACE_MS = 6000;
   // Local Network check screen before searching for the device; data only, no DOM.
   // probe.state: checking (waiting for the shell) · pending/waiting (shell probe) · granted/unavailable
   // (can search) · timeout/denied (probe stopped, a new search is needed).
   // probe.started — probe start; probe.deniedByDiscovery — discovery has already received a macOS denial.
+  // phase 'fallback': no answer within the pause — run one real search instead of waiting for the probe.
   function localNetworkModel(probe, now = Date.now()) {
     if (!probe) return null;
     const state = probe.state;
     if (state === 'granted' || state === 'unavailable') return {phase:'search', message:'', settings:false, auto:false};
     if (state === 'checking') return {phase:'checking', message:t('Проверяем доступ к локальной сети…'), settings:false, auto:true};
     const final = state === 'timeout' || state === 'denied';
-    if (!final && !probe.deniedByDiscovery && now - (Number(probe.started) || 0) < LOCAL_NETWORK_GRACE_MS)
+    if (!final && !probe.deniedByDiscovery) {
+      if (now - (Number(probe.started) || 0) >= LOCAL_NETWORK_GRACE_MS) return {phase:'fallback', message:'', settings:false, auto:true};
       return {phase:'pending', message:t('Ждём разрешения macOS на доступ к локальной сети. Нажми «Разрешить» в системном запросе — поиск продолжится сам.'), settings:false, auto:true};
+    }
     return {phase:'denied', settings:true, auto:!final,
       message:t('У Phasta нет доступа к локальной сети, поэтому прибор не найти. Если на экране запрос macOS, нажми «Разрешить». Если доступ отклонён, включи Phasta: Системные настройки → Конфиденциальность и безопасность → Локальная сеть.')
         + ' ' + t(final ? 'Затем снова нажми «Найти прибор».' : 'Поиск продолжится сам.')};
@@ -1456,8 +1461,11 @@
     const model=localNetworkModel(localNetwork);
     $('openLocalNetworkSettings').hidden=!(model?.settings&&global.webkit?.messageHandlers?.native);
     if(!model||model.phase==='search')return;
+    // No probe answer within LOCAL_NETWORK_GRACE_MS: one real search; a macOS denial comes back as
+    // local_network_denied and re-arms the probe with the settings hint (discoveryDenied).
+    if(model.phase==='fallback'){const {full}=localNetwork;cancelLocalNetwork();startDiscovery(full).catch(report);return;}
     $('deviceStatus').textContent=model.message;renderDeviceStep();
-    // "Waiting for a reply" gives way to a settings hint if there is no reply for longer than LOCAL_NETWORK_GRACE_MS.
+    // "Waiting for a reply" gives way to the fallback search if there is no reply for longer than LOCAL_NETWORK_GRACE_MS.
     if(model.phase==='pending')localNetworkTimer=setTimeout(renderLocalNetwork,Math.max(50,LOCAL_NETWORK_GRACE_MS-(Date.now()-localNetwork.started)+20));
     if(model.phase==='checking')localNetworkTimer=setTimeout(()=>{if(localNetwork?.state==='checking')localNetworkUpdate({requestID:localNetwork.requestID,state:'unavailable'});},3000);
   }

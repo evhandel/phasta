@@ -125,22 +125,24 @@ assert(!$('deviceStatus').hidden&&$('deviceStatus').textContent===pendingText,'P
 assert($('openLocalNetworkSettings').hidden,'Settings button shown while the prompt is pending');
 emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'automatic search and connect after Allow');
 assert(discoveries()===searches+1&&$('foundDevice').value==='192.168.0.1','Granted access did not retry the search');
-// 2) no answer for longer than the pause (or denial) → hint with the settings path and a button; access enabled → search on its own.
-searches=discoveries();const probesBefore=probes.length;
+// 2) no answer for longer than the pause (seen on macOS 26 without a prompt while access works) →
+// one real search runs by itself and connects; no settings hint, a late probe answer is ignored.
+searches=discoveries();const probesBefore=probes.length,cancelsFallback=probeCancels;
 await network({powered:true,ssid:'AiM_LN_2',interface:'en0'});await wait(()=>probes.length>probesBefore,'second probe');
 emitProbe('waiting');
-await wait(()=>!$('openLocalNetworkSettings').hidden,'denied hint after grace period');
-const deniedText=$('deviceStatus').textContent;
-assert(deniedText.includes(T('Поиск продолжится сам.'))&&deniedText!==notFound&&discoveries()===searches,'Denied state not explained: '+deniedText);
-$('openLocalNetworkSettings').click();assert(settingsCalls===1,'Settings button did not ask the shell');
-emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'search after enabling access');
-assert($('openLocalNetworkSettings').hidden&&discoveries()===searches+1,'Hint survived granted access');
+await new Promise(r=>setTimeout(r,1000));
+assert(discoveries()===searches&&$('openLocalNetworkSettings').hidden,'Searched or hinted before the pause ended');
+await wait(()=>!$('deviceRecords').hidden,'fallback search after the pause');
+assert(discoveries()===searches+1&&probeCancels>cancelsFallback&&$('openLocalNetworkSettings').hidden,'Fallback search did not run once');
+emitProbe('granted');await new Promise(r=>setTimeout(r,200));
+assert(discoveries()===searches+1,'Late probe answer started a second search');
 // 3) the Python search got a macOS denial (EHOSTUNREACH on all addresses) → hint right away, not "not found".
 let autoGrants=0;probeAuto=()=>autoGrants++===0?'granted':null;denyDiscovery=true;discoveryDevices=[];searches=discoveries();const probes3=probes.length;
 await network({powered:true,ssid:'AiM_LN_3',interface:'en0'});await wait(()=>probes.length===probes3+2,'probe re-armed after denied search');
 assert(discoveries()===searches+1&&$('deviceStatus').textContent!==notFound,'Policy denial shown as no device');
 emitProbe('waiting');await new Promise(r=>requestAnimationFrame(r));
 assert(!$('openLocalNetworkSettings').hidden&&$('deviceStatus').textContent.includes(T('Поиск продолжится сам.')),'Denied discovery lacks settings hint');
+$('openLocalNetworkSettings').click();assert(settingsCalls===1,'Settings button did not ask the shell');
 denyDiscovery=false;discoveryDevices=[{host:'192.168.0.1',status:'aim_hello'}];
 emitProbe('granted');await wait(()=>!$('deviceRecords').hidden,'retry after denied discovery');
 assert(discoveries()===searches+2,'Denied discovery not retried once');

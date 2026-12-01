@@ -88,10 +88,12 @@ test('local network access: waiting for the macOS prompt, then settings help; gr
       assert.equal(waiting.phase,'pending');assert.equal(waiting.auto,true);assert.equal(waiting.settings,false);
       assert.match(waiting.message,/Разрешить/);assert.doesNotMatch(waiting.message,/не найден/);
     }
-    // No answer for longer than the pause: explain where to enable access; the probe keeps waiting.
-    const late=localNetworkModel({state:'waiting',started},started+LOCAL_NETWORK_GRACE_MS);
-    assert.equal(late.phase,'denied');assert.equal(late.settings,true);assert.equal(late.auto,true);
-    assert.match(late.message,/Конфиденциальность и безопасность → Локальная сеть/);assert.match(late.message,/продолжится сам/);
+    // No answer for longer than the pause: some macOS versions keep the probe waiting without a prompt
+    // although access works, so one real search is tried; a real denial comes back from the search itself.
+    for(const state of ['pending','waiting']){
+      const late=localNetworkModel({state,started},started+LOCAL_NETWORK_GRACE_MS);
+      assert.deepEqual(late,{phase:'fallback',message:'',settings:false,auto:true});
+    }
     // The search already got a macOS denial: hint immediately, no pause.
     assert.equal(localNetworkModel({state:'waiting',started,deniedByDiscovery:true},started).phase,'denied');
     for(const state of ['timeout','denied']){
@@ -112,6 +114,8 @@ test('device screen waits for the local network probe before searching and retri
   assert.match(source,/\['fullDiscovery',true\]\]\)\$\(id\)\.addEventListener\('click',\(\)=>withPermissionsNotice\(\(\)=>findDevice\(full\)\)\);/);
   assert.match(source,/job\.result\?\.local_network_denied\)discoveryDenied\(/);
   assert.match(source,/if\(state==='granted'\|\|state==='unavailable'\)\{\n\s+const \{full\}=localNetwork;[^\n]*\n\s+startDiscovery\(full\)\.catch\(report\);return;/);
+  // No probe answer within the pause: the probe is dropped and one real search runs.
+  assert.match(source,/if\(model\.phase==='fallback'\)\{const \{full\}=localNetwork;cancelLocalNetwork\(\);startDiscovery\(full\)\.catch\(report\);return;\}/);
 });
 test('after a successful Wi-Fi connection the device search waits for fresh Wi-Fi status and a DHCP address', () => {
   const {wifiAutoDiscoveryStep,WIFI_AUTO_DISCOVERY_WAIT_MS,WIFI_SAME_ADDRESS_MS}=require('../web/app.js');
