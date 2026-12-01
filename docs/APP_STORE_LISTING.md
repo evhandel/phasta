@@ -200,7 +200,7 @@ HOW TO REVIEW WITHOUT THE HARDWARE
 5. "＋ Import files" accepts XRZ/HRZ/XRK recordings; the demo covers the same analysis.
 
 HARDWARE (MYCHRON)
-Downloading requires a MyChron with Wi-Fi (tested with MyChron 6). The app joins the device's Wi-Fi network, finds the device on the local network and reads the list of recordings and selected files. It never writes anything to the device. A video of the full flow with a real device and Mac is here: [VIDEO LINK]
+Downloading requires a MyChron with Wi-Fi (tested with MyChron 6). The app joins the device's Wi-Fi network, finds the device on the local network and reads the list of recordings and selected files. It never writes anything to the device. A video recorded with a phone camera shows a physical Mac running Phasta 1.0 (17) from TestFlight with a real MyChron 6: Phasta joins the device's Wi-Fi network, finds the device, lists its 60 recordings and downloads one while the device shows "DATA DOWNLOAD"; the session is then analysed. Lap comparison is shown on the demo session. Video (iCloud Drive, MOV, about 250 MB, opens without sign-in): https://www.icloud.com/iclouddrive/0a2qVx-r9XntZtbzjUxY7y_GA#IMG_7334
 
 PERMISSIONS
 - Location: macOS only reveals Wi-Fi network names to apps with Location access. Phasta uses it solely to list the device's Wi-Fi network in "Set Up Wi-Fi". Coordinates are never read. Declining it still lets the user join the network from the menu bar.
@@ -222,7 +222,7 @@ Support: https://evhandel.github.io/phasta/support/
 Privacy: https://evhandel.github.io/phasta/privacy/
 ```
 
-Перед отправкой: подставить ссылку на видео вместо `[VIDEO LINK]`; убедиться, что подписи
+Ссылка на видео вставлена 01.12.2026 (iCloud Drive, «Все, у кого есть ссылка», только просмотр; открывается без входа — проверено). Перед отправкой: убедиться, что подписи
 кнопок в заметках совпадают с собранной версией («Open Demo», «Compare», «Map layer», «Publish»,
 «Report», «Delete account…»; сверено с 1.0 (16) 01.12.2026). Срок разбора жалоб — 24 часа, подтверждён пользователем 30.11.2026
 (обещание Apple по правилу 1.2).

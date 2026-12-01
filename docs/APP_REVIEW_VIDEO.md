@@ -1,5 +1,7 @@
 # Видео для App Review: Phasta 1.0 (16) с настоящим MyChron
 
+**Итог 01.12.2026:** снято на iPhone со сборкой 1.0 (17) из TestFlight (3:29) и выложено в iCloud Drive: [ссылка](https://www.icloud.com/iclouddrive/0a2qVx-r9XntZtbzjUxY7y_GA#IMG_7334) (доступ по ссылке, без входа). Что вошло — в пункте 6.6 [чек-листа](MAC_APP_STORE_CHECKLIST.md); текст заметок — в [APP_STORE_LISTING.md](APP_STORE_LISTING.md#app-review-information). Ниже — исходный сценарий.
+
 Сценарий от 01.12.2026 для пункта 6.6 [чек-листа](MAC_APP_STORE_CHECKLIST.md#6-подготовить-карточку-и-материалы-для-app-review).
 Видео снимает пользователь; ссылка идёт в заметки для ревьюера
 ([App Review Information](APP_STORE_LISTING.md#app-review-information), вместо `[VIDEO LINK]`).
