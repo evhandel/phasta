@@ -114,6 +114,25 @@ TestFlight/App Store). `community/policy` из production отдавал пус�
 `SUPPORT_EMAIL` задана на сервере, ответ совпадает с адресом приложения. Доказательства: `reports/sandbox-15-2026-12-01/`
 (`acceptance.json`, снимки, JSON проверок, entitlements, журнал сборки).
 
+## Приёмка сборки 1.0 (16) из TestFlight — 01.12.2026
+
+Проверялся установленный из TestFlight бинарник (`/Applications/Phasta.app`, подпись TestFlight
+Beta Distribution, `_MASReceipt`, entitlements как у загруженного пакета) — то есть код уже после
+переподписи Apple. Тестовые библиотеки — копии записей из `runs/` (7 XRZ, 2 HRZ, 1 XRK) в контейнере
+`io.github.evhandel.phasta/Data/acc16/`; импорт выполнен backend локальной сборки того же кода
+(системный диалог импорта автоматически не открыть; на App ID-подписи он проверен 01.12.2026 вручную).
+
+| Проверка | Результат |
+| --- | --- |
+| Повторный разбор всех записей бинарником TestFlight (worker + libxrk в Sandbox) | 10/10 `completed`: XRZ, HRZ и XRK; круги до и после совпали |
+| Smoke-сценарии WKWebView, каждый и на TestFlight, и на локальной сборке того же кода | Прошли: пустая библиотека, демо и секторы, разметка трассы, стартовая разметка, вид секторов, графики с секторами, просмотрщик и сравнение, локальный просмотрщик, слои карты (mock), автономный HTML-отчёт, диагностика круга, масштаб сессии, RPM, «Сообщить о проблеме», настройки, сообщество (staging и safety), путь прибора (mock). Расхождений TestFlight ↔ локальная — ни одного, кроме `community-staging`: проходит на TestFlight, падает на локальной без права applesignin (ожидаемо) |
+| Не прошли одинаково на обеих сборках | `four-laps`, `session-events`, `temperatures`, `session-temperatures`, `local-session`, `community-catalog-retry` — нужны особые QA-наборы (сессии RIM Kart с температурами, пара совместимых сессий с разметкой, нераспознанная трасса); на дефект сборки не указывают |
+| Keychain | `--keychain-self-test` на бинарнике TestFlight: `dataProtection=true`, все операции 0 |
+| Сеть | За все прогоны внешнее соединение одно: backend → 153.52.255.121:443 (`phasta-api-staging.up.railway.app`); остальное — loopback |
+| Публичные страницы | support, privacy, map-terms — HTTP 200 |
+
+Сводка, соединения и сценарии запуска: `reports/acceptance-16-2026-12-01/`.
+
 ## Версия и номер сборки — 23.11.2026
 
 Маркетинговая версия и последний номер сборки, загруженный в App Store Connect,
