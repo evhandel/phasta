@@ -195,8 +195,8 @@ Phasta analyses lap telemetry from MyChron data loggers (used in karting): it do
 HOW TO REVIEW WITHOUT THE HARDWARE
 1. Launch Phasta. The library is empty on first launch.
 2. Click "Open Demo". A real sample session is added and opened.
-3. On the session page, select two or three laps in the table and click "Compare laps": map, speed, delta and RPM charts, cursor and replay.
-4. In the comparison, switch the map to "Satellite" to see Esri imagery (needs internet).
+3. On the session page, select two or three laps in the table and click "Compare" (it reads "Compare 3 and 5" with the chosen laps): map, speed, delta and RPM charts, cursor and replay.
+4. In the comparison, set "Map layer" to "Racing line + ArcGIS Satellite" to see Esri imagery (needs internet).
 5. "＋ Import files" accepts XRZ/HRZ/XRK recordings; the demo covers the same analysis.
 
 HARDWARE (MYCHRON)
@@ -208,7 +208,7 @@ PERMISSIONS
 
 COMMUNITY (OPTIONAL) AND SIGN IN WITH APPLE
 - Account → Sign in with Apple. Phasta does not request name or email.
-- Publish: open a session, select laps → "Publish laps". Published laps (nickname, lap times and GPS line) are public.
+- Publish: open a session, select laps → "Publish" (opens the "Publish laps" window). Published laps (nickname, lap times and GPS line) are public.
 - Community sessions: pick a track to see other drivers' laps and compare with your own.
 - Report and block: the "Report" button next to an author's nickname lets a signed-in user report a publication and block its author. Reports are reviewed by the developer within 24 hours; offending nicknames or publications are hidden and authors can be blocked.
 - Account deletion: Account → "Delete account…" deletes the account, its publications and related data on the server and in Auth0. The local library is kept.
@@ -223,8 +223,8 @@ Privacy: https://evhandel.github.io/phasta/privacy/
 ```
 
 Перед отправкой: подставить ссылку на видео вместо `[VIDEO LINK]`; убедиться, что подписи
-кнопок в заметках совпадают с собранной версией («Open Demo», «Compare laps», «Publish laps»,
-«Report», «Delete account…»). Срок разбора жалоб — 24 часа, подтверждён пользователем 30.11.2026
+кнопок в заметках совпадают с собранной версией («Open Demo», «Compare», «Map layer», «Publish»,
+«Report», «Delete account…»; сверено с 1.0 (16) 01.12.2026). Срок разбора жалоб — 24 часа, подтверждён пользователем 30.11.2026
 (обещание Apple по правилу 1.2).
 
 ## Ответы анкет (подсказка)
