@@ -4,29 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Phasta — MyChron telemetry on your Mac</title>
-<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#04040b">
+<title>Phasta — MyChron telemetry. Right on your Mac.</title>
+<meta name="description" content="Download MyChron sessions over Wi-Fi, compare laps and find time sector by sector. A local telemetry app for Apple silicon Macs, with no Windows PC required.">
+<link rel="canonical" href="https://evhandel.github.io/phasta/">
+<link rel="alternate" hreflang="en" href="https://evhandel.github.io/phasta/">
+<link rel="alternate" hreflang="ru" href="https://evhandel.github.io/phasta/ru/">
+<link rel="alternate" hreflang="x-default" href="https://evhandel.github.io/phasta/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Phasta">
+<meta property="og:title" content="Phasta — MyChron telemetry. Right on your Mac.">
+<meta property="og:description" content="Download MyChron sessions over Wi-Fi, compare laps and find time sector by sector. A local telemetry app for Apple silicon Macs, with no Windows PC required.">
+<meta property="og:url" content="https://evhandel.github.io/phasta/">
+<meta property="og:image" content="https://evhandel.github.io/phasta/assets/social-preview.jpg">
+<meta property="og:image:alt" content="Phasta comparing two laps at RIM Kart: racing lines, speed, RPM and the time delta.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/phasta-logo.png" type="image/png">
+<link rel="preload" href="assets/fonts/red-hat-display.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="landing.css">
+<script src="config.js" defer></script>
+<script src="landing.js" defer></script>
 </head>
 <body>
-<main>
-<header class="top"><a class="brand" href="./">Phasta</a><nav><a href="support/">Support</a><a href="privacy/">Privacy</a><a href="map-terms/">Map terms</a></nav></header>
-
-<h1>MyChron telemetry on your Mac</h1>
-<p>Phasta is a free Mac app for karting and racing telemetry.</p>
-<ul>
-<li>Get your sessions from a MyChron over Wi-Fi, or import the files.</li>
-<li>Compare up to four laps on the map and on the charts.</li>
-<li>See where you gain and lose time sector by sector, and what your theoretical best lap would be.</li>
-</ul>
-<p>Everything runs on your Mac, offline and without an account.</p>
-<ul>
-<li><a href="support/">Support and FAQ</a></li>
-<li><a href="privacy/">Privacy Policy</a></li>
-<li><a href="map-terms/">Map Terms of Use</a></li>
-<li><a href="https://github.com/evhandel/phasta">Source code (GNU GPL)</a></li>
-</ul>
-
-<footer>Phasta is an independent app. It isn’t made by, or connected with, AiM Tech. MyChron is a trademark of its owner.</footer>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header wrap">
+<a class="brand" href="./" aria-label="Phasta"><img src="assets/phasta-logo.png" width="38" height="38" alt=""><span>Phasta</span></a>
+<nav class="main-nav" aria-label="Main navigation"><a href="#features">Features</a><a href="#faq">FAQ</a><a href="support/" hreflang="en">Support</a></nav>
+<nav class="language-switch" aria-label="Language"><a href="./" lang="en" hreflang="en" aria-current="page">EN</a><a href="ru/" lang="ru" hreflang="ru" >RU</a></nav>
+</header>
+<main id="main">
+<section class="hero wrap" aria-labelledby="hero-title">
+<p class="availability">Available on the Mac App Store</p>
+<h1 id="hero-title">MyChron telemetry.<br><span>Right on your Mac.</span></h1>
+<p class="hero-intro">Download your sessions, compare laps and see where you lose time. From your MyChron to your Mac — no separate Windows PC needed.</p>
+<div class="hero-actions"><a class="store-button" data-app-store role="link" tabindex="0" aria-disabled="true" aria-describedby="store-preview-note"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="18" rx="3"/><path d="M11 28h10M16 22v6"/></svg><span><span class="store-small">Download on the</span><strong>Mac App Store</strong></span></a><a class="text-link" href="#features">Explore Phasta</a></div>
+<p class="requirements">Apple silicon · macOS 14 or later</p>
+<span class="sr-only" id="store-preview-note">The download link is not configured in this local preview.</span>
+<figure class="hero-shot">
+<a class="screenshot-link" href="assets/compare.webp" aria-label="Open the full lap comparison screenshot"><picture><source media="(max-width: 600px)" srcset="assets/compare-mobile.webp" width="912" height="1028"><img src="assets/compare.webp" width="2880" height="1800" fetchpriority="high" alt="Phasta comparing two laps at RIM Kart: racing lines, speed, RPM and the time delta."></picture></a>
+<figcaption><span>Real app. Built-in demo session.</span><a href="assets/compare.webp">Open full screenshot</a></figcaption>
+</figure>
+</section>
+<section id="features" class="workflow wrap" aria-label="Your session, from the paddock to the next lap.">
+<div><span class="feature-symbol" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 12a18 18 0 0 1 24 0M8 17a12 12 0 0 1 16 0M12 22a6 6 0 0 1 8 0"/><circle cx="16" cy="27" r="1"/></svg></span><h2>Download over Wi-Fi</h2><p>Bring recordings straight from your MyChron to your Mac.</p></div>
+<div><span class="feature-symbol lavender" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M3 26h26M4 20l6-9 7 5 11-12M4 25l8-7 6 5 10-10"/></svg></span><h2>Understand every lap</h2><p>Connect what happened on track with what the data shows.</p></div>
+<div><span class="feature-symbol" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="5" y="12" width="22" height="16" rx="3"/><path d="M10 12V9a6 6 0 0 1 12 0v3M16 18v4"/></svg></span><h2>Keep it local</h2><p>Your library and analysis, without an account or internet.</p></div>
+</section>
+<section class="section wrap download-section" aria-labelledby="download-title">
+<div class="section-heading"><p class="eyebrow">FROM DEVICE TO LIBRARY</p><h2 id="download-title">Back in the pits.<br>Into the data.</h2></div>
+<div class="download-copy"><p class="lead">Connect to your MyChron’s Wi-Fi, choose your sessions and download. Your recordings stay together in a local library on your Mac.</p><div class="copy-pair"><div><h3>Read. Download. Keep.</h3><p>Phasta reads recordings without changing your device’s settings, clock or firmware.</p></div><div><h3>Already have the files?</h3><p>Import XRZ, HRZ or XRK recordings, including by dragging files into the app.</p></div></div><p class="compatibility">MyChron 6 tested with a real device. MyChron 5S is not yet tested.</p></div>
+<figure class="session-shot"><a class="screenshot-link" href="assets/session.webp" aria-label="Open the full session screenshot"><img src="assets/session.webp" width="2880" height="1800" loading="lazy" alt="The demo session in Phasta with lap times, speed, sectors and theoretical best."></a><figcaption>Screenshots show the built-in RIM Kart demo session.</figcaption></figure>
+</section>
+<section class="section comparison-section" aria-labelledby="compare-title"><div class="wrap comparison-grid">
+<div class="comparison-copy"><p class="eyebrow lavender-text">LAP COMPARISON</p><h2 id="compare-title">See where<br>the time goes.</h2><p class="lead">Compare up to four laps. Follow the racing lines, speed and time delta together to see where one lap gains on another.</p><div class="detail"><h3>One cursor. The same point on track.</h3><p>Move through the map and charts together, from corner entry to exit.</p></div><div class="detail"><h3>The channels in your recording.</h3><p>Inspect RPM and other available channels. What you can see depends on your recording and sensors.</p></div></div>
+<figure class="analysis-shot"><a class="screenshot-link" href="assets/compare.webp" aria-label="Open the full-size comparison charts"><picture><source media="(max-width: 600px)" srcset="assets/compare-charts-mobile.webp" width="920" height="654"><img src="assets/compare-charts.webp" width="1796" height="654" loading="lazy" alt="Detail of a two-lap comparison in Phasta: time delta and GPS speed."></picture></a><figcaption><a href="assets/compare.webp">Open full screenshot</a></figcaption></figure>
+</div></section>
+<section class="section wrap sector-section" aria-labelledby="sector-title"><div class="sector-heading"><p class="eyebrow">SECTORS & THEORETICAL BEST</p><h2 id="sector-title">A better lap starts <br>with a better sector.</h2><p class="lead">Look beyond the final lap time. Compare sectors and find the part of the track that deserves another look.</p></div><div class="sector-visual"><figure><a class="screenshot-link" href="assets/session.webp" aria-label="Open the full session screenshot"><img src="assets/session-detail.webp" width="1072" height="774" loading="lazy" alt="Detail of Phasta’s demo session showing the best lap, theoretical best and lap-time chart."></a></figure><p>Theoretical best combines the best valid sector times from your current session. A useful reference for your analysis, not a promise of your next lap.</p></div></section>
+<section class="offline-section"><div class="wrap offline-grid"><div><p class="eyebrow">AT HOME ON THE TRACK</p><h2>Your Mac.<br>Your sessions.<br>Your own pace.</h2></div><div class="offline-copy"><p class="lead">Open your local library and analyze your laps wherever you are. No sign-in. No internet connection required.</p><div class="demo-note"><img src="assets/phasta-logo.png" width="48" height="48" alt="" loading="lazy"><div><h3>Start with a lap that’s already there.</h3><p>The built-in demo lets you explore a real RIM Kart session before connecting a device or importing your own recordings.</p></div></div><p class="network-note">Satellite maps and community features require internet access.</p></div></div></section>
+<section id="faq" class="section wrap faq-section" aria-labelledby="faq-title"><div><p class="eyebrow">GOOD TO KNOW</p><h2 id="faq-title">Before your next session.</h2></div><div class="faq-list"><details><summary>Which Macs can run Phasta?</summary><p>Phasta runs on Macs with Apple silicon and macOS 14 or later. Intel Macs are not supported.</p></details><details><summary>Does it work with my MyChron?</summary><p>MyChron 6 has been tested with a real device. MyChron 5S may work, but has not yet been tested. You can also import XRZ, HRZ and XRK recordings.</p></details><details><summary>Do I still need a Windows PC?</summary><p>You can download MyChron recordings and analyze your sessions directly on your Mac. Phasta does not replace every Race Studio 3 function: it does not change device settings, set the clock or update firmware.</p></details><details><summary>What works without the internet?</summary><p>Your local library, charts, lap comparisons and sector analysis work offline and without an account. Satellite maps and community features need an internet connection.</p></details><details><summary>Can I try it without a device?</summary><p>Yes. Open the built-in demo from the library to explore a real session, or import recordings you already have.</p></details></div></section>
+<section class="closing wrap" aria-labelledby="closing-title"><img src="assets/phasta-logo.png" width="64" height="64" alt="" loading="lazy"><h2 id="closing-title">Make sense of<br>your next session.</h2><p>Your MyChron data. A clear view on your Mac.</p><p class="availability">Available on the Mac App Store</p><a class="store-button" data-app-store role="link" tabindex="0" aria-disabled="true" aria-describedby="store-preview-note"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="18" rx="3"/><path d="M11 28h10M16 22v6"/></svg><span><span class="store-small">Download on the</span><strong>Mac App Store</strong></span></a><p class="requirements">Apple silicon · macOS 14 or later</p></section>
 </main>
+<footer class="site-footer wrap"><div class="footer-top"><a class="brand" href="./"><img src="assets/phasta-logo.png" width="30" height="30" alt=""><span>Phasta</span></a><nav aria-label="Further information"><a href="support/" hreflang="en">Support</a><a href="privacy/" hreflang="en">Privacy</a><a href="map-terms/" hreflang="en">Map terms</a><a href="https://github.com/evhandel/phasta">Source code</a></nav></div><div class="footer-bottom"><p>Phasta is an independent app, not affiliated with AiM Tech. MyChron is a trademark of its owner.</p><a href="assets/fonts/OFL.txt">Font licenses</a></div></footer>
 </body>
 </html>
