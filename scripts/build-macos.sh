@@ -52,7 +52,7 @@ plutil -lint packaging/macos/PrivacyInfo.xcprivacy
 "$python" -m unittest discover -s tests -p 'test_*.py'
 node --test tests/test_*.js
 ./scripts/test-wifi-setup.sh
-mkdir -p .cache/swift-modules
+mkdir -p .cache/swift-modules build
 export PYINSTALLER_CONFIG_DIR="$project_dir/.cache/pyinstaller"
 # Public community flags by default (Sign in with Apple, ASWebAuthenticationSession);
 # LAPSCOPE_COMMUNITY_CONFIG can point to another file. There can be no secrets there — allowlist.

@@ -70,10 +70,13 @@ test('spatial and time resampling preserve RPM absence and gaps', () => {
   const [sa,sb] = c.modeSeries(a,b,aligned,'ghost');
   assert.equal(sa.rpm[250],null); assert.equal(sb.rpm,undefined);
 });
+// Real-session fixtures come from private recordings in the ignored analysis/ directory.
+const localFixtures=['a_1270-77d8c01f8d','a_0201-0e289c8a4b','a_1252-e3052854d4'].every(folder=>fs.existsSync(`analysis/${folder}/compare.html`));
+const needsLocalFixtures={skip: !localFixtures && 'needs local analysis/ fixtures, not in the repository'};
 function payload(folder) {
   return JSON.parse(fs.readFileSync(`analysis/${folder}/compare.html`,'utf8').match(/<script id="comparison-data" type="application\/json">(.*?)<\/script>/s)[1]);
 }
-test('screenshot pair corrects ~0.205 s to ~0.038 s without altering recorded finish times', () => {
+test('screenshot pair corrects ~0.205 s to ~0.038 s without altering recorded finish times', needsLocalFixtures, () => {
   const data = payload('a_1270-77d8c01f8d');
   const a = data.laps.find(l=>l.id.startsWith('8b40')&&l.lap===22), b = data.laps.find(l=>l.id.startsWith('77d8')&&l.lap===14);
   const alignment = c.spatialAlignment(a,b), u = 270.8/a.length_m;
@@ -85,7 +88,7 @@ test('screenshot pair corrects ~0.205 s to ~0.038 s without altering recorded fi
   const ghost = c.modeReading(a,b,alignment,'ghost',r.A.time*1000/Math.max(a.duration_ms,b.duration_ms));
   assert.ok(Math.abs(ghost.A.time-ghost.B.time)<1e-12);
 });
-test('real defaults align against every eligible lap at all three configured locations', () => {
+test('real defaults align against every eligible lap at all three configured locations', needsLocalFixtures, () => {
   for (const folder of ['a_1270-77d8c01f8d','a_0201-0e289c8a4b','a_1252-e3052854d4']) {
     const data=payload(folder), a=data.laps.find(l=>l.id===data.defaults[0]);
     for(const b of data.laps.filter(l=>l.eligible)) {
